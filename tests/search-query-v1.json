@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "root": "合成声响项目",
+  "records": [
+    {
+      "id": "literal",
+      "path": ["资料", "重庆音乐.pdf"],
+      "kind": "file",
+      "state": "present",
+      "size": 2097152,
+      "modifiedMs": 1769990399999,
+      "tags": ["进行 中"],
+      "notes": ["归档确认"]
+    },
+    {
+      "id": "traditional",
+      "path": ["資料", "重慶音樂.pdf"],
+      "kind": "file",
+      "state": "present",
+      "size": 2097151,
+      "modifiedMs": 1767225600000
+    },
+    {
+      "id": "draft",
+      "path": ["资料", "重庆音乐草稿.pdf"],
+      "kind": "file",
+      "state": "present",
+      "size": 2097152,
+      "modifiedMs": 1769990400000
+    },
+    {
+      "id": "body",
+      "path": ["🗂 合成编号042.txt"],
+      "kind": "file",
+      "state": "present",
+      "size": 32,
+      "body": "跨字段全文 归档确认"
+    },
+    {
+      "id": "folder",
+      "path": ["输出.pdf"],
+      "kind": "folder",
+      "state": "present",
+      "size": null
+    }
+  ],
+  "queries": [
+    { "input": "重庆音乐 ext:pdf !草稿", "ids": ["literal", "traditional"] },
+    { "input": "重慶音樂 ext:pdf !草稿", "ids": ["traditional", "literal"] },
+    { "input": "chongqingyinyue !草稿", "ids": ["literal", "traditional"] },
+    { "input": "cqyy !草稿", "ids": ["literal", "traditional"] },
+    { "input": "音乐 归档确认", "ids": ["literal"] },
+    { "input": "归档确认 合成编号042", "ids": ["body"] },
+    { "input": "ext:pdf type:file size:>=2MB modified:2026-01-01..2026-02-01 tag:\"进行 中\" status:present project:合成声响项目", "ids": ["literal"] },
+    { "input": "type:folder ext:pdf", "ids": [] },
+    { "input": "regex:\"编号\\d+\\.TXT$\"", "ids": ["body"] },
+    { "input": "regex:\"[\"", "error": "INVALID_REGEX" },
+    { "input": "size:2WB", "error": "INVALID_QUERY" }
+  ]
+}

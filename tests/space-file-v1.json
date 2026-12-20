@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "id": "3ce7d94a-2495-496d-9729-591f9decc67a",
+  "roots": [
+    {
+      "id": "0c7cef98-e7bb-4ff8-a322-58a037e7d633",
+      "label": "草图",
+      "layout": { "directoryWidth": 240, "detailWidth": 320, "collapsed": false, "bottom": "auto", "split": "vertical" },
+      "linkedTo": "ff4850d0-87f5-494d-bf65-ade5a35189f7"
+    },
+    {
+      "id": "ff4850d0-87f5-494d-bf65-ade5a35189f7",
+      "label": "资料",
+      "layout": null,
+      "linkedTo": null
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+.ignore-rules { min-width: 0; font-size: .93rem; color: var(--text) }
+.ignore-rules[data-open=true] { flex: 1 1 100%; max-height: min(42vh, 364px); overflow: auto; padding: 4px }
+.ignore-rules > button { color: var(--accent) }
+.ignore-rules button { padding-block: 4px; min-height: 32px; margin: 0 }
+.ignore-rules svg { width: 16px; height: 16px }
+.ignore-editor { display: grid; gap: 8px; padding: 8px 10px; overflow-wrap: anywhere }
+.ignore-editor span { color: var(--muted) }
+.ignore-editor [role=alert] { color: var(--danger) }
+.ignore-line, .ignore-editor label { display: flex; gap: 8px; align-items: center; min-width: 0 }
+.ignore-line { flex-wrap: wrap }
+.ignore-editor input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; flex: none; margin: 0 }
+.ignore-editor select, .ignore-editor input:not([type=checkbox]) {
+  font: inherit; color: inherit; background: var(--surface); border-radius: 6px; text-overflow: ellipsis;
+  min-width: 0; max-width: 100%; border: 1px solid var(--control-edge, var(--muted)); min-height: 32px; padding: 4px 8px;
+}
+.ignore-row { display: grid; gap: 8px; grid-template-columns: minmax(88px, max-content) minmax(60px, 28rem) auto; justify-content: start }
+.ignore-editor :disabled { color: var(--muted) }
+.ignore-editor button:disabled { background: var(--shell) }

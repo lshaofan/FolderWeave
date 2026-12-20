@@ -1,0 +1,67 @@
+.folder {
+  flex: 1; min-height: 0; display: flex; flex-direction: column;
+  border-radius: 12px; overflow: hidden; background: var(--surface); border: 1px solid var(--line);
+}
+.folder-bar { padding: 8px 12px; display: flex; align-items: center; gap: 10px }
+.folder bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
+.folder-bar input { flex: 1; min-width: 0; color: inherit; background: transparent; font: inherit; font-weight: 500; border: none; text-overflow: ellipsis }
+.folder-bar button { flex-shrink: 0 }
+.folder-list { overflow: auto; flex: 1; border-block: 1px solid var(--line) }
+.folder-list:focus-visible,.row:focus-visible { outline-offset: -2px }
+.row {
+  display: grid; grid-template-columns: minmax(0,1fr) 100px 104px;
+  align-items: center; min-height: 36px; padding: 0 22px; text-align: left; gap: 16px;
+  width: 100%; border-radius: 0; border-bottom: 1px solid var(--line);
+}
+.row > span { display: flex; gap: 10px; align-items: center; min-width: 0 }
+.row svg { width: 18px; height: 18px; flex-shrink: 0; color: var(--muted) }
+button.row svg { color: var(--accent) }
+.row > span:not(:first-child),.headings { color: var(--muted); font-size: 13px }
+.row > span:last-child { justify-content: flex-end; font-variant-numeric: tabular-nums }
+.headings { position: sticky; top: 0; background: var(--shell); min-height: 34px }
+.pages > div { flex: 1; color: var(--muted) }
+.pages button:disabled { opacity: .65 }
+.folder-list p { margin: 12vh auto; text-align: center; color: var(--muted) }
+.window [role=alert] { color: var(--danger) }
+.start > span { display: block; text-align: center; margin-top: 8px; font-size: 13px }
+.start nav .primary:first-child { margin-top: 0 }
+
+.row bdi { display: flex; font-size: 13px }
+.row bdi span { overflow: hidden; text-overflow: ellipsis }
+.folder-bar input:focus { text-overflow: clip }
+
+.repository, .repository > span { display: flex; align-items: center; gap: 8px }
+.repository {
+  padding: 0 12px 8px 22px; gap: 20px; font-size: .93rem; color: var(--muted);
+  min-height: 42px; flex-wrap: wrap; row-gap: 4px; overflow-wrap: anywhere;
+}
+.repository svg { flex: none; width: 16px; height: 16px }
+.repository .branch { flex: 1 1 120px; min-width: 0; color: var(--text); font-weight: 500 }
+.repository button { margin-left: auto; max-width: 100%; color: var(--accent) }
+.repository button[aria-disabled=true] { color: var(--muted) }
+.project-strip { padding: 8px 22px; min-width: 0; overflow-wrap: anywhere }
+.project-strip label { display: block; font-weight: 600; margin-bottom: 4px }
+.project-strip > button { color: var(--accent); padding-inline: 8px }
+.project-topic, .topic-edit { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
+.project-topic { min-height: 32px; align-items: baseline; column-gap: 12px }
+.project-topic > span, .project-location { color: var(--muted); font-size: .93rem }
+.topic-edit input {
+  min-height: 32px; width: min(100%, 28rem); padding: 4px 8px; border: 1px solid var(--control-edge, var(--muted));
+  border-radius: 6px; background: var(--surface); color: var(--text); font: inherit;
+}
+.topic-edit button { min-height: 32px; margin: 0 }
+.project-strip p { margin-top: 4px }
+.topic-storage { display: flex; align-items: center; flex-wrap: wrap; column-gap: 16px; margin-top: 4px }
+.topic-storage label { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; font-weight: 400; margin: 0 }
+.topic-storage input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent) }
+.topic-storage p { margin: 0 }
+.folder-list[data-git=true] .row { grid-template-columns: minmax(0,1fr) 112px 88px 96px }
+.folder-list .row [data-status=added] { color: var(--success) }
+.folder-list .row [data-status=modified] { color: var(--accent) }
+.folder-list .row [data-status=untracked] { color: var(--warning) }
+@media (max-width: 900px) {
+  .folder-list[data-git=true] .row { grid-template-columns: minmax(0,1fr) 90px 64px 80px }
+  .repository { gap: 12px }
+}
+
+.folder .sharing { padding-inline: 16px }

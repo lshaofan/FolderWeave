@@ -1,0 +1,7 @@
+.fw-capture :is(p,bdi) { margin:0; overflow-wrap:anywhere; white-space:pre-wrap }
+.fw-capture textarea { resize:vertical; min-height:72px; border:1px solid var(--line); border-radius:6px; background:var(--shell); color:var(--text); font:inherit; padding:8px }
+.fw-capture textarea[data-code=true] { font-family:ui-monospace,monospace }
+.fw-capture img { max-width:100%; max-height:180px; object-fit:contain }
+.fw-capture .fw-capture-check { display:flex; gap:6px; align-items:center }
+.fw-capture .fw-capture-check input { width:auto }
+.fw-capture [role=alert] { color:var(--danger) }

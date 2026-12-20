@@ -1,0 +1,13 @@
+.smart-bar, .smart-bar form, .smart-bar [role=alert] { display: flex; align-items: center; flex-wrap: wrap; gap: 6px }
+.smart-bar { padding: 6px 16px; min-height: 44px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 13px }
+.smart-bar form { flex: 1; min-width: 0 }
+.smart-bar :is(select,input) { border-radius: 6px; font: inherit; color: var(--text); background: var(--shell); border: 1px solid var(--line); min-width: 0; padding: 5px 8px; height: 32px }
+.smart-bar select { width: clamp(135px,20vw,260px) }
+.smart-bar input { flex: 1; max-width: 360px }
+.smart-bar strong { max-width: min(36%,360px); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text) }
+.smart-bar button { min-height: 32px; padding: 4px 8px; gap: 6px; margin: 0 }
+.smart-bar button svg { width: 16px; height: 16px }
+.smart-bar .smart-add { margin-left: auto }
+.smart-bar .smart-add:enabled { color: var(--accent) }
+.smart-bar :is(.smart-remove:enabled,[role=alert]) { color: var(--danger) }
+@media (max-width: 800px) { .smart-bar { padding-inline: 10px } }

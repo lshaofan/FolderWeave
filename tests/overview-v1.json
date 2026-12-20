@@ -1,0 +1,28 @@
+{
+  "empty": {
+    "version": 1,
+    "revision": "r1",
+    "projectId": null,
+    "canCreate": false,
+    "defaultView": "mindMap",
+    "remembered": null,
+    "canvasId": null,
+    "canvases": []
+  },
+  "saved": {
+    "version": 1,
+    "revision": "r2",
+    "projectId": "b6a13a8e-0d05-4c97-8ed5-95dc5d5706ad",
+    "canCreate": true,
+    "defaultView": "tree",
+    "remembered": "timeline",
+    "canvasId": "8f81048f-b77c-4031-b2e9-41fb034c068c",
+    "canvases": [
+      { "id": "8f81048f-b77c-4031-b2e9-41fb034c068c", "name": "创意草图" }
+    ]
+  },
+  "select": { "version": 1, "revision": "r1", "kind": "select", "view": "thumbnails" },
+  "canvas": { "version": 1, "revision": "r2", "kind": "canvas", "id": "8f81048f-b77c-4031-b2e9-41fb034c068c" },
+  "reset": { "version": 1, "revision": "r2", "kind": "reset" },
+  "default": { "version": 1, "revision": "r2", "kind": "default", "view": "list" }
+}

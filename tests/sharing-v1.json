@@ -1,0 +1,7 @@
+{
+  "local": { "state": "local", "editor": null, "generation": null },
+  "unverified": { "state": "unverified", "editor": null, "generation": null },
+  "available": { "state": "available", "editor": null, "generation": null },
+  "busy": { "state": "busy", "editor": "小织", "generation": null },
+  "editing": { "state": "editing", "editor": "小织", "generation": "06af4631-f7b0-460d-9273-154199b02506" }
+}

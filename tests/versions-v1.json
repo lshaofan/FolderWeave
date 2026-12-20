@@ -1,0 +1,22 @@
+{
+  "view": {
+    "version": 1,
+    "revision": "project-and-files",
+    "canEdit": true,
+    "files": [
+      { "id": "drawing", "path": ["设计", "方案-v1.dwg"], "available": true },
+      { "id": "record", "path": ["送审", "方案-v2.pdf"], "available": true }
+    ],
+    "groups": [
+      { "id": "result", "name": "方案", "members": ["drawing", "record"], "finalId": "record",
+        "history": [{ "from": null, "to": "record", "atMs": 1767225600000 }] }
+    ],
+    "suggestions": []
+  },
+  "edit": {
+    "operationId": "62c1cfd2-3686-4088-a9ff-958d2c0a8351",
+    "version": 1,
+    "revision": "project-and-files",
+    "action": { "op": "setFinal", "groupId": "result", "recordId": null }
+  }
+}

@@ -1,0 +1,19 @@
+.fw-graph-smart-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.fw-graph-smart ul { display: grid; gap: 4px; padding: 0; margin: 0; list-style: none; }
+.fw-graph-smart li { min-width: 0; }
+.fw-graph-smart li button { width: 100%; text-align: start; }
+.fw-graph-smart li bdi { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fw-graph-smart li button[draggable=true] { cursor: grab; }
+.fw-graph-smart li button[draggable=true]:active { cursor: grabbing; }
+.fw-graph-relations li[data-relation-selected=true] { background: var(--selected); outline: 1px solid var(--accent); outline-offset: -1px; }
+.fw-graph-edges path.fw-graph-edge[data-relation-selected=true] { stroke: var(--accent); }
+.fw-workspace-backlinks button { width: 100%; text-align: start; justify-content: space-between; }
+.fw-workspace-backlinks button span { display: grid; min-width: 0; }
+.fw-workspace-backlinks button small { white-space: normal; }
+@container (max-width: 880px) {
+  .fw-graph .fw-graph-detail-tabs { gap: 2px; padding-inline: 8px; }
+  .fw-graph .fw-graph-detail-tabs button { padding-inline: 5px; }
+}
+@media (forced-colors: active) {
+  .fw-graph-edges path.fw-graph-edge[data-relation-selected=true] { stroke: Highlight; }
+}

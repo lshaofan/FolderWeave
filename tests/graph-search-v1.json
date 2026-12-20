@@ -1,0 +1,8 @@
+{
+  "smart": {"op":"smart","id":"848ea41c-1615-4642-835b-3a5c0a201289","parent":"n1"},
+  "query":"交付",
+  "result":{"version":1,"hits":[{"kind":"topic","tabId":"tab1","canvasId":"c1","revision":"v1","nodeId":"n1","label":"交付清单","detail":"资料 / 独立图"}],"truncated":false},
+  "saved":[{"tabId":"tab1","canvasId":"c1","nodeId":"n1"}],
+  "exact":{"tabId":"tab1","canvasId":"c1","revision":"v1","nodeId":"n1"},
+  "backlinks":{"tabId":"tab1","canvasId":"c1","revision":"v1","nodeId":"n1"}
+}

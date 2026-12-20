@@ -1,0 +1,24 @@
+.identity-page { flex: 1; min-height: 0; overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 8px }
+.identity-body { max-width: 680px; margin: 0 auto; padding: 24px; overflow-wrap: anywhere }
+.identity-body h2 { margin: 24px 0 4px; font-size: 20px; outline: none }
+.identity-body > p { color: var(--muted); margin-bottom: 16px }
+.identity-body > div { display: flex; gap: 16px; align-items: center; padding: 16px 0; border-top: 1px solid var(--line) }
+.identity-body svg { width: 18px; height: 18px; flex-shrink: 0 }
+.identity-body > div > svg { color: var(--muted) }
+.identity-body > div > p { flex: 1 }
+.identity-body button, .task-exit button { display: inline-flex; align-items: center; gap: 8px; margin: 0; min-height: 32px; padding: 4px 12px; border-radius: 6px }
+.identity-body > div button:not(.primary), .task-exit button:not(.primary) { border: 1px solid var(--line) }
+.identity-body > button { padding-inline: 0; color: var(--muted) }
+.identity-body button:disabled, .task-exit button:disabled { opacity: .55; cursor: default }
+.identity-body [role=alert], .task-exit [role=alert] { color: var(--danger) }
+.identity-readonly { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); flex-shrink: 0 }
+.task-exit { color: var(--text); background: var(--surface); border-radius: 10px; border: 1px solid var(--line); padding: 24px; max-width: min(400px,90vw) }
+.task-exit::backdrop { background: var(--scrim) }
+.task-exit h2 { font-size: 16px }
+.task-exit p { color: var(--muted); margin-block: 8px 20px }
+.task-exit > div { display: flex; justify-content: flex-end; gap: 8px }
+@media (width < 620px) {
+  .identity-body > div { gap: 12px; flex-wrap: wrap }
+  .identity-body > div > p { min-width: 75% }
+  .identity-body > div > button:first-of-type { margin-left: auto }
+}

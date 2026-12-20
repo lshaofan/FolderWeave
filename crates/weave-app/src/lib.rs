@@ -1,0 +1,188 @@
+//! 与桌面宿主无关的启动协议。
+pub mod browser;
+pub mod first_save;
+mod git;
+pub mod graph;
+pub mod inbox;
+pub mod metadata;
+pub mod organization;
+pub mod overview;
+pub mod project;
+mod safe_fs;
+pub mod search;
+pub mod sharing;
+pub mod smart;
+pub mod workspace;
+use serde::Serialize;
+
+#[derive(Debug, Serialize)]
+pub struct HostInfo {
+    protocol: u32,
+    version: &'static str,
+    capabilities: &'static [&'static str],
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct HostError {
+    code: &'static str,
+}
+
+pub fn handshake(protocol: u32) -> Result<HostInfo, HostError> {
+    if protocol != 1 {
+        return Err(HostError {
+            code: "INCOMPATIBLE_HOST",
+        });
+    }
+    Ok(HostInfo {
+        protocol,
+        version: env!("CARGO_PKG_VERSION"),
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        capabilities: &[
+            "sample",
+            "workspace",
+            "folder",
+            "project",
+            "migration",
+            "ignore",
+            "layout",
+            "sharing",
+            "organization",
+            "spaceFile",
+            "catalog",
+            "metadata",
+            "search",
+            "overview",
+            "smart",
+            "graph",
+            "inbox",
+            "graphSearch",
+            "directoryLinks",
+            "identity",
+            "tasks",
+            "fileReview",
+            "versions",
+            "rename",
+        ],
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        capabilities: &["sample", "workspace"],
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::handshake;
+
+    #[test]
+    fn exposes_only_available_actions() {
+        let host = serde_json::to_value(handshake(1).unwrap()).unwrap();
+        let mut expected = vec!["sample", "workspace"];
+        if cfg!(any(target_os = "windows", target_os = "macos")) {
+            expected.extend([
+                "folder",
+                "project",
+                "migration",
+                "ignore",
+                "layout",
+                "sharing",
+                "organization",
+                "spaceFile",
+                "catalog",
+                "metadata",
+                "search",
+                "overview",
+                "smart",
+                "graph",
+                "inbox",
+                "graphSearch",
+                "directoryLinks",
+                "identity",
+                "tasks",
+                "fileReview",
+                "versions",
+                "rename",
+            ]);
+        }
+        assert_eq!(
+            host,
+            serde_json::json!({
+                "protocol": 1, "version": env!("CARGO_PKG_VERSION"), "capabilities": expected
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_protocol() {
+        assert_eq!(
+            serde_json::to_value(handshake(2).unwrap_err()).unwrap(),
+            serde_json::json!({"code":"INCOMPATIBLE_HOST"})
+        );
+    }
+}
+
+#[cfg(test)]
+mod desktop_contract {
+    use super::browser::{BrowseError, FolderEntry, FolderPage};
+    use super::workspace::{AccessMode, Workspace, WorkspaceError, WorkspaceView};
+    use serde_json::{json, Value};
+
+    #[test]
+    fn shares_workspace_and_folder_wire_examples_with_react() {
+        let fixture: Value =
+            serde_json::from_str(include_str!("../../../tests/desktop-v1.json")).unwrap();
+        let workspace = WorkspaceView {
+            session: "s1".into(),
+            active_id: "a".into(),
+            mode: AccessMode::Organize,
+            spaces: vec![Workspace {
+                id: "a".into(),
+                name: "工作室".into(),
+            }],
+        };
+        let folder = FolderPage {
+            show_ignored: false,
+            git: None,
+            storage_hint: super::browser::StorageHint::Project,
+            cursor: "p".into(),
+            breadcrumbs: vec!["文档".into()],
+            page: 1,
+            has_next: true,
+            entries: vec![FolderEntry {
+                git_status: None,
+                id: "f".into(),
+                name: "合同".into(),
+                kind: "folder",
+                size: None,
+            }],
+        };
+        use super::browser::{GitStatus, RepositoryKind, RepositoryView, StorageHint};
+        let repo = FolderPage {
+            show_ignored: false,
+            git: Some(RepositoryView {
+                kind: RepositoryKind::Repository,
+                branch: Some("feature/docs".into()),
+                show_ignored: false,
+                can_authorize: false,
+            }),
+            storage_hint: StorageHint::Private,
+            cursor: "git1".into(),
+            breadcrumbs: vec!["代码".into()],
+            page: 1,
+            has_next: false,
+            entries: vec![FolderEntry {
+                git_status: Some(GitStatus::Modified),
+                id: "r".into(),
+                name: "说明.md".into(),
+                kind: "file",
+                size: Some(42),
+            }],
+        };
+        assert_eq!(
+            json!({
+                "repository":repo,
+                "workspace":workspace, "folder":folder,
+                "expired":WorkspaceError::StaleSession, "offline":BrowseError::VolumeOffline
+            }),
+            fixture
+        );
+    }
+}

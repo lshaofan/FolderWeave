@@ -1,0 +1,19 @@
+{
+  "revision": "1",
+  "records": [
+    {
+      "id": "760112ef-62b0-48f1-83b9-2df3a52e8d86",
+      "path": ["方案"],
+      "kind": "folder",
+      "state": "present",
+      "size": null
+    },
+    {
+      "id": "131001ea-9072-43f1-9d9e-be1d739f90b2",
+      "path": ["方案", "合同.pdf"],
+      "kind": "file",
+      "state": "present",
+      "size": 5
+    }
+  ]
+}

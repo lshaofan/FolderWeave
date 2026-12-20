@@ -1,0 +1,26 @@
+{
+  "empty": { "version": 1, "revision": "r1", "canSave": true, "nodes": [], "edges": [] },
+  "saved": {
+    "version": 1,
+    "revision": "r2",
+    "canSave": true,
+    "nodes": [
+      { "id": "n1", "kind": "topic", "label": "交付资料", "state": "ready" },
+      { "id": "n2", "kind": "fileReference", "label": null, "state": "unavailable" },
+      { "id": "n3", "kind": "todo", "label": null, "state": "placeholder" }
+    ],
+    "edges": [{ "id": "e1", "kind": "reference", "from": "n1", "to": "n2" }]
+  },
+  "targets": { "version": 1, "targets": [{ "id": "t1", "kind": "file", "path": ["资料", "草图.png"] }] },
+  "locate": { "version": 1, "tabId": "tab2", "path": ["资料", "草图.png"], "canvasId": null,
+    "page": {
+      "tabId": "tab2", "cursor": "new", "layoutKey": "k2", "storageHint": "project", "git": null,
+      "breadcrumbs": ["来源", "资料"], "page": 0, "hasNext": false,
+      "entries": [{ "id": "e", "kind": "file", "name": "草图.png", "size": 45, "gitStatus": null }]
+    }
+  },
+  "add": { "op": "add", "kind": "fileReference", "target": "t1" },
+  "remove": { "op": "remove", "id": "n1" },
+  "connect": { "op": "connect", "kind": "reference", "from": "n1", "to": "n2" },
+  "disconnect": { "op": "disconnect", "id": "e1" }
+}

@@ -1,0 +1,6 @@
+{
+  "capture": {"op":"capture","format":"code","content":"let n = 3;\n"},
+  "view": {"version":1,"revision":"1","canEdit":true,"watching":[],"items":[{"id":"4ee294e3-f284-42c0-9a3c-555a5c3a0a3c","state":"pending","format":"code","label":"let n = 3;"}]},
+  "classify":{"op":"classify","ids":["4ee294e3-f284-42c0-9a3c-555a5c3a0a3c"],"category":"代码"},
+  "stale":{"code":"STALE_REVISION"}
+}

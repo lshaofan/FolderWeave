@@ -1,0 +1,22 @@
+{
+  "name": "folderweave",
+  "private": true,
+  "version": "0.1.0-alpha.1",
+  "packageManager": "pnpm@11.25.0",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "dev": "pnpm --dir desktop tauri dev",
+    "test:plan": "node --test tests/plan.test.mjs",
+    "test:first-use": "node --test tests/first-use/*.test.mjs",
+    "test:installer": "node --test tests/installer.test.mjs",
+    "test:preview": "node --test tests/preview/*.test.mjs",
+    "test:volume": "node --test tests/volume/*.test.mjs",
+    "test:contribution": "node --test tests/contribution.test.mjs",
+    "check:contribution": "node scripts/check-contribution.mjs",
+    "test:ui": "pnpm --dir desktop test",
+    "build": "pnpm --dir desktop build",
+    "test:rust": "cargo test --workspace --locked",
+    "check": "pnpm test:plan && pnpm test:installer && pnpm test:first-use && pnpm test:contribution && pnpm test:preview && pnpm test:volume && pnpm test:ui && pnpm build && cargo fmt --all -- --check && pnpm test:rust && cargo clippy --workspace --all-targets --locked -- -D warnings",
+    "desktop:build": "pnpm --dir desktop tauri build --no-bundle"
+  }
+}

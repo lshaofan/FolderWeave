@@ -1,0 +1,76 @@
+.fw-graph {
+  flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; color: var(--text);
+  container-type: inline-size;
+}
+.fw-graph-header {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: space-between;
+  padding: 4px 16px; min-height: 44px; border-bottom: 1px solid var(--line);
+}
+.fw-graph h3, .fw-graph h4 { margin: 0; font-size: 14px; font-weight: 600; }
+.fw-graph-header h3 { flex: 1 1 120px; min-width: 0; }
+.fw-graph-header bdi { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fw-graph .fw-graph-primary:enabled { background: var(--accent); color: var(--on-accent); }
+.fw-graph .fw-graph-primary:enabled:hover { background: color-mix(in srgb, var(--accent), var(--text) 14%); }
+.fw-graph .fw-graph-primary:enabled:focus-visible { outline-color: var(--on-accent); }
+.fw-graph-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.fw-graph-board {
+  min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain;
+  background: radial-gradient(var(--dot) 1px, transparent 1px) center / 20px 20px,
+    color-mix(in srgb, var(--surface), var(--shell) 55%);
+}
+.fw-graph-empty { margin: 0; padding: 20px; color: var(--muted); }
+.fw-graph-panel {
+  display: grid; align-content: start; gap: 12px; width: 264px; min-height: 0; padding: 16px;
+  overflow: auto; border-inline-start: 1px solid var(--line); background: var(--surface);
+}
+.fw-graph-panel label { display: grid; gap: 4px; min-width: 0; }
+.fw-graph-panel :is(select, input) { min-width: 0; width: 100%; }
+.fw-graph-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.fw-graph-alert { padding: 8px 16px; color: var(--danger); background: var(--shell); }
+@container (max-width: 550px) {
+  .fw-graph-body { display: flex; flex-direction: column; }
+  .fw-graph-board { flex: 1; }
+  .fw-graph-panel { width: auto; max-height: 66%; border-inline-start: 0; border-top: 1px solid var(--line); }
+}
+.fw-graph-plane { position: relative; }
+.fw-graph-edges { position: absolute; inset: 0; pointer-events: none; }
+.fw-graph-edges path { fill: none; stroke: var(--control-edge); stroke-width: 1.5; }
+.fw-graph-edges [data-active=true] { stroke: var(--accent); }
+.fw-graph-edges [data-kind=custom] { stroke-dasharray: 5 3; }
+.fw-graph-edges circle { fill: var(--control-edge); }
+.fw-graph-edges polyline { fill: none; stroke: var(--control-edge); }
+.fw-graph button.fw-graph-node {
+  position: absolute; justify-content: flex-start; gap: 8px; padding: 4px 10px; border: 1px solid var(--control-edge);
+  border-radius: 8px; background: var(--surface); text-align: start; font-size: 13px; line-height: 20px;
+}
+.fw-graph button.fw-graph-node:enabled:hover { background: var(--hover); }
+.fw-graph button.fw-graph-node[aria-pressed=true] { background: var(--selected); border-color: var(--accent); }
+.fw-graph-node svg { flex: none; color: var(--muted); }
+.fw-graph-node span { display: grid; min-width: 0; }
+.fw-graph-node :is(bdi,small), .fw-graph-relations bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fw-graph :is(small, .fw-graph-panel p) { color: var(--muted); font-size: 12px; line-height: 18px; }
+.fw-graph-node[data-state=unavailable] small { color: var(--warning); }
+.fw-graph button.fw-graph-node:disabled { opacity: 1; }
+.fw-graph-detail-title { overflow-wrap: anywhere; }
+.fw-graph-relations ul { padding: 0; margin: 4px 0 0; list-style: none; }
+.fw-graph-relations li { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--line); padding: 4px 0; }
+.fw-graph-relations li div { flex: 1; min-width: 0; display: grid; }
+.fw-graph button.fw-graph-danger:enabled { color: var(--danger); }
+@media (pointer: coarse) {
+  .fw-graph :is(button,select,input) { min-height: 44px; }
+}
+@media (forced-colors: active) {
+  .fw-graph-edges path, .fw-graph-edges polyline { stroke: ButtonText; }
+  .fw-graph-edges circle { fill: ButtonText; }
+  .fw-graph button.fw-graph-node[aria-pressed=true] { border-color: Highlight; outline: 1px solid Highlight; }
+}
+.fw-graph-header > small { white-space: nowrap; }
+.fw-graph > .fw-graph-alert { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fw-graph > .fw-graph-alert button { color: var(--text); }
+@container (max-width: 400px) {
+  .fw-graph-header, .fw-graph > .fw-graph-alert { padding-inline: 8px; }
+}
+.fw-graph-target { display: grid; gap: 4px; min-width: 0; }
+.fw-graph-target small { overflow-wrap: anywhere; }
+.fw-graph-target-pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; }
+.fw-graph-target-pages output { color: var(--muted); font-variant-numeric: tabular-nums; }

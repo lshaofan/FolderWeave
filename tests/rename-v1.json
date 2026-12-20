@@ -1,0 +1,14 @@
+{
+  "preview": {
+    "version": 1, "token": "plan-1", "from": ["资料", "合同.txt"], "to": ["资料", "签署稿.txt"],
+    "recordId": "f", "executionSupported": false, "impact": {"versionGroups": 1, "finalGroups": 1},
+    "caseOnly": false, "undoOf": null
+  },
+  "history": {
+    "version": 1, "canRename": true,
+    "operations": [
+      { "version": 1, "id": "op-1", "from": ["资料", "合同.txt"], "to": ["资料", "签署稿.txt"],
+        "undoOf": null, "state": "completed", "canUndo": false, "intermediate": null }
+    ]
+  }
+}

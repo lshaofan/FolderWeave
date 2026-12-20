@@ -1,0 +1,22 @@
+.migration-context:not([hidden]) { display: contents }
+.folder > .folder-extensions[data-migration=true] {
+  display: block; flex: 1; min-height: 0; max-height: none; padding: 0; overflow: auto;
+}
+.migration, .migration-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px }
+.migration { min-width: 0; color: var(--muted); overflow-wrap: anywhere; font-size: .93rem }
+.migration button, .migration-plan button { min-height: 32px; padding: 5px 8px; margin: 0 }
+.migration > button[aria-disabled=false] { color: var(--accent) }
+.migration > button svg, .migration-back svg { width: 16px; height: 16px }
+.migration-complete { color: var(--success) }
+.migration-plan {
+  max-width: 72ch; padding: 10px 20px 20px; line-height: 1.6; overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.migration-plan .migration-back { margin-inline-start: -8px }
+.migration-plan h2 { margin: 10px 0 12px; font-size: 16px; font-weight: 600; width: fit-content }
+.migration-plan dl { display: grid; grid-template-columns: minmax(0,max-content) minmax(0,1fr); gap: 6px 18px; margin: 0 0 12px }
+.migration-plan dt, .migration-plan p:not([role]) { color: var(--muted) }
+.migration-plan dd { margin: 0 }
+.migration-plan [role] { margin-top: 6px }
+.migration-plan code { display: block; margin-top: 8px; white-space: pre-wrap; user-select: all }
+.migration-actions { margin-top: 14px }
