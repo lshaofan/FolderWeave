@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "revision": "example",
+  "details": {
+    "name": "江湾设计",
+    "kind": "建筑",
+    "number": "A-17",
+    "status": "paused",
+    "stage": "审图",
+    "stages": [
+      { "name": "设计", "color": "#1c6060" },
+      { "name": "审图", "color": "#4559ad" }
+    ],
+    "fields": [{ "name": "负责人", "value": "小织" }]
+  },
+  "parentId": null,
+  "roots": [],
+  "privateOnly": false
+}

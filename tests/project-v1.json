@@ -1,0 +1,9 @@
+{
+  "empty": { "storage": "project", "canSave": true, "project": null },
+  "saved": {
+    "storage": "private",
+    "canSave": false,
+    "project": { "id": "p1", "formatVersion": 1, "topic": "首个主题" }
+  },
+  "newer": { "code": "NEWER_FORMAT" }
+}

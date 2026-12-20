@@ -1,0 +1,126 @@
+.file-review {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  container-type: inline-size;
+}
+.file-review-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-height: 44px;
+  padding: 4px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.file-review-head h1 {
+  font-size: 16px;
+  line-height: 1.5;
+  letter-spacing: normal;
+  margin: 0 auto 0 0;
+  font-weight: 600;
+}
+.file-review button {
+  min-height: 32px;
+  padding: 4px 8px;
+}
+.file-review button svg { width: 16px; height: 16px }
+.file-review-body { min-height: 0; overflow: auto; padding: 0 20px 20px }
+.file-review-message { padding-block: 12px; color: var(--muted) }
+.file-review-message[role=alert] { color: var(--danger) }
+.file-review-records { padding-top: 12px }
+.file-review-records > input {
+  width: min(360px, 100%);
+  min-height: 32px;
+  padding: 4px 8px;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--control-edge, var(--muted));
+  border-radius: 6px;
+}
+.file-review-records > input::placeholder { color: var(--muted); opacity: 1 }
+.file-review-records > p { color: var(--muted); margin: 12px 0 }
+.file-review-records ul, .file-review-history ol { margin: 8px 0 0; padding: 0; list-style: none }
+.file-review-records li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.file-review-records li:hover { background: var(--hover) }
+.file-review-records li:has(input:checked) { background: var(--selected) }
+.file-review-records li > button { flex: none; color: var(--accent) }
+.file-review-label, .file-review-choice { display: flex; min-width: 0; flex: 1; align-items: baseline; gap: 8px }
+.file-review-choice { align-items: center; min-height: 32px; cursor: pointer }
+.file-review-choice:has(input:disabled) { cursor: default }
+.file-review-choice input { margin: 0 4px; flex: none; accent-color: var(--accent) }
+.file-review-label svg { width: 16px; height: 16px; flex: none; color: var(--muted); align-self: center }
+.file-review-location {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.file-review-location :is(bdi,small) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-review-location .file-review-record-id { white-space: normal; overflow-wrap: anywhere }
+.file-review-label > small { flex: none; align-self: center }
+.file-review :is([data-state=missing],[data-state=replaced],[data-state=disconnected]) { color: var(--warning) }
+.file-review-confirm {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.file-review-confirm dl {
+  display: grid;
+  grid-template-columns: minmax(96px, max-content) minmax(0, 1fr);
+  gap: 4px 20px;
+  margin: 0 0 12px;
+}
+.file-review-confirm dt, .file-review-confirm p { color: var(--muted) }
+.file-review-confirm dd { margin: 0; overflow-wrap: anywhere }
+.file-review-confirm dd small { margin-inline-start: 8px }
+.file-review-confirm > :is(ol,p) { margin: 0 0 8px; overflow-wrap: anywhere }
+.file-review-confirm p[role=status] { margin: 8px 0 0; color: var(--text) }
+.file-review-primary { background: var(--accent); color: var(--on-accent) }
+.file-review-primary:not(:disabled):hover { background: color-mix(in srgb,var(--accent),var(--text) 14%) }
+.file-review-primary:disabled { border: 1px solid var(--line) }
+.file-review-pages { display: flex; justify-content: center; align-items: center; gap: 16px; padding-block: 8px; color: var(--muted) }
+.file-review-history { margin-top: 24px }
+.file-review-history h2 { font-size: 14px }
+.file-review-history-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px }
+.file-review-history-head p { color: var(--muted); font-size: 12px }
+.file-review-history-head .file-review-pages { margin-inline-start: auto; padding-block: 0 }
+.file-review-history li {
+  display: grid;
+  grid-template-columns: minmax(116px,max-content) minmax(0,1fr) auto minmax(0,1fr);
+  gap: 8px;
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.file-review-history li span { color: var(--muted) }
+@container (width < 600px) {
+  .file-review-body { padding-inline: 12px }
+  .file-review-head { padding-inline: 8px }
+  .file-review-label { flex-wrap: wrap }
+  .file-review-label > small { margin-inline-start: 24px; flex-basis: 100% }
+  .file-review-records li { flex-wrap: wrap }
+  .file-review-records li > button { margin-inline-start: 20px }
+  .file-review-history li { grid-template-columns: minmax(0,1fr) auto minmax(0,1fr) }
+  .file-review-history li > :first-child { grid-column: 1 / -1 }
+}
+@media (pointer: coarse) {
+  .file-review button, .file-review-choice, .file-review-records input[type=search] { min-height: 44px }
+}

@@ -1,0 +1,11 @@
+(version 1)
+(deny default)
+(allow process-exec (literal (param "EXE")))
+(allow file-read* file-map-executable
+  (literal (param "EXE"))
+  (subpath "/System/Library")
+  (subpath "/usr/lib"))
+(allow sysctl-read)
+(allow file-read* (subpath (param "TASK")))
+(allow file-write* (literal (param "REPORT")))
+(allow file-read-data (literal "/"))

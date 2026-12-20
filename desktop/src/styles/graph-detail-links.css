@@ -1,0 +1,17 @@
+.fw-graph > .fw-graph-header { height: auto; flex-shrink: 0; }
+.fw-graph-detail-tabs button:focus-visible { outline-offset: -2px; }
+.fw-graph :is(.fw-graph-attachments, .fw-graph-tag-group ul) { list-style: none; margin: 0; padding: 0; }
+.fw-graph-attachments li {
+  display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: 8px;
+  padding-block: 4px; border-bottom: 1px solid var(--line);
+}
+.fw-graph-attachments li > button { justify-content: space-between; min-width: 0; text-align: start; }
+.fw-graph-attachments li > button > svg { flex: none; }
+.fw-graph-attachments :is(bdi, small) { overflow-wrap: anywhere; }
+.fw-graph-attachments small { max-inline-size: 9em; }
+.fw-graph-tag-group { display: grid; gap: 4px; min-width: 0; }
+.fw-graph-tag-group ul { display: flex; flex-wrap: wrap; gap: 4px; }
+.fw-graph-tag-group li {
+  max-width: 100%; padding: 2px 8px; border-radius: 4px; background: var(--hover);
+  font-size: 13px; line-height: 20px; overflow-wrap: anywhere;
+}

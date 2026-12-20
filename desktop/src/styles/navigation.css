@@ -1,0 +1,33 @@
+.window > header .nav-icon { min-width: 32px; min-height: 32px; padding: 7px; color: var(--muted); }
+.window > header .nav-icon:enabled:hover { color: var(--text); }
+@media (max-width:1050px) {
+  .window > header { gap: 4px; padding-inline: 6px; }
+  .window > header .open-space-file span, .window > header .open-search kbd { display: none; }
+}
+@media (max-width:800px) {
+  .window > header .open-search span, .window > header .overview-back span { display: none; }
+  .window > header .overview-roots select { max-width: 96px; }
+}
+.catalog-controls section[aria-current=true] { background: var(--selected); border-inline-start: 3px solid var(--accent); padding: 8px; }
+.search-hit { display:flex; align-items:center; min-width:0; gap:4px }
+.search-hit > button:first-child { flex:1; min-width:0 }
+.search-results button.nav-favorite, button.nav-favorite { width:32px; min-height:32px; justify-content:center; padding:6px }
+button.nav-favorite[aria-pressed=true] > svg { color:var(--accent) }
+.nav-library { border-block: 1px solid var(--line); padding-block: 4px }
+.nav-library p { color:var(--muted); font-size:13px; margin:6px; overflow-wrap:anywhere }
+.nav-library section > button[aria-expanded=true] svg { transform:rotate(90deg) }
+.nav-library button > svg { flex:none; width:16px; height:16px; color:var(--muted) }
+.nav-library section > button[aria-expanded] { font-weight:550 }
+.search-hit strong { overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden }
+.overview-frame:has(.overview-library) { position:relative }
+.overview-library {
+  position:absolute; inset:0 auto 0 0; z-index:15; width:216px; padding:8px;
+  overflow:auto; background:var(--surface); border-right:1px solid var(--line);
+  box-shadow:var(--panel-shadow);
+}
+.overview-library button { width:100%; min-height:36px; justify-content:flex-start; text-align:left }
+.overview-library bdi { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.nav-library, .nav-library section { min-width:0; display:flex; flex-direction:column; gap:2px }
+.nav-library button { min-width:0; padding:5px 8px; gap:8px }
+.nav-library button :is(span,bdi) { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.overview-library button { flex:none }

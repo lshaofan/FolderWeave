@@ -1,0 +1,144 @@
+.task-page {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  container-type: inline-size;
+}
+.task-header {
+  flex-wrap: wrap;
+  flex: none;
+  min-height: 44px;
+  height: auto;
+  padding: 4px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.task-header h1 {
+  margin: 0;
+  font-size: 16px;
+  letter-spacing: normal;
+  font-weight: 600;
+}
+.task-folder {
+  flex: 1;
+  min-width: 0;
+  max-width: 48ch;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.task-header > .task-start { margin-left: auto; white-space: normal }
+.task-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.task-toolbar label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
+.task-page select {
+  font: inherit;
+  min-height: 32px;
+  max-width: 100%;
+  padding: 4px 8px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--control-edge, var(--muted));
+  border-radius: 6px;
+}
+.task-page select:disabled { color: var(--muted) }
+.task-policy, .task-pressure {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.task-pressure { color: var(--warning) }
+.task-body { min-height: 0; overflow: auto; flex: 1 }
+.task-message { padding: 12px 20px; color: var(--muted) }
+.task-feedback { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px }
+.task-message[role=alert] { color: var(--danger) }
+.task-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.task-list { list-style: none; margin: 0; padding: 0 20px }
+.task-row {
+  display: grid;
+  grid-template-columns: minmax(100px, 1fr) minmax(140px, 2fr) minmax(220px, 1fr);
+  align-items: start;
+  gap: 12px 24px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+.task-row:focus-visible { outline-offset: 1px }
+.task-identity { display: flex; gap: 8px; align-items: flex-start }
+.task-identity > svg { flex: none; width: 16px; height: 16px; margin-top: 3px; color: var(--muted) }
+.task-identity h2 { font-size: 14px; overflow-wrap: anywhere }
+.task-state, .task-progress, .task-priority {
+  color: var(--muted);
+  font-size: 12px;
+}
+.task-state[data-status=running] { color: var(--accent) }
+.task-state[data-status=paused] { color: var(--warning) }
+.task-state[data-status=completed] { color: var(--success) }
+.task-state[data-status=failed], .task-error { color: var(--danger) }
+.task-progress { min-width: 0; display: grid; gap: 4px; font-variant-numeric: tabular-nums }
+.task-metrics { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px }
+.task-progress progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--accent);
+}
+.task-progress progress[value] {
+  appearance: none;
+  border: none;
+  border-radius: 4px;
+  background: var(--line);
+}
+.task-progress progress[value]::-webkit-progress-bar { border-radius: 4px; background: var(--line) }
+.task-progress progress[value]::-webkit-progress-value { border-radius: 4px; background: var(--accent) }
+.task-progress progress[value]::-moz-progress-bar { border-radius: 4px; background: var(--accent) }
+.task-actions { justify-self: end; min-width: 0; display: grid; gap: 4px; justify-items: end }
+.task-priority, .task-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 4px }
+.task-priority button { min-width: 28px; min-height: 28px; padding: 4px }
+.task-button {
+  min-height: 32px;
+  border: 1px solid var(--line);
+  padding: 4px 8px;
+}
+.task-button svg, .task-priority button svg { width: 16px; height: 16px }
+.task-start:not(:disabled) { background: var(--accent); color: var(--on-accent); border-color: var(--accent) }
+.task-start:not(:disabled):hover { background: color-mix(in srgb,var(--accent),var(--text) 12%) }
+@container (width < 680px) {
+  .task-row { grid-template-columns: minmax(0, 1fr) minmax(140px, 2fr) }
+  .task-actions { grid-column: 1 / -1; justify-self: start; justify-items: start }
+}
+@container (width < 400px) {
+  .task-row { grid-template-columns: minmax(0, 1fr) }
+  .task-folder { flex-basis: 100%; max-width: 100%; order: 1; padding-inline: 8px }
+  .task-header { padding-inline: 8px }
+  .task-toolbar, .task-message, .task-list { padding-inline: 12px }
+}
+@media (pointer: coarse) {
+  .task-header button, .task-page select, .task-priority button, .task-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .task-progress progress:indeterminate { visibility: hidden }
+}

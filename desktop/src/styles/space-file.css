@@ -1,0 +1,59 @@
+.space-file {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.space-file-header, .space-file-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.space-file-header { padding: 8px 20px; border-bottom: 1px solid var(--line) }
+.space-file-header h1 { font-size: 16px; font-weight: 600; margin: 0 auto 0 0 }
+.space-file-body {
+  overflow: auto;
+  padding: 18px 20px 24px;
+  width: 100%;
+  max-width: 760px;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+.space-file-body h2 { font-size: 14px; font-weight: 600; margin: 0 0 8px }
+.space-file-body p { color: var(--muted); font-size: 13px; margin: 4px 0 12px }
+.space-file-body [role=alert] { color: var(--danger) }
+.space-file-roots { list-style: none; padding: 0; margin: 0 }
+.space-file-roots li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.space-file-root { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 160px }
+.space-file-root small { color: var(--muted); flex: none }
+.space-file svg { width: 16px; height: 16px; flex: none }
+.space-file button { min-height: 32px; margin: 0; padding: 4px 8px }
+.space-file select {
+  color: var(--text);
+  font: inherit;
+  background: var(--surface);
+  min-width: 0;
+  max-width: 100%;
+  min-height: 32px;
+  flex: 0 1 240px;
+  padding: 4px 8px;
+  text-overflow: ellipsis;
+  border: 1px solid var(--control-edge, var(--muted));
+  border-radius: 6px;
+}
+.space-file select:disabled { color: var(--muted); background: var(--shell); opacity: 1 }
+.space-file select:not(:disabled):hover { border-color: var(--accent) }

@@ -1,0 +1,141 @@
+:root {
+  color-scheme: light dark;
+  --selected: #e9edff;
+  --success: #137054;
+  --warning: #905308;
+  --danger: #b8323b;
+  --shell: #f6f7f9;
+  --surface: #fff;
+  --panel-shadow: 0 4px 16px #10182814;
+  --scrim: #10182848;
+  --hover: #f0f2f6;
+  --line: #dfe2e8;
+  --text: #20242c;
+  --muted: #555e6c;
+  --accent: #4654c8;
+  --on-accent: #fff;
+  --blue: #5467b5;
+  --green: #287a76;
+  --purple: #8056a7;
+  --dot: #dce0ec;
+  font: 14px/1.5 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: var(--text);
+  background: var(--shell);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --selected: #303858;
+    --success: #6fd6af;
+    --warning: #ffc571;
+    --danger: #ff9099;
+    --shell: #191b20;
+    --surface: #202329;
+    --panel-shadow: none;
+    --scrim: #0007;
+    --hover: #2a2f38;
+    --line: #393e49;
+    --text: #eef0f5;
+    --muted: #b3bbc9;
+    --accent: #afb8ff;
+    --on-accent: #171b27;
+    --blue: #9cabef;
+    --green: #75c7bb;
+    --purple: #c1a1ed;
+    --dot: #383e49;
+  }
+}
+* { box-sizing: border-box }
+body,h1,h2,p { margin: 0 }
+button, textarea { font: inherit; color: inherit }
+button, header, footer, .root, .tools {
+  display: flex; gap: 9px; align-items: center;
+}
+button {
+  padding: 7px 10px; border-radius: 6px; border: none;
+  background: transparent; cursor: pointer;
+}
+button svg, .root svg { width: 18px; height: 18px; flex-shrink: 0 }
+button:hover { background: var(--hover) }
+button[aria-disabled=true],button:disabled { cursor: default; color: var(--muted); background: transparent }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+.status, .window { display: flex; flex-direction: column; height: 100dvh; padding: 0 8px }
+.status { gap: 14px; align-items: center; justify-content: center }
+.status button { color: var(--accent) }
+header { height: 56px; padding: 0 12px }
+header > button { flex: none; white-space: nowrap }
+header strong { font-size: 16px }
+.language,footer span,nav button > :last-child { margin-left: auto }
+.language,footer,.tools,.skip,small { color: var(--muted) }
+footer { height: 32px; padding: 0 12px; font-size: 12px; gap: 6px }
+.content {
+  flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(330px, 37%) 1fr;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
+}
+.start { margin: auto; width: min(84%,350px); padding: 24px 0 }
+h1 { font-size: clamp(23px,2vw,30px); line-height: 1.25; letter-spacing: -.025em; margin-bottom: 32px }
+nav { display: grid; gap: 8px }
+nav button { min-height: 46px; padding: 0 14px; gap: 12px; border: 1px solid var(--line); text-align: left }
+nav small { font-size: 12px }
+.primary,.root { background: var(--accent); color: var(--on-accent); font-weight: 600 }
+.primary { margin-top: 12px }
+.primary:hover { background: color-mix(in srgb,var(--accent),var(--text) 14%) }
+.skip { margin: 16px auto 0; font-size: 13px }
+.canvas {
+  position: relative; display: grid; place-items: center;
+  border-left: 1px solid var(--line);
+  background: radial-gradient(var(--dot) 1px, transparent 1px) center / 20px 20px,
+    color-mix(in srgb,var(--surface),var(--shell) 55%);
+}
+.tools { position: absolute; top: 18px; left: 22px; font-size: 13px }
+.tree {
+  --gap: clamp(44px,7vw,108px);
+  --step: clamp(76px,12vh,110px);
+  display: flex; align-items: center; gap: var(--gap);
+}
+.root, .leaf { position: relative; justify-content: center; padding: 13px 20px; border-radius: 9px }
+.root { font-size: 16px }
+.root::after, .leaf::before {
+  content: ""; position: absolute; width: calc(var(--gap) / 2 + 1px); height: 0; top: 50%;
+  border-top: 2px solid var(--blue); pointer-events: none;
+}
+.root::after { left: 100% }
+.leaves { display: grid; grid-auto-rows: var(--step); align-items: center }
+.leaf {
+  --branch: var(--blue);
+  justify-content: flex-start; padding: 11px 16px; min-width: 148px;
+  background: color-mix(in srgb,var(--branch) 7%,var(--surface));
+  border: 1px solid color-mix(in srgb,var(--branch) 45%,var(--surface));
+}
+.leaf:nth-child(2) { --branch: var(--green) }
+.leaf:nth-child(3) { --branch: var(--purple) }
+.leaf svg { color: var(--branch) }
+.leaf:hover,.leaf[aria-pressed=true] {
+  background: color-mix(in srgb,var(--branch) 14%,var(--surface));
+  border-color: var(--branch);
+}
+.leaf::before { right: 100%; border-color: var(--branch); border-radius: 0 }
+.leaf:first-child::before,.leaf:last-child::before { height: var(--step); border-left: 2px solid var(--branch) }
+.leaf:first-child::before { border-top-left-radius: 18px }
+.leaf:last-child::before {
+  top: auto; bottom: calc(50% - 2px); border-top: 0; border-bottom: 2px solid var(--branch); border-bottom-left-radius: 18px;
+}
+.reading { grid-template-columns: 1fr clamp(275px,30vw,425px) }
+.reading .canvas { border-left: 0 }
+aside { display: flex; flex-direction: column; gap: 12px; padding: 24px; border-left: 1px solid var(--line) }
+h2 { font-size: 19px; margin-bottom: 12px }
+textarea { resize: none; min-height: 150px; padding: 12px; border: 1px solid var(--line); background: var(--shell); border-radius: 6px }
+.reset { margin-top: auto; align-self: flex-start; color: var(--accent) }
+@media (max-width: 900px) {
+  .tree { --gap: 40px }
+  .root,.leaf { min-width: auto; padding: 10px; font-size: 13px; gap: 6px }
+  .start { width: 86% }
+}
+@media (max-width: 700px) {
+  .window { min-height: 100dvh; height: auto }
+  .content { grid-template-columns: 1fr }
+  .canvas { min-height: 340px; border-left: 0; border-top: 1px solid var(--line) }
+}
+.tools select {
+  color: var(--text); background: var(--surface); font: inherit;
+  padding: 5px 8px; border-radius: 6px; border: 1px solid var(--line);
+}

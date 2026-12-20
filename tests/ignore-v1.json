@@ -1,0 +1,20 @@
+{
+  "view": {
+    "version": 1,
+    "revision": "example",
+    "global": [],
+    "project": [],
+    "followGit": true,
+    "globalWritable": true,
+    "projectState": "project"
+  },
+  "edit": {
+    "version": 1,
+    "scope": "project",
+    "revision": "example",
+    "rules": [{ "kind": "extension", "value": "tmp" }],
+    "followGit": true,
+    "allowFile": true
+  },
+  "conflict": { "code": "RULES_CHANGED" }
+}

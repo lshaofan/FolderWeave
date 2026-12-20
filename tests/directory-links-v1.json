@@ -1,0 +1,8 @@
+{
+  "request": {"version":1,"session":"s1","tabId":"source","recordId":"record1","revision":"3","kind":"backlinks","subscriptionId":"e369368c-6fe1-4233-bd14-3dfad3b14bf4"},
+  "source": {"tabId":"source","recordId":"record1"},
+  "result": {"version":1,"hits":[{"kind":"node","tabId":"owner","canvasId":"c1","revision":"v1","nodeId":"n1","label":"样本.txt","detail":"资料 / 独立图"}],"truncated":false},
+  "attachments": {"version":1,"hits":[{"kind":"node","tabId":"owner","canvasId":"c1","revision":"v1","nodeId":"n2","label":"收集内容","detail":"资料 / 独立图"}],"truncated":false},
+  "conflict": {"code":"STALE_REVISION"},
+  "unavailable": {"code":"IDENTITY_CHANGED"}
+}

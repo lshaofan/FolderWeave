@@ -1,0 +1,599 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+#[tauri::command]
+fn handshake(protocol: u32) -> Result<weave_app::HostInfo, weave_app::HostError> {
+    let result = weave_app::handshake(protocol);
+    #[cfg(debug_assertions)]
+    if result.is_ok() {
+        eprintln!("FolderWeave: desktop handshake accepted");
+    }
+    result
+}
+
+mod catalog_commands;
+mod document_commands;
+mod file_review_commands;
+mod graph_commands;
+mod identity_commands;
+mod inbox_commands;
+mod overview_commands;
+mod search_commands;
+mod session;
+mod smart_commands;
+#[cfg(any(target_os = "macos", windows))]
+mod space_commands;
+mod task_commands;
+use session::{Change, Desktop, FileTab, InitialPage, Page, Result as DesktopResult};
+use tauri::{Manager, WebviewWindow};
+use weave_app::{
+    browser::{IgnoreEdit, IgnoreView, StorageHint},
+    first_save::{MigrationPreview, ProjectView},
+    organization::{OrganizationEdit, OrganizationView},
+    sharing::SharingView,
+    workspace::{
+        layout::{Layout, LayoutView, Revision},
+        AccessMode, WorkspaceError, WorkspaceView,
+    },
+};
+
+fn require_v1(version: u32) -> DesktopResult<()> {
+    weave_app::handshake(version)
+        .map(|_| ())
+        .map_err(session::Error::Host)
+}
+
+#[test]
+fn search_and_overview_reject_unknown_protocol_before_dispatch() {
+    let contract: serde_json::Value =
+        serde_json::from_str(include_str!("../../../tests/search-v1.json")).unwrap();
+    assert!(require_v1(contract["version"].as_u64().unwrap() as u32).is_ok());
+    for version in [0, 2, u32::MAX] {
+        let error = require_v1(version).unwrap_err();
+        assert_eq!(
+            serde_json::to_value(error).unwrap()["code"],
+            "INCOMPATIBLE_HOST"
+        );
+    }
+}
+
+#[tauri::command]
+fn tasks_request_quit(
+    window: WebviewWindow,
+    version: u32,
+    session: String,
+    token: uuid::Uuid,
+) -> DesktopResult<()> {
+    require_v1(version)?;
+    authorized(&window)?.confirm_quit(&session, token)?;
+    window.app_handle().exit(0);
+    Ok(())
+}
+
+#[tauri::command]
+fn tasks_request_close(window: WebviewWindow, version: u32, session: String) -> DesktopResult<()> {
+    require_v1(version)?;
+    let host = authorized(&window)?;
+    host.tasks_exit(&session, None, false)?;
+    window.close().map_err(|_| session::Error::Query {
+        code: "WINDOW_CLOSE_FAILED",
+    })
+}
+
+fn authorized(window: &WebviewWindow) -> DesktopResult<Desktop> {
+    window.state::<Desktop>().window(window.label())
+}
+
+async fn blocking<T: Send + 'static>(
+    op: impl FnOnce() -> DesktopResult<T> + Send + 'static,
+) -> DesktopResult<T> {
+    tauri::async_runtime::spawn_blocking(op)
+        .await
+        .map_err(|_| WorkspaceError::StorageError)?
+}
+
+// 事件仅携带宿主生成的页标识、空间隔离键和变更类型。无文件名、路径和正文。
+fn notify(window: &WebviewWindow, change: Change) {
+    if let Ok(detail) = serde_json::to_string(&change) {
+        let script = format!(
+            "window.dispatchEvent(new CustomEvent('folderweave-change',{{detail:{detail}}}))"
+        );
+        for view in window.webview_windows().into_values() {
+            let _ = view.eval(&script);
+        }
+    }
+}
+
+fn broadcast_workspace(window: &WebviewWindow, view: WorkspaceView) -> WorkspaceView {
+    for other in window.webview_windows().into_values() {
+        if other.label() != window.label() {
+            let _ = other.reload();
+        }
+    }
+    view
+}
+
+#[tauri::command]
+async fn workspace_current(window: WebviewWindow) -> DesktopResult<WorkspaceView> {
+    let view = authorized(&window)?.current()?;
+    #[cfg(debug_assertions)]
+    eprintln!("FolderWeave: workspace ready");
+    Ok(view)
+}
+
+#[tauri::command]
+async fn workspace_create(
+    window: WebviewWindow,
+    session: String,
+    name: String,
+) -> DesktopResult<WorkspaceView> {
+    let view = authorized(&window)?.change(|store| store.create(&session, &name))?;
+    Ok(broadcast_workspace(&window, view))
+}
+
+#[tauri::command]
+async fn workspace_switch(
+    window: WebviewWindow,
+    session: String,
+    id: String,
+) -> DesktopResult<WorkspaceView> {
+    let view = authorized(&window)?.change(|store| store.switch(&session, &id))?;
+    Ok(broadcast_workspace(&window, view))
+}
+
+#[tauri::command]
+async fn workspace_mode(
+    window: WebviewWindow,
+    session: String,
+    mode: AccessMode,
+) -> DesktopResult<WorkspaceView> {
+    let view = authorized(&window)?.change(|store| store.set_mode(&session, mode))?;
+    Ok(broadcast_workspace(&window, view))
+}
+
+#[tauri::command]
+async fn folder_pick(
+    window: WebviewWindow,
+    session: String,
+    worktree_cursor: Option<String>,
+) -> DesktopResult<Option<Page>> {
+    let host = authorized(&window)?;
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    {
+        let ticket = host.begin(&session)?;
+        let selected = rfd::AsyncFileDialog::new()
+            .set_parent(&window)
+            .pick_folder()
+            .await;
+        blocking(move || {
+            let path = selected.as_ref().map(|f| f.path());
+            match worktree_cursor {
+                Some(cursor) => host.authorize_worktree(&session, ticket, &cursor, path),
+                None => host.selected(&session, ticket, path),
+            }
+        })
+        .await
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let _ = (host, session, worktree_cursor);
+        Err(weave_app::browser::BrowseError::AccessDenied.into())
+    }
+}
+
+#[tauri::command]
+async fn folder_navigate(
+    window: WebviewWindow,
+    session: String,
+    cursor: String,
+    action: String,
+    entry: Option<String>,
+) -> DesktopResult<Page> {
+    let host = authorized(&window)?;
+    blocking(move || host.navigate(&session, &cursor, &action, entry.as_deref())).await
+}
+#[tauri::command]
+async fn folder_close(
+    window: WebviewWindow,
+    session: String,
+    cursor: Option<String>,
+) -> DesktopResult<()> {
+    authorized(&window)?.close_tab(&session, cursor.as_deref())
+}
+
+#[tauri::command]
+async fn project_current(
+    window: WebviewWindow,
+    session: String,
+    cursor: String,
+) -> DesktopResult<ProjectView> {
+    let host = authorized(&window)?;
+    blocking(move || host.project_current(&session, &cursor)).await
+}
+
+#[tauri::command]
+async fn project_save(
+    window: WebviewWindow,
+    session: String,
+    cursor: String,
+    topic: String,
+    storage: StorageHint,
+    private_only: Option<bool>,
+    generation: Option<String>,
+) -> DesktopResult<ProjectView> {
+    let host = authorized(&window)?;
+    let change = host.change_for(&session, &cursor, "project", false)?;
+    let result = blocking(move || {
+        host.save_topic(
+            &session,
+            &cursor,
+            &topic,
+            storage,
+            private_only.unwrap_or_default(),
+            generation.as_deref(),
+        )
+    })
+    .await?;
+    notify(&window, change);
+    Ok(result)
+}
+
+#[tauri::command]
+async fn organization_current(
+    window: WebviewWindow,
+    session: String,
+    cursor: String,
+) -> DesktopResult<OrganizationView> {
+    let host = authorized(&window)?;
+    blocking(move || host.organization_current(&session, &cursor)).await
+}
+
+#[tauri::command]
+async fn organization_save(
+    window: WebviewWindow,
+    session: String,
+    cursor: String,
+    edit: OrganizationEdit,
+    generation: Option<String>,
+) -> DesktopResult<OrganizationView> {
+    let host = authorized(&window)?;
+    let change = host.change_for(&session, &cursor, "project", false)?;
+    let result =
+        blocking(move || host.organization_save(&session, &cursor, edit, generation.as_deref()))
+            .await?;
+    notify(&window, change);
+    Ok(result)
+}
+
+#[tauri::command]
+async fn sharing_status(
+    window: WebviewWindow,
+    session: String,
+    cursor: String,
+) -> DesktopResult<SharingView> {
+    let host = authorized(&window)?;
+    blocking(move || host.sharing_status(&session, &cursor)).await
+}
+
+#[tauri::command]
+async fn sharing_acquire(
+    window: WebviewWindow,
+    session: String,
+    cursor: String,
+    editor: String,
+) -> DesktopResult<SharingView> {
+    let host = authorized(&window)?;
+    let change = host.change_for(&session, &cursor, "sharing", false)?;
+    let result = blocking(move || host.sharing_acquire(&session, &cursor, &editor)).await?;
+    notify(&window, change);
+    Ok(result)
+}
+
+#[tauri::command]
+async fn sharing_release(
+    window: WebviewWindow,
+    session: String,
+    cursor: String,
+    generation: String,
+) -> DesktopResult<SharingView> {
+    let host = authorized(&window)?;
+    let change = host.change_for(&session, &cursor, "sharing", false)?;
+    let result = blocking(move || host.sharing_release(&session, &cursor, &generation)).await?;
+    notify(&window, change);
+    Ok(result)
+}
+
+#[tauri::command]
+async fn migration_preview(
+    window: WebviewWindow,
+    session: String,
+    cursor: String,
+) -> DesktopResult<MigrationPreview> {
+    let host = authorized(&window)?;
+    blocking(move || host.migration_preview(&session, &cursor)).await
+}
+
+#[tauri::command]
+async fn migration_apply(
+    window: WebviewWindow,
+    session: String,
+    cursor: String,
+    token: String,
+) -> DesktopResult<ProjectView> {
+    let host = authorized(&window)?;
+    let change = host.change_for(&session, &cursor, "project", false)?;
+    let result = blocking(move || host.migration_apply(&session, &cursor, &token)).await?;
+    notify(&window, change);
+    Ok(result)
+}
+
+#[tauri::command]
+async fn ignore_current(
+    window: WebviewWindow,
+    session: String,
+    cursor: String,
+) -> DesktopResult<IgnoreView> {
+    let host = authorized(&window)?;
+    blocking(move || host.ignore_current(&session, &cursor)).await
+}
+
+#[tauri::command]
+async fn ignore_save(
+    window: WebviewWindow,
+    session: String,
+    cursor: String,
+    edit: IgnoreEdit,
+) -> DesktopResult<Page> {
+    let host = authorized(&window)?;
+    let change = host.change_for(&session, &cursor, "rules", edit.is_global())?;
+    let result = blocking(move || host.ignore_save(&session, &cursor, edit)).await?;
+    notify(&window, change);
+    Ok(result)
+}
+
+#[tauri::command]
+async fn layout_current(
+    window: WebviewWindow,
+    session: String,
+    cursor: String,
+) -> DesktopResult<LayoutView> {
+    let host = authorized(&window)?;
+    blocking(move || host.layout_current(&session, &cursor)).await
+}
+
+#[tauri::command]
+async fn layout_save(
+    window: WebviewWindow,
+    session: String,
+    cursor: String,
+    expected_revision: String,
+    layout: Layout,
+) -> DesktopResult<Revision> {
+    let host = authorized(&window)?;
+    let expected_revision = expected_revision
+        .parse::<u64>()
+        .ok()
+        .filter(|value| value.to_string() == expected_revision)
+        .ok_or(WorkspaceError::InvalidLayout)?;
+    let change = host.change_for(&session, &cursor, "layout", false)?;
+    let result =
+        blocking(move || host.layout_save(&session, &cursor, expected_revision, &layout)).await?;
+    notify(&window, change);
+    Ok(result)
+}
+
+#[tauri::command]
+async fn layout_restore(
+    window: WebviewWindow,
+    session: String,
+    cursor: String,
+    location: Vec<String>,
+    name: Option<String>,
+) -> DesktopResult<Page> {
+    let host = authorized(&window)?;
+    blocking(move || host.restore(&session, &cursor, &location, name.as_deref())).await
+}
+
+#[tauri::command]
+async fn layout_resolve(
+    window: WebviewWindow,
+    session: String,
+    cursor: String,
+    location: Vec<String>,
+    name: String,
+) -> DesktopResult<Option<FileTab>> {
+    let host = authorized(&window)?;
+    blocking(move || host.resolve(&session, &cursor, &location, &name)).await
+}
+
+#[tauri::command]
+fn window_dirty(window: WebviewWindow, session: String, dirty: bool) -> DesktopResult<()> {
+    authorized(&window)?.set_dirty(&session, dirty)
+}
+
+#[tauri::command]
+async fn window_initial(
+    window: WebviewWindow,
+    session: String,
+) -> DesktopResult<Option<InitialPage>> {
+    let host = authorized(&window)?;
+    blocking(move || host.initial(&session)).await
+}
+
+#[tauri::command]
+async fn window_detach(
+    window: WebviewWindow,
+    session: String,
+    cursor: String,
+    tab: Option<FileTab>,
+) -> DesktopResult<()> {
+    let host = authorized(&window)?;
+    let label = blocking(move || host.detach(&session, &cursor, tab)).await?;
+    let built = tauri::WebviewWindowBuilder::new(
+        window.app_handle(),
+        &label,
+        tauri::WebviewUrl::App("index.html".into()),
+    )
+    .title("织档 · FolderWeave")
+    .inner_size(1080., 720.)
+    .min_inner_size(720., 520.)
+    .disable_drag_drop_handler()
+    .build();
+    if built.is_err() {
+        window.state::<Desktop>().destroy_window(&label);
+        return Err(WorkspaceError::StorageError.into());
+    }
+    Ok(())
+}
+fn main() {
+    let builder = tauri::Builder::default();
+    #[cfg(any(target_os = "macos", windows))]
+    let builder = builder.manage(space_commands::Pending::default());
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
+        for path in args.into_iter().skip(1) {
+            space_commands::enqueue(app, path.into());
+        }
+    }));
+    builder
+        .setup(|app| {
+            #[cfg(windows)]
+            for path in std::env::args_os().skip(1) {
+                space_commands::enqueue(app.handle(), path.into());
+            }
+            app.manage(Desktop::new(app.path().app_local_data_dir()?));
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let host = window.state::<Desktop>();
+                let active = host.has_active_tasks(window.label());
+                if active || host.is_dirty(window.label()) {
+                    api.prevent_close();
+                    if let Some(view) = window.get_webview_window(window.label()) {
+                        let event = if active {
+                            "folderweave-tasks-close-blocked"
+                        } else {
+                            "folderweave-close-blocked"
+                        };
+                        let _ = view.eval(format!("window.dispatchEvent(new Event('{event}'))"));
+                    }
+                }
+            }
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                window.state::<Desktop>().destroy_window(window.label());
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            handshake,
+            identity_commands::identity_preview,
+            identity_commands::identity_apply,
+            task_commands::tasks_list,
+            task_commands::tasks_start,
+            task_commands::tasks_control,
+            task_commands::tasks_set_mode,
+            task_commands::tasks_exit,
+            tasks_request_close,
+            tasks_request_quit,
+            inbox_commands::inbox_current,
+            inbox_commands::inbox_sources,
+            inbox_commands::inbox_apply,
+            smart_commands::smart_current,
+            smart_commands::smart_apply,
+            graph_commands::directory_links,
+            graph_commands::graph_search,
+            graph_commands::graph_search_cancel,
+            graph_commands::graph_current,
+            graph_commands::graph_cancel,
+            graph_commands::graph_targets,
+            graph_commands::graph_thumbnail,
+            graph_commands::graph_apply,
+            graph_commands::graph_locate,
+            search_commands::search_read,
+            search_commands::search_control,
+            search_commands::search_cancel,
+            overview_commands::overview_current,
+            overview_commands::overview_update,
+            overview_commands::overview_create,
+            catalog_commands::overview_thumbnail,
+            document_commands::versions_read,
+            document_commands::versions_edit,
+            document_commands::rename_history,
+            document_commands::rename_preview,
+            document_commands::rename_undo_preview,
+            document_commands::rename_execute,
+            file_review_commands::file_review,
+            file_review_commands::file_compare,
+            file_review_commands::file_reconnect,
+            catalog_commands::catalog_read,
+            catalog_commands::catalog_cancel,
+            catalog_commands::metadata_current,
+            catalog_commands::metadata_apply,
+            #[cfg(any(target_os = "macos", windows))]
+            space_commands::space_file_open,
+            #[cfg(any(target_os = "macos", windows))]
+            space_commands::space_file_save,
+            #[cfg(any(target_os = "macos", windows))]
+            space_commands::space_file_reconnect,
+            #[cfg(any(target_os = "macos", windows))]
+            space_commands::space_file_pending,
+            workspace_current,
+            workspace_create,
+            workspace_switch,
+            workspace_mode,
+            folder_pick,
+            folder_navigate,
+            folder_close,
+            organization_current,
+            organization_save,
+            sharing_status,
+            sharing_acquire,
+            sharing_release,
+            project_current,
+            project_save,
+            migration_preview,
+            migration_apply,
+            ignore_current,
+            ignore_save,
+            layout_current,
+            layout_save,
+            layout_restore,
+            layout_resolve,
+            window_dirty,
+            window_initial,
+            window_detach
+        ])
+        .build(tauri::generate_context!())
+        .expect("织档无法启动")
+        .run(|_app, _event| {
+            if let tauri::RunEvent::ExitRequested { api, .. } = &_event {
+                let host = _app.state::<Desktop>();
+                let views = _app.webview_windows();
+                if let Some(view) = views.values().find(|view|host.is_dirty(view.label())) {
+                    api.prevent_exit();
+                    let _ = view.set_focus();
+                    let _ = view.eval("window.dispatchEvent(new Event('folderweave-close-blocked'))");
+                } else if let Some(view) = views.values().find(|view|host.has_active_tasks(view.label())) {
+                    api.prevent_exit();
+                    if let Ok(token) = host.prompt_quit(view.label()) {
+                        let _ = view.set_focus();
+                        let _ = view.eval(format!(
+                            "window.dispatchEvent(new CustomEvent('folderweave-tasks-quit-blocked',{{detail:'{token}'}}))"
+                        ));
+                    }
+                }
+            }
+            if matches!(_event, tauri::RunEvent::Exit) {
+                _app.state::<Desktop>().stop_tasks();
+            }
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = _event {
+                for url in urls {
+                    if url.scheme() == "file" && url.host_str().is_none() {
+                        if let Ok(path) = url.to_file_path() {
+                            space_commands::enqueue(_app, path)
+                        }
+                    }
+                }
+            }
+        });
+}

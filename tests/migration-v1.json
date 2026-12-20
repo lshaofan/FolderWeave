@@ -1,0 +1,12 @@
+{
+  "token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "id": "12345678-1234-4234-a234-123456789abc",
+  "source": "private",
+  "target": "project",
+  "topic": "设计",
+  "formatVersion": 1,
+  "requiredBytes": 81920,
+  "availableBytes": 1048576,
+  "git": true,
+  "recovery": false
+}

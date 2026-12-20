@@ -1,0 +1,28 @@
+{
+  "workspace": {
+    "session": "s1",
+    "activeId": "a",
+    "mode": "organize",
+    "spaces": [{ "id": "a", "name": "工作室" }]
+  },
+  "folder": {
+    "git": null,
+    "storageHint": "project",
+    "cursor": "p",
+    "breadcrumbs": ["文档"],
+    "page": 1,
+    "hasNext": true,
+    "entries": [{ "id": "f", "name": "合同", "kind": "folder", "gitStatus": null, "size": null }]
+  },
+  "repository": {
+    "git": { "kind": "repository", "branch": "feature/docs", "showIgnored": false, "canAuthorize": false },
+    "storageHint": "private",
+    "cursor": "git1",
+    "breadcrumbs": ["代码"],
+    "page": 1,
+    "hasNext": false,
+    "entries": [{ "id": "r", "name": "说明.md", "kind": "file", "gitStatus": "modified", "size": 42 }]
+  },
+  "expired": { "code": "STALE_SESSION" },
+  "offline": { "code": "VOLUME_OFFLINE" }
+}

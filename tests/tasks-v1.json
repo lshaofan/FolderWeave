@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "commands": {
+    "list": { "version": 1, "session": "session", "cursor": "cursor" },
+    "start": { "version": 1, "session": "session", "cursor": "cursor" },
+    "control": {
+      "version": 1,
+      "session": "session",
+      "cursor": "cursor",
+      "id": "1f647f63-375b-4fa0-b501-e3b35d22aa43",
+      "revision": "8",
+      "action": "pause"
+    },
+    "setMode": { "version": 1, "session": "session", "mode": "economy" },
+    "exit": { "version": 1, "session": "session", "confirmed": true }
+  },
+  "snapshot": {
+    "version": 1,
+    "revision": "8",
+    "mode": "economy",
+    "effectiveMode": "economy",
+    "lowBattery": false,
+    "lowDisk": false,
+    "concurrency": 1,
+    "tasks": [
+      {
+        "version": 1,
+        "id": "1f647f63-375b-4fa0-b501-e3b35d22aa43",
+        "revision": "8",
+        "status": "queued",
+        "priority": "normal",
+        "scanned": 0,
+        "remaining": null,
+        "filesPerSecond": 0.0,
+        "error": null
+      }
+    ]
+  },
+  "progress": {
+    "version": 1,
+    "cursor": "cursor",
+    "id": "1f647f63-375b-4fa0-b501-e3b35d22aa43",
+    "revision": "8",
+    "sequence": "8"
+  },
+  "exit": { "version": 1, "active": 1 },
+  "userCancellation": { "code": "TASK_CANCELLED" }
+}

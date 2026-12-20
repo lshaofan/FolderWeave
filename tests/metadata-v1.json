@@ -1,0 +1,59 @@
+{
+  "edit": {
+    "version": 1,
+    "revision": "before",
+    "scope": "project",
+    "confirmed": false,
+    "action": {
+      "op": "assign",
+      "recordIds": ["f1905033-bc23-4ef9-a0ee-ef045b35664a"],
+      "values": { "3f0766e8-8aeb-40f1-a940-d1dad5d89a64": ["1234567891234567.89"] }
+    }
+  },
+  "view": {
+    "version": 1,
+    "revision": "after",
+    "scope": "project",
+    "canSave": true,
+    "canUndoMerge": false,
+    "canUndoBatch": false,
+    "projectId": "378d0f9a-6bdc-4a10-84c4-750f15cc7b8d",
+    "tags": [
+      {
+        "id": "92de8b68-9f9f-4c21-8446-d2c122a5c1be",
+        "name": "合同",
+        "icon": "flag",
+        "color": "#1188aa",
+        "parentId": null,
+        "count": 1,
+        "affectedProjects": 1,
+        "affectedRecords": 1
+      }
+    ],
+    "fields": [
+      {
+        "id": "3f0766e8-8aeb-40f1-a940-d1dad5d89a64",
+        "name": "签约金额",
+        "kind": "money",
+        "options": []
+      }
+    ],
+    "templates": [
+      {
+        "id": "ef486179-6732-4da6-9acc-4226f9e8a16e",
+        "name": "合同摘要",
+        "fieldIds": ["3f0766e8-8aeb-40f1-a940-d1dad5d89a64"]
+      }
+    ],
+    "assignments": [
+      {
+        "recordId": "f1905033-bc23-4ef9-a0ee-ef045b35664a",
+        "tagIds": ["92de8b68-9f9f-4c21-8446-d2c122a5c1be"],
+        "values": { "3f0766e8-8aeb-40f1-a940-d1dad5d89a64": ["1234567891234567.89"] }
+      }
+    ]
+  },
+  "invalid": { "code": "INVALID_METADATA" },
+  "confirm": { "code": "CONFIRM_METADATA" },
+  "pending": { "code": "KNOWLEDGE_PENDING" }
+}

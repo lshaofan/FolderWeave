@@ -1,0 +1,12 @@
+{
+  "preview": {
+    "version": 1,
+    "token": "demo-revision",
+    "project": { "id": "b6a13a8e-0d05-4c97-8ed5-95dc5d5706ad", "topic": "资料集", "formatVersion": 1 },
+    "canFork": true,
+    "canRelocate": true,
+    "recovery": false
+  },
+  "choices": ["fork", "relocate", "readOnly"],
+  "conflict": { "code": "STORAGE_CHANGED" }
+}

@@ -1,0 +1,144 @@
+.versions-page {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  container-type: inline-size;
+}
+.versions-head, .versions-section-head, .versions-search, .versions-submit, .versions-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.versions-head {
+  min-height: 44px;
+  padding: 4px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.versions-head h1 {
+  flex: 1 1 160px;
+  font-size: 16px;
+  line-height: 1.5;
+  letter-spacing: normal;
+  margin: 0 auto 0 0;
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.versions-head h1 > bdi, .versions-groups > li > button > bdi, .versions-history bdi {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.versions-page h2 { font-size: 14px}
+.versions-page button { min-height: 32px; padding: 4px 8px }
+.versions-page button svg { width: 16px; height: 16px }
+.versions-body { min-height: 0; overflow: auto; padding: 0 20px 20px }
+.versions-message { padding-block: 12px; color: var(--muted) }
+.versions-message[role=alert] { color: var(--danger) }
+.versions-page :is(ul,ol) { list-style: none; padding: 0; margin: 0 }
+.versions-groups > li, .versions-members li, .versions-picker li, .versions-suggestions > ul > li {
+  min-height: 42px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.versions-groups > li {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) minmax(0, 2fr) auto;
+  align-items: center;
+  gap: 16px;
+}
+.versions-groups > li:hover, .versions-members li:hover, .versions-picker li:hover { background: var(--hover) }
+.versions-groups > li > button {
+  justify-self: start;
+  min-width: 0;
+  text-align: start;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+.versions-final { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; min-width: 0 }
+.versions-final > bdi { overflow-wrap: anywhere; min-width: 0 }
+.versions-final small, .versions-member-state { color: var(--success) }
+.versions-final [data-missing=true], .versions-member-state[data-missing=true] { color: var(--warning) }
+.versions-members, .versions-suggestions, .versions-history { padding-top: 12px }
+.versions-history, .versions-suggestions { margin-top: 16px }
+.versions-history h2, .versions-section-head { margin-bottom: 8px }
+.versions-section-head button { margin-inline-start: auto }
+.versions-members li { display: flex; gap: 8px; align-items: center }
+.versions-member-label { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 }
+.versions-member-state { flex: none }
+.versions-actions { justify-content: flex-end }
+.versions-file { display: flex; align-items: flex-start; gap: 8px; min-width: 0 }
+.versions-file > svg { width: 16px; height: 16px; flex: none; color: var(--muted); margin-top: 2px }
+.versions-file > span { min-width: 0; display: grid }
+.versions-file :is(bdi,small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.versions-suggestions > ul > li { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px }
+.versions-suggestions > ul > li > div { min-width: 0; overflow-wrap: anywhere }
+.versions-suggestions button { flex: none }
+.versions-suggestions ul ul { color: var(--muted); font-size: 12px }
+.versions-history li {
+  display: grid;
+  grid-template-columns: minmax(100px,max-content) minmax(0,1fr) auto minmax(0,1fr);
+  gap: 8px;
+  align-items: baseline;
+  padding: 8px;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--line);
+}
+.versions-history :is(time,li>span) { color: var(--muted) }
+.versions-form { display: grid; gap: 12px; margin-block: 12px }
+.versions-form > label { display: grid; gap: 4px }
+.versions-form input:not([type=checkbox]) {
+  width: min(100%, 400px);
+  min-height: 32px;
+  padding: 4px 8px;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--control-edge, var(--muted));
+  border-radius: 6px;
+}
+.versions-form input::placeholder { color: var(--muted); opacity: 1 }
+.versions-form input[aria-invalid=true] { border-color: var(--danger) }
+.versions-form-group { overflow-wrap: anywhere }
+.versions-picker li:has(input:checked) { background: var(--selected) }
+.versions-picker label { display: flex; gap: 8px; align-items: center; min-height: 32px; cursor: pointer }
+.versions-picker label:has(input:disabled) { cursor: default }
+.versions-picker input[type=checkbox] { flex: none; accent-color: var(--accent) }
+.versions-picker .versions-search { padding-bottom: 8px }
+.versions-submit {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  justify-content: flex-end;
+  min-height: 44px;
+  padding-block: 4px;
+  color: var(--muted);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.versions-primary { background: var(--accent); color: var(--on-accent) }
+.versions-primary:not(:disabled):hover { background: color-mix(in srgb,var(--accent),var(--text) 14%) }
+.versions-primary:disabled { border: 1px solid var(--line) }
+.versions-pagination { display: flex; align-items: center; justify-content: center; gap: 8px; padding-top: 8px }
+@container (width < 740px) {
+  .versions-groups > li { grid-template-columns: minmax(0,1fr) auto; gap: 0 8px }
+  .versions-groups > li > :nth-child(2) { grid-row: 2; padding-inline: 8px }
+  .versions-body { padding-inline: 12px }
+}
+@container (width < 490px) {
+  .versions-members li, .versions-member-label { flex-wrap: wrap }
+  .versions-actions { flex-basis: 100%; justify-content: flex-start }
+  .versions-history li { grid-template-columns: minmax(0,1fr) auto minmax(0,1fr) }
+  .versions-history time { grid-column: 1 / -1 }
+}
+@media (pointer: coarse) {
+  .versions-page button, .versions-form input:not([type=checkbox]), .versions-picker label { min-height: 44px }
+}

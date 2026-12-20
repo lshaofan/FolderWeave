@@ -1,0 +1,28 @@
+export const copy = {
+  zh: {
+    commands: '命令面板', quick: '快速打开', switch: '切换标签页', settings: '快捷键设置',
+    search: '查找命令和页面', searchFiles: '搜索文件', searchQuery: '按此查询搜索文件',
+    open: '打开文件夹', create: '新建项目', find: '页内查找', restore: '恢复关闭页', inbox: '收集箱',
+    workspaceFile: '工作区文件', close: '关闭', empty: '没有匹配的结果', loading: '正在查看可用页面…',
+    failed: '部分页面无法读取', executionFailed: '无法完成操作，请重试', storageError: '偏好无法保存，本次窗口内仍然有效',
+    pinned: '置顶', favorites: '收藏', recent: '最近', openTabs: '打开的标签页', closedTabs: '已关闭的标签页',
+    targets: '打开', available: '命令', favorite: '收藏', unfavorite: '取消收藏', pin: '置顶', unpin: '取消置顶',
+    clear: '清除最近记录', reset: '恢复默认键位', change: '改键', capture: '请按新组合键，Esc 取消',
+    conflict: '该组合键已分配给其他命令', reserved: '该组合键保留或不可用', display: '收藏与最近',
+    hidden: '隐藏', collapsed: '折叠', earlier: '上移', later: '下移', sort: '排序', usage: '使用顺序', name: '名称',
+  },
+  en: {
+    commands: 'Command palette', quick: 'Quick open', switch: 'Switch tabs', settings: 'Keyboard shortcuts',
+    search: 'Find commands and pages', searchFiles: 'Search files', searchQuery: 'Search files for this query',
+    open: 'Open folder', create: 'New project', find: 'Find on page', restore: 'Restore closed tab', inbox: 'Inbox',
+    workspaceFile: 'Workspace file', close: 'Close', empty: 'No matching results', loading: 'Checking available pages…',
+    failed: 'Some pages could not be read', executionFailed: 'Could not complete the action. Try again.',
+    storageError: 'Preferences could not be saved. Changes apply to this window for now.',
+    pinned: 'Pinned', favorites: 'Favorites', recent: 'Recent', openTabs: 'Open tabs', closedTabs: 'Closed tabs',
+    targets: 'Open', available: 'Commands', favorite: 'Favorite', unfavorite: 'Unfavorite', pin: 'Pin', unpin: 'Unpin',
+    clear: 'Clear recent history', reset: 'Restore default shortcuts', change: 'Change shortcut', capture: 'Press a new shortcut. Esc cancels.',
+    conflict: 'This shortcut is already assigned', reserved: 'This shortcut is reserved or unavailable',
+    display: 'Favorites and recent', hidden: 'Hide', collapsed: 'Collapse', earlier: 'Move up', later: 'Move down',
+    sort: 'Sort by', usage: 'Last used or added', name: 'Name',
+  },
+}

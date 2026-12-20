@@ -1,0 +1,20 @@
+{
+  "view": {
+    "version": 1,
+    "revision": "checked-snapshot",
+    "canReconnect": true,
+    "items": [
+      { "id": "old", "path": ["合同.txt"], "kind": "file", "state": "replaced", "available": false, "canTarget": false },
+      { "id": "new", "path": ["合同.txt"], "kind": "file", "state": "replacement", "available": true, "canTarget": true },
+      { "id": "other", "path": ["资料", "草稿.txt"], "kind": "file", "state": "present", "available": true, "canTarget": true },
+      { "id": "prior", "path": [], "kind": "folder", "state": "disconnected", "available": false, "canTarget": false },
+      { "id": "alias", "path": ["链接.txt"], "kind": "file", "state": "hardLink", "available": true, "canTarget": false }
+    ],
+    "history": [
+      { "from": ["草稿.txt"], "to": ["资料", "草稿.txt"], "kind": "renamed" }
+    ]
+  },
+  "comparison": { "version": 1, "sameContent": true },
+  "request": { "version": 1, "session": "s", "cursor": "c", "revision": "checked-snapshot", "source": "old", "target": "new" },
+  "conflict": { "code": "STORAGE_CHANGED" }
+}

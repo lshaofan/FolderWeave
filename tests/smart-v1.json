@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "view": {
+    "version": 1,
+    "revision": "1",
+    "canEdit": true,
+    "folders": [
+      {
+        "id": "655be977-177a-4995-b258-4f3335c1ef87",
+        "name": "待核对",
+        "query": "attr:\"审核 组=甲\" tag:待核对 status:present !ext:pdf"
+      }
+    ]
+  },
+  "edit": {
+    "action": "create",
+    "revision": "0",
+    "name": "待核对",
+    "query": "attr:\"审核 组=甲\" tag:待核对 status:present !ext:pdf"
+  },
+  "update": {
+    "action": "update",
+    "revision": "1",
+    "id": "655be977-177a-4995-b258-4f3335c1ef87",
+    "name": "待提交",
+    "query": "tag:待提交 !attr:分组=乙"
+  },
+  "remove": {
+    "action": "remove",
+    "revision": "2",
+    "id": "655be977-177a-4995-b258-4f3335c1ef87"
+  },
+  "stale": { "code": "STALE_REVISION" },
+  "invalidQuery": { "code": "INVALID_QUERY" },
+  "invalidRegex": { "code": "INVALID_REGEX" },
+  "readOnly": { "code": "READ_ONLY" }
+}

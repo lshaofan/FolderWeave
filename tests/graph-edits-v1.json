@@ -1,0 +1,21 @@
+{
+  "branch": { "op": "branch", "parent": "n1", "label": "子主题" },
+  "rename": { "op": "rename", "id": "n1", "label": "设计" },
+  "decorate": {
+    "op": "decorate", "id": "n1",
+    "style": {
+      "background": "#123456", "border": "#B5C6D7", "icon": "🌱", "color": "#eeeeee",
+      "fontSize": 18, "bold": true, "width": 240, "tag": "需复核", "cover": "#2a6295",
+      "thumbnail": false, "inherit": true
+    }
+  },
+  "revise": {
+    "op": "revise", "id": "e1", "kind": "custom", "from": "n2", "to": "n1",
+    "style": {
+      "direction": "both", "line": "elbow", "color": "#3E65B2", "width": 4,
+      "dash": "dotted", "label": "复核", "start": "right", "end": "top", "hidden": true
+    }
+  },
+  "capture": { "op": "capture", "parent": "n1", "format": "code", "content": "let x = 1;\n" },
+  "reference": { "op": "capture", "format": "file", "content": "tab2.token" }
+}
