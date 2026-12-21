@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "libraryItem": {
+    "version": 1,
+    "id": "11111111-1111-4111-8111-111111111111",
+    "scope": "space",
+    "title": "民用建筑设计统一标准",
+    "category": "standard",
+    "storageMode": "referenced",
+    "standardCode": "GB 50352-2019",
+    "validity": "active",
+    "supersededById": null,
+    "referencedProjectCount": 2
+  },
+  "knowledgePage": {
+    "version": 1,
+    "id": "22222222-2222-4222-8222-222222222222",
+    "scope": "project",
+    "title": "设计规范核对笔记",
+    "blocks": [
+      { "id": "b1", "type": "heading", "level": 1, "text": "消防疏散" },
+      { "id": "b2", "type": "paragraph", "text": "参见 [[民用建筑设计统一标准]] 与 @图纸" }
+    ],
+    "outgoingLinks": ["民用建筑设计统一标准"],
+    "backlinkCount": 1,
+    "historyCount": 2,
+    "autoSaveCurrent": true,
+    "autoBackupEnabled": false
+  },
+  "externalMarkdown": {
+    "version": 1,
+    "readOnlyByDefault": true,
+    "editEnabled": false,
+    "protectedConfigDirs": [".git", ".obsidian"],
+    "conflictDetected": false
+  },
+  "knowledgeExport": {
+    "version": 1,
+    "format": "markdownBundle",
+    "pageCount": 2,
+    "attachmentCount": 1,
+    "relativeLinksRewritten": true,
+    "lossyConversions": ["折叠块已降级为标准引用块"]
+  }
+}
