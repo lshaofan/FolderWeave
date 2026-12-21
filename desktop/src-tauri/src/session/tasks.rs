@@ -88,6 +88,16 @@ pub struct Snapshot {
     tasks: Vec<ScanTask>,
 }
 
+impl Snapshot {
+    pub(super) fn effective_mode_name(&self) -> &'static str {
+        match self.effective_mode {
+            Mode::Economy => "eco",
+            Mode::Balanced => "balanced",
+            Mode::Performance => "performance",
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct Exit {
     version: u32,

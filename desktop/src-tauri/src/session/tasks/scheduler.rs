@@ -257,6 +257,10 @@ impl Scheduler {
         }
     }
 
+    pub(in crate::session) fn effective_mode_name(&self) -> &'static str {
+        self.snapshot(None).effective_mode_name()
+    }
+
     pub(super) fn snapshot(&self, job: Option<&Job>) -> Snapshot {
         let state = self.lock();
         Snapshot {

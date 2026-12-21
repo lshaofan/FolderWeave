@@ -1,0 +1,50 @@
+{
+  "previewPrefs": {
+    "version": 1,
+    "defaultMode": "side",
+    "formatBehaviors": {
+      "pdf": { "kind": "builtin" },
+      "dwg": { "kind": "askEachTime" },
+      "docx": { "kind": "systemDefault" }
+    }
+  },
+  "componentList": {
+    "version": 1,
+    "platform": "macos-arm64",
+    "protocolVersion": 1,
+    "components": [
+      {
+        "id": "fw-pdf-engine",
+        "name": "织档 PDF 离线组件",
+        "componentVersion": "1.0.0",
+        "protocolVersion": 1,
+        "platform": "macos-arm64",
+        "license": "GPL-3.0-or-later",
+        "formats": ["pdf"],
+        "actions": ["renderPage", "extractText"],
+        "verified": true
+      }
+    ]
+  },
+  "cacheStatus": {
+    "version": 1,
+    "budgetBytes": 2147483648,
+    "usedBytes": 4096,
+    "entryCount": 2,
+    "activeTasks": 0,
+    "maxPrefetch": 2
+  },
+  "upgradePlan": {
+    "version": 1,
+    "projectId": "11111111-1111-4111-8111-111111111111",
+    "currentVersion": 0,
+    "targetVersion": 1,
+    "needsUpgrade": true,
+    "canUpgrade": true,
+    "newerUnsupported": false,
+    "steps": ["v0 -> v1: 补齐项目格式清单与校验结构"],
+    "requiredBytes": 131072,
+    "availableBytes": 10485760,
+    "autoBackupEnabled": false
+  }
+}
