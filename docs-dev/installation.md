@@ -51,6 +51,18 @@ node scripts/installer-macos.mjs verify arm64 target/installer/FolderWeave-0.1.0
 
 每次记录制品 SHA-256、包体、系统版本、架构、原生或转译、WebView 运行时和结果。Windows 交叉生成的 NSIS 制品还需 Windows 安装和交互证据。Intel 实机和最低 macOS 版本的结果分别记录。签名、公证、正式升级回退、卸载保留数据及发行许可由后续任务验证。
 
+## 全套功能中心、30 项宿主命令与四套主题的 Apple Silicon 安装样机（batch17）
+
+Apple M1 Max、macOS 27.3（26C62）、系统 WebKit 22626.1.17.11.6。运行 `node scripts/installer-macos.mjs build --arch=arm64 target/installer/batch17`（保留 `batch15` 与 `batch16`）。仅含 arm64，本地候选包 `FolderWeave-0.1.0-alpha.1-macos-arm64.dmg` 为 10,411,967 字节，SHA-256 为 `dfb546dc8e6adedd4c3098d9106e5a7a1b9e1a1dfda699183e96ff014b80133f`。
+
+`verify arm64` 已核验单一 arm64 架构、映像校验、摘要、只读挂载与隔离安装，拒绝 IP 出站后原生启动，加载含 7 大功能中心、30 项新 Tauri 宿主持久化命令与四套全局主题的打包界面，创建隔离工作空间并通过 SQLite 完整性检查；验证临时目录已清理。该构建维持 C06 原件改名只读预演，未做发行签名与公证，未构建 Windows 或 Intel 安装包。
+
+## C04–J07 一期本地候选的 Apple Silicon 安装样机（batch16）
+
+Apple M1 Max、macOS 27.0.1（26A434）、系统 WebKit 22625.1.29.11.28。运行 `node scripts/installer-macos.mjs build --arch=arm64 target/installer/batch16`（完整保留 `target/installer/batch15`）。仅含 arm64，本地候选包 `FolderWeave-0.1.0-alpha.1-macos-arm64.dmg` 为 9,004,867 字节，SHA-256 为 `66aadc61878fbbe26e8cef504a159647de70b50ee3e12883038348aef5a302a7`。
+
+`verify arm64` 已核验单一 arm64 架构、映像校验、摘要、只读挂载与隔离安装，拒绝 IP 出站后原生启动，加载打包界面、创建隔离工作空间并通过 SQLite 完整性检查；验证临时目录已清理。该构建保持 C06 原件改名只读预演（禁用原件破坏性改名和撤销），未做发行签名和公证，未构建 Windows 或 Intel 安装包。
+
 ## C03 的 Apple Silicon 安装样机
 
 Apple M1 Max、macOS 27.0.1（26A434）、系统 WebKit 22625.1.29.11.28。运行 `node scripts/installer-macos.mjs build --arch=arm64 target/installer/batch15`。仅 arm64，本地测试包 `FolderWeave-0.1.0-alpha.1-macos-arm64.dmg` 为 8,786,941 字节，SHA-256 为 `228e9d2fdf870ced8bfc2865f8d627d9668550c484fc864747154af7c089ae16`。
