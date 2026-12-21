@@ -1,0 +1,103 @@
+{
+  "contract": "folderweave.delivery-crypto.v1",
+  "scope": [
+    "H02",
+    "H03",
+    "H04",
+    "H05",
+    "H06",
+    "H07",
+    "H08",
+    "H09",
+    "H10",
+    "H11",
+    "H12",
+    "H13",
+    "H14"
+  ],
+  "encryptionAndLock": {
+    "defaultEncryptionEnabled": false,
+    "defaultAppLockEnabled": false,
+    "autoLockTriggers": ["manual", "idle", "screen_lock"],
+    "onlineRecoverySupported": false,
+    "modifiesOriginals": false,
+    "wrongKeyAction": "reject_no_leak",
+    "derivedSurfacesCovered": [
+      "attachments",
+      "snapshots",
+      "fulltext_index",
+      "preview_cache",
+      "temp_outputs",
+      "task_handles"
+    ],
+    "staleResponseBlockedWhenLocked": true,
+    "reauthRequiredOnUnlock": true
+  },
+  "backup": {
+    "defaultAutoBackupEnabled": false,
+    "defaultRetention": {
+      "daily": 7,
+      "weekly": 4
+    },
+    "forbidInsideProjectDir": true,
+    "encryptedProjectMustStayEncrypted": true,
+    "hashAlgorithm": "sha256"
+  },
+  "offlineExchange": {
+    "packageFormats": [".fwproject", ".fwbackup"],
+    "conflictResolution": "keep_both_never_overwrite",
+    "requireCommonBaselineForIncremental": true,
+    "requirePreImportRecoveryCopy": true,
+    "idempotentByPackageId": true,
+    "stopIfSourceChangesDuringPack": true,
+    "deliveryDiffCannotSubstituteIncremental": true
+  },
+  "deliveryAndReports": {
+    "autoSendSupported": false,
+    "privateSourceBlocked": true,
+    "revokedSourceBlocked": true,
+    "missingBytesNeverClaimReproducible": true,
+    "reportFormats": ["csv", "markdown", "html", "excel_xml", "pdf_summary"],
+    "reportPeriods": ["weekly", "monthly", "custom"],
+    "outputModes": ["zip", "folder"]
+  },
+  "freezeAndArchive": {
+    "freezeBlocksWeaveWrites": true,
+    "unfreezePreservesOsPermissions": true,
+    "archiveRestorableInEmptyEnv": true
+  },
+  "portable": {
+    "disconnectStopsWrites": true,
+    "copyCredentialsAllowed": false,
+    "macIndependentMigrationRequiresReauth": true
+  },
+  "exclusiveFormats": {
+    "extensions": [
+      ".fwspace",
+      ".fwproject",
+      ".fwcanvas",
+      ".fwtemplate",
+      ".fwbackup",
+      ".fwtheme",
+      ".fwplugin"
+    ],
+    "hijackGenericAssociations": false,
+    "unknownFutureVersionWriteBlocked": true,
+    "corruptedPackageRejected": true
+  },
+  "crossModule": {
+    "searchAndReportConsistent": true,
+    "spaceIsolationAndRedactionEnforced": true,
+    "nodeKindCount": 19,
+    "verifiedModules": [
+      "versions",
+      "reviews",
+      "library",
+      "knowledge",
+      "backup_health",
+      "delivery",
+      "timeline",
+      "workbench"
+    ]
+  }
+}
