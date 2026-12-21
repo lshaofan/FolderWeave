@@ -9,7 +9,7 @@ import { graphKey } from './navigation/bookmarks'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ListChecks, Command, Inbox, Star, ArrowLeft, ArrowRight, ChevronRight, FileText, FolderClosed, FolderOpen,
-  FolderPlus, Languages, Layers, PanelsTopLeft, Monitor, NotebookPen, RotateCcw, Shapes, Search, GitFork, X
+  FolderPlus, Languages, Layers, LayoutGrid, PanelsTopLeft, Monitor, NotebookPen, RotateCcw, Shapes, Search, GitFork, X
 } from 'lucide-react'
 import type { Location as GraphLocation, NodeKind } from './bridge/graph'
 import { readOverview, updateOverview } from './bridge/overview'
@@ -37,6 +37,9 @@ import { shortcutLabel } from './commands/shortcuts'
 import { useNavigationTargets, type Destination } from './navigation/targets'
 import { readCatalog, readMetadata } from './bridge/catalog'
 import { readSmart } from './bridge/smart'
+import type { ThemePreferencesState } from './bridge/platform'
+import { createDefaultThemePreferences } from './bridge/platform'
+import { SUITE_CATALOG, SuiteWorkspace, type SuiteId } from './SuiteDrawer'
 import './styles/navigation.css'
 
 const ProjectIdentity = lazy(async () => ({ default: (await import('./ProjectIdentity')).ProjectIdentity }))
@@ -65,7 +68,7 @@ const copy = {
 const actions = [FolderOpen, FolderPlus, Layers, Shapes]
 const icons = [Shapes, FileText, NotebookPen]
 
-export function Start({ host, language, toggle, workspace, onChange, restoreFocus, initial }: {
+export function Start({ host, language, toggle, workspace, onChange, restoreFocus, initial, themePrefs, onThemeChange }: {
   initial: WindowInitial | null
   restoreFocus: boolean
   workspace: Workspace | null
@@ -73,7 +76,14 @@ export function Start({ host, language, toggle, workspace, onChange, restoreFocu
   host: Host
   language: keyof typeof copy
   toggle: () => void
+  themePrefs?: ThemePreferencesState
+  onThemeChange?: (next: ThemePreferencesState) => void
 }) {
+  const [fallbackTheme, setFallbackTheme] = useState<ThemePreferencesState>(() => createDefaultThemePreferences())
+  const effectiveTheme = themePrefs ?? fallbackTheme
+  const handleThemeChange = onThemeChange ?? setFallbackTheme
+  const [activeSuite, setActiveSuite] = useState<SuiteId | null>(null)
+  const suiteTrigger = useRef<HTMLButtonElement>(null)
   const [example, setExample] = useState(0)
   const t = { ...copy[language], ...examples[language][example]! }
   const available = host.capabilities.includes('sample')
@@ -206,7 +216,7 @@ export function Start({ host, language, toggle, workspace, onChange, restoreFocu
     return listenForSpaceFile(queued)
   }, [])
   const [pendingPalette,setPendingPalette]=useState<string>()
-  const deferOpen = tasksOpen || pendingCopy || sample || inboxOpen || searchOpen || !!editor || !!catalogPage || filePage || folder.busy || savingProject || hasDraft
+  const deferOpen = tasksOpen || pendingCopy || sample || inboxOpen || searchOpen || !!editor || !!catalogPage || filePage || !!activeSuite || folder.busy || savingProject || hasDraft
   useEffect(() => {
     if (!files || !session || initial || deferOpen) return
     if (pendingOpen.current) {
@@ -265,7 +275,7 @@ export function Start({ host, language, toggle, workspace, onChange, restoreFocu
     if (previouslyBrowsing.current && !browsing) folderButton.current?.focus()
     previouslyBrowsing.current = browsing
   }, [browsing])
-  const inTool=tasksOpen||pendingCopy||inboxOpen||searchOpen||!!editor||!!catalogPage||filePage||sample
+  const inTool=tasksOpen||pendingCopy||inboxOpen||searchOpen||!!editor||!!catalogPage||filePage||sample||!!activeSuite
   const blocked=inTool||temporary||folder.busy||savingProject||hasDraft||!session
   function openSearch(query='',smartId='') {
     setSearchSeed({query,smartId})
@@ -366,8 +376,22 @@ export function Start({ host, language, toggle, workspace, onChange, restoreFocu
   }
   const smart=allowSearch&&host.capabilities.includes('smart')
   const targets=useNavigationTargets({session,pages:boundPages,overview:overviewEnabled,graph:graphEnabled,metadata:multi&&host.capabilities.includes('metadata'),smart,language,onExpired,open:openTarget})
+  const suiteTargets = useMemo(
+    () =>
+      session
+        ? SUITE_CATALOG.map((item) => ({
+            id: `suite:${item.id}`,
+            label: language === 'zh' ? item.zhLabel : item.enLabel,
+            detail: language === 'zh' ? item.zhDesc : item.enDesc,
+            keywords: item.keywords,
+            run: () => setActiveSuite(item.id),
+          }))
+        : [],
+    [session, language],
+  )
+  const allTargets = useMemo(() => [...(targets.targets ?? []), ...suiteTargets], [targets.targets, suiteTargets])
   const commands=useCommands({
-    scope:workspace?.activeId,blocked,targets:targets.targets,loading:targets.loading,failed:targets.failed,
+    scope:workspace?.activeId,blocked,targets:allTargets,loading:targets.loading,failed:targets.failed,
     actions:{
       search:allowSearch?(query)=>openSearch(query):undefined,
       open:multi||!browsing?async()=>{await folder.run('pick')}:undefined,
@@ -434,7 +458,10 @@ export function Start({ host, language, toggle, workspace, onChange, restoreFocu
       <img src={mark} width="28" alt="" />
       <strong>{t.product}</strong>
       {workspace && <WorkspacePicker allowManage={host.capabilities.includes('rename')} restoreFocus={restoreFocus} workspace={workspace} language={language}
-        onChange={onChange} disabled={tasksOpen || pendingCopy || inboxOpen || searchOpen || !!editor || !!catalogPage || filePage || savingProject || folder.busy || hasDraft} disabledReason={hasDraft ? t.unsaved : undefined} />}
+        onChange={onChange} disabled={tasksOpen || pendingCopy || inboxOpen || searchOpen || !!editor || !!catalogPage || filePage || !!activeSuite || savingProject || folder.busy || hasDraft} disabledReason={hasDraft ? t.unsaved : undefined} />}
+      {session && !inTool && !temporary && <button className="nav-icon" ref={suiteTrigger}
+        aria-label={language==='zh'?'功能中心':'Feature suites'} title={language==='zh'?'功能中心（预览/安全/工作/两库/交付/主题）':'Feature suites (Preview, Safety, Work, Knowledge, Delivery, Themes)'}
+        disabled={blocked} onClick={()=>setActiveSuite('platform')}><LayoutGrid/></button>}
       {session && tasksEnabled && !inTool && !temporary && <button className="nav-icon" ref={tasksTrigger}
         aria-label={language==='zh'?'任务中心':'Task center'} title={language==='zh'?'任务中心':'Task center'}
         disabled={blocked} onClick={()=>setTasksOpen(true)}><ListChecks/></button>}
@@ -501,6 +528,19 @@ export function Start({ host, language, toggle, workspace, onChange, restoreFocu
       generation={editor.generation} onDirty={setEditorDirty} onSavingChange={setSavingProject} onExpired={onExpired}
       onPickFolder={() => folder.run('pick', undefined, true)}
       onSaved={() => { setProjectRevision(value => value + 1); closeEditor() }} onClose={closeEditor} />}
+    {activeSuite && session && <SuiteWorkspace
+      activeSuite={activeSuite}
+      onSelectSuite={setActiveSuite}
+      onClose={() => { setActiveSuite(null); requestAnimationFrame(() => suiteTrigger.current?.focus()) }}
+      session={session}
+      cursor={folder.page?.cursor ?? ''}
+      language={language}
+      readOnly={workspace?.mode === 'readOnly'}
+      currentVersion={host.version}
+      themePrefs={effectiveTheme}
+      onThemeChange={handleThemeChange}
+      onExpired={onExpired}
+    />}
     {browsing ? multi && session
       ? folder.pages.map(page => {
         const id = folderId(page)
@@ -552,7 +592,7 @@ export function Start({ host, language, toggle, workspace, onChange, restoreFocu
           onExpired={onExpired} onBusy={setSavingProject} onDirty={(value, source) => markDirty(id, value, source)} capabilities={host.capabilities} />
       })
       : <Folder {...folder} language={language} onExpired={onExpired} savingProject={savingProject} onProjectSaving={setSavingProject}
-        projectSession={host.capabilities.includes('project') ? session : undefined} /> : tasksOpen || filePage || searchOpen || inboxOpen ? null : <div className={sample ? 'content reading' : 'content'}>
+        projectSession={host.capabilities.includes('project') ? session : undefined} /> : tasksOpen || filePage || searchOpen || inboxOpen || !!activeSuite ? null : <div className={sample ? 'content reading' : 'content'}>
       {!sample && <section className="start">
         <h1>{intro ? t.greeting : t.home}</h1>
         <nav aria-label={t.home} onKeyDown={e => navigateList(e)}>

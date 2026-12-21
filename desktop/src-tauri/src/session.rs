@@ -8,13 +8,21 @@ pub mod graph;
 mod graph_search;
 mod identity;
 mod inbox;
+pub mod knowledge_hub;
 mod organization;
 pub mod overview;
+mod preview;
+pub use preview::{CopyTargetReply, UpgradeApplyReply, WirePreviewPrefs};
+pub mod pro_preview;
+mod safety;
+pub use safety::{WireOutputGuardPolicy, WireTrashSummary};
 mod search;
 mod smart;
 pub mod space;
+pub mod suite_prefs;
 pub mod tasks;
 mod windows;
+pub mod work_suite;
 use serde::Serialize;
 use std::{
     collections::HashMap,

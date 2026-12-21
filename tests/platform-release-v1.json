@@ -1,0 +1,84 @@
+{
+  "contract": "folderweave.platform-release.v1",
+  "scope": [
+    "I01",
+    "I02",
+    "I03",
+    "I04",
+    "I05",
+    "I06",
+    "I07",
+    "I08",
+    "I09",
+    "J02",
+    "J03",
+    "J04",
+    "J05",
+    "J06",
+    "J07"
+  ],
+  "globalShortcuts": {
+    "defaultEnabled": false,
+    "actions": ["summon_window", "quick_search", "quick_todo", "quick_note", "inbox"],
+    "conflictRecoverable": true,
+    "releaseOnDisable": true,
+    "logUnrelatedKeys": false
+  },
+  "contextMenu": {
+    "defaultEnabled": false,
+    "platforms": ["windows_explorer", "macos_finder"],
+    "actions": ["open", "preview", "collect_to_inbox"],
+    "reuseInstance": true,
+    "zeroResidueOnDisableOrUninstall": true,
+    "bypassDeniedPermission": false
+  },
+  "themesAndDensity": {
+    "themes": ["su_bai", "mo_ye", "zhi_mo", "song_qing"],
+    "followSystem": true,
+    "densities": ["compact", "comfortable", "relaxed"],
+    "supportsHighContrast": true,
+    "supportsReducedMotion": true,
+    "themePackageExtension": ".fwtheme",
+    "forbidScriptsAndExternalLinks": true
+  },
+  "diagnostics": {
+    "autoUpload": false,
+    "previewBeforeExport": true,
+    "redactedByDefault": ["file_names", "absolute_paths", "file_body", "personal_info", "credentials"],
+    "sections": ["environment", "preview_engines", "database", "tasks", "index_health"]
+  },
+  "offlineUpgrade": {
+    "networkCheck": false,
+    "manualLocalPackageOnly": true,
+    "verifyChecksum": true,
+    "warnIrreversibleMigration": true,
+    "stopOnCorruptOrIncompatible": true,
+    "rollbackOnFailure": true
+  },
+  "reservedCapabilities": {
+    "localAi": {
+      "defaultEnabled": false,
+      "onlineModelCallAllowed": false,
+      "silentModelDownloadAllowed": false,
+      "worksWithoutRuntime": true
+    },
+    "geography": {
+      "saveCoordinatesAllowed": true,
+      "onlineBasemapAllowed": false,
+      "gpsHiddenByDefault": true
+    },
+    "mobileCompanion": {
+      "desktopPathInExchangeAllowed": false,
+      "mobileCodeMixedIntoDesktop": false,
+      "worksWithoutCompanion": true
+    }
+  },
+  "redLines": {
+    "zeroActiveNetworking": true,
+    "zeroTelemetry": true,
+    "zeroLanDiscovery": true,
+    "gitPermanentlyReadOnly": true,
+    "defaultOrganizeDoesNotModifyOriginals": true,
+    "c06ProductionRenameBlocked": true
+  }
+}
