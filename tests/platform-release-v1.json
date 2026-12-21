@@ -79,6 +79,6 @@
     "zeroLanDiscovery": true,
     "gitPermanentlyReadOnly": true,
     "defaultOrganizeDoesNotModifyOriginals": true,
-    "c06ProductionRenameBlocked": true
+    "c06PlanBSnapshotGuardRequired": true
   }
 }

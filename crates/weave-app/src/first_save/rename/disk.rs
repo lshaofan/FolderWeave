@@ -17,6 +17,12 @@ pub(super) struct Proof {
     digest: String,
 }
 
+impl Proof {
+    pub(super) fn matches_snapshot(&self, sha256: &str, size: u64) -> bool {
+        self.digest == sha256 && self.size == size
+    }
+}
+
 pub(super) fn valid(name: &str) -> bool {
     let stem = name
         .split('.')

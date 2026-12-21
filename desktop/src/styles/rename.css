@@ -15,6 +15,10 @@
 .rename-history article>div { flex:1; min-width:min(100%,190px) }
 .rename-history small,.rename-confirm dt { color:var(--muted) }
 .rename-confirm dd { margin:4px 0 12px; font-weight:500 }
+.rename-risk-box { margin-top:12px; padding:12px; border:1px solid var(--warning); border-radius:8px; background:var(--shell); display:flex; flex-direction:column; gap:8px }
+.rename-risk-warn { color:var(--warning); font-size:13px }
+.rename-risk-ack { display:flex; align-items:flex-start; gap:8px; cursor:pointer; font-size:13px }
+.rename-risk-ack input[type=checkbox] { width:auto; margin-top:3px; flex:none }
 .rename-page [role=alert] { color:var(--danger) }
 @media (max-width:820px) {
   .rename-content { display:flex; flex-direction:column; overflow:auto }

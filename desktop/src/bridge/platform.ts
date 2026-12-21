@@ -122,7 +122,7 @@ export const PLATFORM_RELEASE_DEFAULTS = {
     zeroLanDiscovery: true as const,
     gitPermanentlyReadOnly: true as const,
     defaultOrganizeDoesNotModifyOriginals: true as const,
-    c06ProductionRenameBlocked: true as const,
+    c06PlanBSnapshotGuardRequired: true as const,
   },
 } as const
 

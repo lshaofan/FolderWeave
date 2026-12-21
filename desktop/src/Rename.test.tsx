@@ -8,15 +8,15 @@ import { RenamePage } from './RenamePage'
 vi.mock('@tauri-apps/api/core',()=>({invoke:vi.fn()}))
 const request=vi.mocked(invoke)
 const props={session:'s',cursor:'root',tabId:'a',manage:true,language:'zh' as const,onBusy:vi.fn(),onDirty:vi.fn(),onExpired:vi.fn(),onChanged:vi.fn(),onClose:vi.fn()}
-function start(fail=false,manage=true,supported=true){
+function start(fail=false,manage=true,supported=true,requiresRiskAck=false){
   request.mockImplementation(async name=>{
     if(name==='file_review')return {version:1,items:[{id:'f',kind:'file',available:true,state:'present',path:fixture.preview.from}]}
     if(name==='rename_history')return {...fixture.history,operations:fixture.history.operations.map(op=>({...op,canUndo:supported}))}
-    if(name==='rename_preview')return {...fixture.preview,executionSupported:supported}
-    if(name==='rename_undo_preview')return {...fixture.preview,executionSupported:supported,token:'undo',undoOf:'op-1',from:fixture.preview.to,to:fixture.preview.from}
+    if(name==='rename_preview')return {...fixture.preview,executionSupported:supported,requiresRiskAck,preSnapshotRequired:true}
+    if(name==='rename_undo_preview')return {...fixture.preview,executionSupported:supported,requiresRiskAck,preSnapshotRequired:false,token:'undo',undoOf:'op-1',from:fixture.preview.to,to:fixture.preview.from}
     if(name==='rename_execute'){
       if(fail)throw {code:'ALREADY_EXISTS'}
-      return fixture.history.operations[0]
+      return {...fixture.history.operations[0],preSnapshotId:'snap-pre-1'}
     }
   })
   render(<RenamePage {...props} manage={manage}/>)
@@ -35,8 +35,23 @@ it('sends a record ID for preflight and only the issued token when confirmed',as
   expect(request.mock.calls.some(([cmd])=>cmd==='rename_execute')).toBe(false)
   fireEvent.click(commit)
   await waitFor(()=>expect(props.onChanged).toHaveBeenCalledOnce())
-  expect(request).toHaveBeenCalledWith('rename_execute',{version:1,session:'s',cursor:'root',token:'plan-1',confirmed:true})
-  await screen.findByText('改名完成')
+  expect(request).toHaveBeenCalledWith('rename_execute',{version:1,session:'s',cursor:'root',token:'plan-1',confirmed:true,acknowledgeRisk:false})
+  await screen.findByText('改名完成（已自动创建受保护快照留底）')
+})
+it('requires explicit APFS risk checkbox before enabling confirm on macOS (Plan B)',async()=>{
+  start(false,true,true,true)
+  const commit=await preview() as HTMLButtonElement
+  expect(commit.disabled).toBe(true)
+  expect(screen.getByText(/受保护的 C04 内容快照留底/)).toBeDefined()
+  expect(screen.getByText(/无法在改名瞬间原子阻断/)).toBeDefined()
+  const ackBox=screen.getByRole('checkbox') as HTMLInputElement
+  expect(ackBox.checked).toBe(false)
+  fireEvent.click(ackBox)
+  expect(commit.disabled).toBe(false)
+  fireEvent.click(commit)
+  await waitFor(()=>expect(props.onChanged).toHaveBeenCalledOnce())
+  expect(request).toHaveBeenCalledWith('rename_execute',{version:1,session:'s',cursor:'root',token:'plan-1',confirmed:true,acknowledgeRisk:true})
+  await screen.findByText('改名完成（已自动创建受保护快照留底）')
 })
 it('previews undo separately and does not replay after collision',async()=>{
   start(true)

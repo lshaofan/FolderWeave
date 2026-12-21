@@ -1,10 +1,21 @@
 import { invoke } from '@tauri-apps/api/core'
 
 type Change = { version:1, from:string[], to:string[], undoOf:string|null }
-export type RenamePlan = Change & {token:string,caseOnly:boolean,recordId:string,executionSupported:boolean,
-  impact:{versionGroups:number,finalGroups:number}|null}
+export type RenamePlan = Change & {
+  token:string,
+  caseOnly:boolean,
+  recordId:string,
+  executionSupported:boolean,
+  requiresRiskAck?:boolean,
+  preSnapshotRequired?:boolean,
+  impact:{versionGroups:number,finalGroups:number}|null,
+}
 export type RenameOperation = Change & {
-  id:string, state:'completed'|'pending'|'conflict'|'intermediate', canUndo:boolean, intermediate:string|null
+  id:string,
+  state:'completed'|'pending'|'conflict'|'intermediate',
+  canUndo:boolean,
+  intermediate:string|null,
+  preSnapshotId?:string|null,
 }
 export type RenameHistory = {version:1,canRename:boolean,operations:RenameOperation[]}
 
@@ -18,6 +29,6 @@ export function renameSession(session:string,cursor:string) {
     history:()=>run<RenameHistory>('rename_history'),
     preview:(recordId:string,newName:string)=>run<RenamePlan>('rename_preview',{recordId,newName}),
     undo:(operationId:string)=>run<RenamePlan>('rename_undo_preview',{operationId}),
-    execute:(token:string)=>run<RenameOperation>('rename_execute',{token,confirmed:true}),
+    execute:(token:string,acknowledgeRisk=false)=>run<RenameOperation>('rename_execute',{token,confirmed:true,acknowledgeRisk}),
   }
 }
