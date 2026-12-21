@@ -16,13 +16,19 @@ mod file_review_commands;
 mod graph_commands;
 mod identity_commands;
 mod inbox_commands;
+mod knowledge_commands;
 mod overview_commands;
+mod preview_commands;
+mod pro_preview_commands;
+mod safety_commands;
 mod search_commands;
 mod session;
 mod smart_commands;
 #[cfg(any(target_os = "macos", windows))]
 mod space_commands;
+mod suite_commands;
 mod task_commands;
+mod work_commands;
 use session::{Change, Desktop, FileTab, InitialPage, Page, Result as DesktopResult};
 use tauri::{Manager, WebviewWindow};
 use weave_app::{
@@ -514,9 +520,57 @@ fn main() {
             overview_commands::overview_current,
             overview_commands::overview_update,
             overview_commands::overview_create,
+            preview_commands::preview_prefs_read,
+            preview_commands::preview_prefs_save,
+            preview_commands::preview_components_list,
+            preview_commands::preview_cache_status,
+            preview_commands::preview_cache_clear,
+            preview_commands::preview_copy_target,
+            preview_commands::upgrade_plan,
+            preview_commands::upgrade_apply,
+            safety_commands::safety_snapshot_policy_read,
+            safety_commands::safety_snapshot_policy_save,
+            safety_commands::safety_snapshot_restore_as_new,
+            safety_commands::safety_health_check,
+            safety_commands::safety_output_guard_check,
+            safety_commands::safety_trash_summary,
+            safety_commands::safety_history_summary,
+            knowledge_commands::knowledge_library_list,
+            knowledge_commands::knowledge_library_register,
+            knowledge_commands::knowledge_page_read,
+            knowledge_commands::knowledge_version_restore,
+            knowledge_commands::knowledge_external_markdown_status,
+            knowledge_commands::knowledge_external_markdown_toggle_edit,
+            knowledge_commands::knowledge_bundle_export,
+            suite_commands::platform_prefs_read,
+            suite_commands::platform_prefs_save,
+            suite_commands::diagnostics_preview_generate,
+            suite_commands::delivery_state_read,
+            suite_commands::delivery_state_save,
+            pro_preview_commands::pro_preview_document_read,
+            pro_preview_commands::pro_preview_cad_inspect,
+            pro_preview_commands::pro_preview_album_summary,
+            pro_preview_commands::pro_preview_annotations_list,
+            pro_preview_commands::pro_preview_annotation_save,
+            pro_preview_commands::pro_preview_ocr_status,
+            pro_preview_commands::pro_preview_ocr_settings_update,
+            pro_preview_commands::pro_preview_compare,
+            pro_preview_commands::pro_preview_convert_offline,
+            work_commands::work_canvas_export_offline,
+            work_commands::work_template_extract,
+            work_commands::work_items_list,
+            work_commands::work_todo_upgrade,
+            work_commands::work_progress_summary,
+            work_commands::work_calendar_settings_read,
+            work_commands::work_calendar_settings_save,
+            work_commands::work_review_session_read,
+            work_commands::work_review_comment_transition,
             catalog_commands::overview_thumbnail,
             document_commands::versions_read,
             document_commands::versions_edit,
+            document_commands::snapshots_read,
+            document_commands::snapshots_capture,
+            document_commands::snapshots_verify,
             document_commands::rename_history,
             document_commands::rename_preview,
             document_commands::rename_undo_preview,

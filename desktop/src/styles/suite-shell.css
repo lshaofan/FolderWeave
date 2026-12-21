@@ -1,0 +1,298 @@
+/*
+ * 织档 · 全工作区无弹窗功能中心壳层样式
+ * 仅使用语义 CSS 变量，禁止硬编码任何 hex/rgb/hsl 颜色值。
+ */
+
+.suite-workspace {
+  container-type: inline-size;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.suite-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-height: var(--row-height, 38px);
+  padding: var(--density-pad-y, 8px) 16px;
+  background: var(--shell);
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+
+.suite-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--control-edge, var(--line));
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  cursor: pointer;
+  flex: none;
+  white-space: nowrap;
+  transition: background-color 100ms ease, border-color 100ms ease;
+}
+
+.suite-back-btn:hover {
+  background: var(--hover);
+}
+
+.suite-tablist {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.suite-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 100ms ease, color 100ms ease, border-color 100ms ease;
+}
+
+.suite-tab:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.suite-tab[aria-selected='true'] {
+  background: var(--selected);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.suite-back-btn svg,
+.suite-tab svg,
+.suite-scope-badge svg,
+.suite-guidance-banner svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.suite-scope-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+  flex: none;
+  white-space: nowrap;
+}
+
+.suite-scope-badge[data-scope='folder'] {
+  border-color: color-mix(in srgb, var(--success) 45%, var(--line));
+  background: color-mix(in srgb, var(--success) 10%, var(--surface));
+  color: var(--success);
+}
+
+.suite-theme-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: var(--density-pad-y, 8px) 16px;
+  background: var(--shell);
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+
+.suite-theme-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.suite-theme-label {
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.suite-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 2px 10px;
+  border: 1px solid var(--control-edge, var(--line));
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 100ms ease, border-color 100ms ease, color 100ms ease;
+}
+
+.suite-pill-btn:hover {
+  background: var(--hover);
+}
+
+.suite-pill-btn[aria-pressed='true'] {
+  background: var(--selected);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.suite-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.suite-toggle-label input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  accent-color: var(--accent);
+}
+
+.suite-body {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--density-gap, 12px);
+  background: var(--surface);
+}
+
+.suite-guidance-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--shell);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.suite-guidance-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
+.suite-subnav {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.suite-loading {
+  margin: 0;
+  padding: 16px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--shell);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.suite-workspace :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@container (width < 840px) {
+  .suite-topbar {
+    padding: 8px 12px;
+  }
+
+  .suite-body {
+    padding: 12px;
+  }
+
+  .suite-theme-toolbar {
+    padding: 8px 12px;
+  }
+}
+
+@media (max-width: 900px) {
+  .suite-topbar {
+    padding: 8px 12px;
+  }
+
+  .suite-body {
+    padding: 12px;
+  }
+}
+
+@media (pointer: coarse) {
+  .suite-back-btn,
+  .suite-tab,
+  .suite-pill-btn,
+  .suite-toggle-label {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .suite-back-btn,
+  .suite-tab,
+  .suite-pill-btn {
+    transition: none;
+  }
+}
