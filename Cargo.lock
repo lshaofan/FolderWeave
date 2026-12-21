@@ -1165,6 +1165,7 @@ dependencies = [
  "tempfile",
  "uuid",
  "weave-app",
+ "weave-preview",
 ]
 
 [[package]]

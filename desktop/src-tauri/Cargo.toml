@@ -14,6 +14,7 @@ serde_json.workspace = true
 uuid = { version = "1", features = ["v4"] }
 tauri = { version = "2", features = [] }
 weave-app = { path = "../../crates/weave-app" }
+weave-preview = { path = "../../crates/weave-preview" }
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]

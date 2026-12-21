@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "snapshotPolicy": {
+    "version": 1,
+    "enabled": false,
+    "projectLimitBytes": 5368709120,
+    "fileLimitBytes": 209715200,
+    "maxPerFile": 20,
+    "retentionDays": 30,
+    "triggers": {
+      "onStableSave": false,
+      "periodicMinutes": 0,
+      "onSetFinal": false,
+      "onDelivery": false,
+      "beforeHighRiskOp": false
+    }
+  },
+  "healthReport": {
+    "version": 1,
+    "issues": [
+      { "kind": "missing", "targetId": "r1", "label": "方案.pdf", "action": "reconnect" },
+      { "kind": "volumeOffline", "targetId": "r2", "label": "外接盘/图纸.dwg", "action": "waitVolume" },
+      { "kind": "replaced", "targetId": "r3", "label": "合同.docx", "action": "review" },
+      { "kind": "brokenReference", "targetId": "n1", "label": "画布节点", "action": "reconnect" },
+      { "kind": "missingFinal", "targetId": "g1", "label": "版本组", "action": "selectFinal" },
+      { "kind": "corruptedSnapshot", "targetId": "s1", "label": "快照正文", "action": "verify" },
+      { "kind": "duplicate", "targetId": "dup1", "label": "重复副本", "action": "reviewDuplicates" },
+      { "kind": "indexAnomaly", "targetId": "idx1", "label": "索引异常", "action": "rebuildIndex" }
+    ]
+  },
+  "outputCheck": {
+    "version": 1,
+    "allowed": false,
+    "blockedReasons": ["PRIVATE_REFERENCE_LEAK"],
+    "excludedCount": 1,
+    "strippedMetadata": ["absolutePath", "gps", "internalNotes"]
+  },
+  "trashSummary": {
+    "version": 1,
+    "retentionDays": 30,
+    "canDelete": false,
+    "items": []
+  },
+  "histories": {
+    "version": 1,
+    "editUndoCount": 2,
+    "fileOpLogCount": 1,
+    "businessTimelineCount": 3
+  }
+}
