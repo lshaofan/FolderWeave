@@ -1,6 +1,6 @@
 # 织档 · FolderWeave
 
-织档是一款面向通用文件管理的开源桌面应用，目标是让你直接打开已有文件夹，在画布上整理资料、查找原件、对照版本并完成交付。**一期 v1.0.0 需求已冻结，当前处于 v0.3 功能开发阶段，安装样机沿用 0.1.0-alpha.1。**
+织档是一款面向通用文件管理的开源桌面应用，目标是让你直接打开已有文件夹，在画布上整理资料、查找原件、对照版本并完成交付。**一期 v1.0.0 冻结范围核心模块与本地验收套件已落地（C06 macOS 原位改名保持只读预演待人工联调决策；Windows/Intel 实机与正式签名公证待补），本地安装包为 Apple Silicon Mac 候选包。**
 
 ## 本地开发
 
@@ -68,7 +68,8 @@ pnpm dev
 | 使用哪些术语、页面如何交互 | [领域术语](GLOSSARY.md) · [桌面设计标准](DESIGN.md) |
 | 模块如何划分、数据如何保存和恢复 | [技术架构与目录](docs-dev/architecture.md) · [数据模型](docs-dev/data-model.md) |
 | 哪些假设已有实测 | [六项技术原型与限制](docs-dev/prototypes.md) |
-| 如何测试、协作和发布 | [质量与开源协作](docs-dev/quality.md) |
+| 如何测试、协作和发布 | [质量与开源协作](docs-dev/quality.md) · [用户手册与安全说明](docs/user-guide.md) |
+| 公开数据格式与许可审核 | [公开格式与离线读取](docs/formats.md) · [开源分发许可预审](docs/license-audit.md) |
 
 历史调研包括[案序功能](docs/research/anxu.md)、[案序界面](docs/research/anxu-ui.md)和[平台选型](docs/research/platforms.md)。如有差异，以冻结清单为准。
 
@@ -78,4 +79,4 @@ pnpm dev
 
 FolderWeave is a planned open-source desktop app for organizing local files. Open an existing folder, map related documents on a canvas, preview professional formats offline, track versions and prepare deliveries. No account or cloud service is required. Git integration is read-only. Automatic snapshots and backups are opt-in.
 
-The [v1.0 requirements](docs-dev/decisions.md) are frozen. The v0.1 development build includes a bilingual, offline sample workspace. Access to real folders and projects is not yet enabled. See the [engineering guide](docs-dev/engineering.md) for build and test commands. The first targets are Windows x64 and macOS on Apple Silicon and Intel. See the [roadmap](docs-dev/roadmap.md) for acceptance criteria. GPL-3.0-or-later is the preferred license, pending dependency and distribution review.
+The [v1.0 requirements](docs-dev/decisions.md) are frozen and core modules through v1.0 are implemented locally for offline verification (with macOS C06 in-place rename kept read-only pending human review, and Windows/Intel hardware verification & signing pending). See the [user guide](docs/user-guide.md), [public offline data formats](docs/formats.md), [open-source license pre-audit](docs/license-audit.md), and [engineering guide](docs-dev/engineering.md). GPL-3.0-or-later is the preferred license, pending final maintainer sign-off before activation.

@@ -300,3 +300,93 @@ C06 仍未通过原件写入验收。Apple Silicon Mac 上 `RENAME_EXCL` 能阻�
 - Apple Silicon 上使用独立 WKWebView 样机与临时工作空间，拒绝进程 IP 出站。系统选择器替换为合成路径，锁屏时模拟可见状态。五次进程启动依次核对建议建组及指定定稿、预演与取消、跨目录手选表格和文档并追加及移出图片、切换和取消定稿、同名替换后保留缺失提示。核对原始文件的内容、修改时间和文件号。浏览器模拟 IPC，覆盖 720×600、960×640、1360×860、1440×900、1920×1080、中英文、深浅色、长路径、焦点、键盘、输入法组合事件、空态、禁用和冲突。未实测系统输入法和读屏。
 - 需求与工程规范分别复核。先复现全局规则损坏后仍扫描及重复提交清空已刷新目录，修复后验证拒绝损坏或中断日志、恢复规则、重放保留修订、拒绝执行时不广播。收集箱撤权与刷新入队串行，先前排队的不含路径提示仍可能稍后到达。Rust 399 项、前端 271 项、工程脚本 38 项通过，格式、Clippy、类型和前端构建通过。
 - C03 通过，解锁 [C04 手动快照](tasks/C04.md)。版本组只保留成员关系和定稿历史。引入正文时须同步验证项目影像读取、独立副本、迁移和中断恢复，避免只复制管理库。C06 通过只读预演范围复核，未完成实写验收。
+
+## 手动快照与内容去重联测
+
+[C04](tasks/C04.md) 依赖 [C03](tasks/C03.md) 的版本组入口与项目文件身份绑定，独立于 C06。所有验证均在临时合成目录执行，C06 继续保持只读预演与 `EXECUTION_SUPPORTED = false`。
+
+1. 在资料整理模式建档并放入两份内容相同的不同文件，分别手动捕获快照。核对生成两条 `trigger: "manual"`、`protected: true` 的历史记录，`.folderweave/snapshots/` 仅存 1 份内容寻址正文，摘要显示去重后占用、节省空间及「自动快照已关闭」。退出重建宿主后核验原字节完整，原件字节/修改时间与版本组当前定稿不变。
+2. 分别验证：17 MiB 合成文件流式捕获突破 16 MiB 数据库限制且 `project.db` 维持在 64 KiB 预算内、超 200 MiB 报 `SNAPSHOT_LIMIT`、两个独立项目同内容文件完全隔离存储、捕获途中同大小改写/替换/新增硬链接返回拒绝且无半份历史、空间不足拒绝新正文但允许复用已有同内容正文、发布前注入中断与崩溃残留不产生半份历史且重开可继续、同大小篡改 blob 被核验与复用拦截、同操作号重放不广播且不使目录失效、同号异参报 `OP_CONFLICT`。
+3. 核验项目内与本机私有存储双向迁移（含空间不足拦截与恢复副本保留）、复制项目执行独立副本（保留历史并清空操作号）与跨根迁址、旧项目无 `snapshots/` 向后兼容、带快照项目后续编辑标签/属性/版本组/组织/画布不丢失快照与绑定、Git 仓库走私有存储且源仓库零写入、完全只读模式允许查看与核验但拒绝捕获。
+4. 定向复测入口：`cargo test --locked --offline -p weave-app --lib snapshots`、`cargo test --locked --offline -p folderweave documents_snapshots`、`pnpm --dir desktop test src/Snapshots.test.tsx src/Versions.test.tsx`。跨端契约见 [snapshots-v1.json](../tests/snapshots-v1.json)。
+
+### C04 本机验收与独立双审
+
+- 全仓 `CARGO_INCREMENTAL=0 CARGO_NET_OFFLINE=true RUST_TEST_THREADS=2 pnpm check` 通过：脚本 38 项、前端 280 项（41 个文件）、Rust 420 项（`folderweave` 127、`weave-app` lib 271、`first_save` 1、`git_readonly` 11、`weave-preview` 10），格式、生产构建、严格 Clippy 及 `pnpm check:contribution`（549 条路径，6 个既有基线图标）全部通过。
+- 非作者独立 P0 需求安全深审与工程规范复核分别开展。首轮审查指出跨锁阶段 2→阶段 3 对新建/未引用 blob 缺少 `(dev, ino, mtime, ctime)` 身份复核、错误清理分支在 `read_project` 报错或提交已成功后可能误删已引用 blob、跨端可空字段类型（`currentPath`/`size`）、单选框样式穿透、`CATALOG_LIMIT` 映射、`handleVerify` 过期误报与按钮卡死及焦点/假加载状态。原作者热续接全部修复并补齐回归测试后，两位非作者复验均判定 **PASS（零 P0/P1 阻断）**。未测项：Windows 与 Intel Mac 实机、真实断电与实体满盘。
+
+## 离线组件、预览偏好、缓存与格式升级联测
+
+[D01](tasks/D01.md)、[D02](tasks/D02.md)、[D03](tasks/D03.md) 与 [H01](tasks/H01.md) 共用跨端契约 [preview-upgrade-v1.json](../tests/preview-upgrade-v1.json)。全部实现零新增外部锁依赖，仅在 `Cargo.lock` 增加工作区内部 `folderweave -> weave-preview` 边。
+
+1. **D01 官方离线组件**：`crates/weave-preview/src/components.rs` 验证清单协议版本、目标架构（`macos-arm64`/`macos-x64`/`windows-x64`）、开源许可白名单、单文件 SHA-256 与体积、防符号链接/路径穿越与未声明文件夹带；暂存安装失败不留半装状态；`verify_dispatch_boundary` 拒绝无沙箱隔离回退主进程。
+2. **D02 预览模式与外部打开**：`crates/weave-app/src/preview_prefs.rs` 持久化四种预览模式（侧览/全屏/独窗/双栏并排）和按扩展名记忆的打开方式到工作空间库 `preview_prefs_v1`（仅影响织档）；拦截任意 Shell 元字符与参数注入；取消不启动外部程序；安全格式化文件名、相对路径与完整路径。
+3. **D03 预览缓存与取消**：`crates/weave-preview/src/cache.rs` 实现 2 GiB 默认预算的单调序号精确 LRU 缓存、6 维隔离键、源变更/修订升级/空间锁定失效、手动清理不触碰附件，以及 `PreviewTaskHub` 单项任务取消与节能模式关闭预取。
+4. **H01 格式升级与回滚**：`crates/weave-app/src/upgrade.rs` 实现 v0 → v1 顺序升级规划、空间核查、SHA-256 校验临时恢复副本、两阶段故障注入自动回滚至原字节可读、未知高版本（v2）零写入拒写，且绝不自动开启周期备份；`browser.rs` 将 `.folderweave-upgrade-backup-` 与 `.folderweave-upgrade-stage-` 加入私有保护前缀。
+5. **全仓验证**：在清理继承 fd 后的全仓复验通过：脚本 38 项、前端 293 项（42 文件，含新增 `Preview.test.tsx` 13 项）、Rust 459 项（`folderweave` 128、`weave-app` 294、`weave-preview` 37 含全部 10 项 A15 隔离测试）、格式、生产构建、严格 Clippy 与贡献检查全部通过。未测项：Windows 与 Intel Mac 实机、真实第三方二进制组件渲染。
+
+## 安全文件操作、快照恢复、健康检查与输出前检查联测
+
+[C07](tasks/C07.md)–[C15](tasks/C15.md) 共用跨端契约 [safety-v1.json](../tests/safety-v1.json)。**C06 原件实写保持 `EXECUTION_SUPPORTED = false` 不变**，破坏性删除在生产构建中同步维持门控（`canDelete: false`）；所有非破坏性能力、新建排他写入、另存恢复、自动快照清理、重复与八类健康检查、整理规则引擎、三类历史及统一输出前检查均已落地并实测通过。
+
+1. **C09 快照另存恢复与限额清理**：`crates/weave-app/src/snapshot_policy.rs` 实现流式校验 SHA-256 + 排他改名另存恢复（绝不覆盖已有文件、中断清理不损原件），默认关闭自动快照（5 GiB / 200 MiB / 20 个 / 30 天可调），清理严格跳过受保护项并遵循引用计数与活跃恢复锁保护。
+2. **C11 重复检测与八类健康异常**：`crates/weave-app/src/health.rs` 实现大小初筛 → 流式 SHA-256 → 逐字节核验防碰撞重复扫描（硬编码禁止自动删原件），以及全部 8 类异常（失联、卷离线不误判丢失、原件替换、坏引用、定稿缺失、快照损坏、重复、索引异常）诊断与修复动作。
+3. **C07/C08/C10/C12/C13/C14 文件安全引擎**：`crates/weave-app/src/file_ops/` 实现托管回收站（30 天保留可调、不可靠卷禁删、无覆盖恢复保持 ID）、排他新建与跨卷 SHA-256 校验复制移动、批量编号与循环改名拆解及逆序撤销、本地整理规则（自动默认关、原件操作强制二次确认）、严格隔离的三类历史台账与共享卷写权代次守卫。
+4. **C15 统一输出前检查**：`crates/weave-app/src/output_guard.rs` 实现多跳引用私密泄漏阻断（`PRIVATE_REFERENCE_LEAK`）、撤权与未知来源阻断、目标抢占阻断与排他零覆盖写入。
+5. **全仓验证**：脚本 38 项、前端 302 项（43 文件，含 `Safety.test.tsx` 9 项）、Rust 497 项（`folderweave` 129、`weave-app` 331、`weave-preview` 37），严格 Clippy、格式、前端构建与贡献检查（580 路径）全部通过。未测项：C06 macOS APFS 原位改名生产开放待用户联调决策、真实 NAS/SMB 双机与 Windows/Intel 实机。
+
+## 专业格式预览、批注回跳、压缩包与离线转换联测
+
+[D04](tasks/D04.md)–[D23](tasks/D23.md) 共用跨端契约 [pro-preview-v1.json](../tests/pro-preview-v1.json)，零新增外部锁依赖。
+
+1. **格式解析与测量（D04–D13）**：`crates/weave-preview/src/{documents,cad,media}.rs` 实现 PDF/OFD（强制 `sealVerified: false` 印章未验证提示）、Office/WPS 只读提取（禁止宏与外部刷新）、只读代码/JSON/XML/Markdown 结构分析、ASCII DXF 实体与中文标注解析及精确距离/多边形面积测量、PNG/JPEG/GIF/WebP/EXIF 与 WAV/MP4/WebM/MP3 探测及默认隐藏 GPS 的相册分组。
+2. **压缩包、批注与授权索引（D14–D18）**：`crates/weave-app/src/{archive,annotations,pro_index}.rs` 实现 Store/Deflate ZIP 免解压浏览、防路径穿越与压缩炸弹选择性无覆盖解压、接入 C15 门禁的排他 ZIP 创建；11 类非侵入批注与 8 类跨格式精确锚点（原件变动保留原截取并标 `needsReview: true`）；默认全关的离线 OCR 与专业正文授权索引（撤权即清）。
+3. **文件对比与离线转换（D19–D23）**：`crates/weave-preview/src/compare_convert.rs` 实现逐行 LCS、单元格表格与同位视觉差异报告，以及 Markdown→HTML、带批注副本、CAD SVG 副本的排他新文件离线导出（附版式/签名提醒，绝不覆盖原件）。
+4. **全仓验证**：脚本 38 项、前端 311 项（44 文件，含 `ProPreview.test.tsx` 9 项）、Rust 541 项（`folderweave` 129、`weave-app` 352、`weave-preview` 60），严格 Clippy、格式、构建与贡献检查（593 路径）全部通过。未测项：真实第三方 Office/CAD/OCR 离线二进制组件包渲染、Windows/Intel 真机。
+
+## 模板去敏、私密隔离、工作排期与审查联测
+
+[E01](tasks/E01.md)–[E07](tasks/E07.md) 与 [F01](tasks/F01.md)–[F09](tasks/F09.md) 共用跨端契约 [templates-work-v1.json](../tests/templates-work-v1.json)，零新增外部锁依赖。
+
+1. **可见性与模板（E01–E07）**：`crates/weave-app/src/templates/` 实现三档可见性向下继承与多跳私密引用拦截、演示模式隐藏私密/内部与路径、SVG/离线 HTML/Markdown/`.fwcanvas` 排他无覆盖导出、画布与项目模板去敏提取（剥离真实文件与敏感字段，导入拒绝高版本且不自动执行规则）、批量目录模板预演与排他创建撤销，以及跨入口私密内容零泄漏综合回归。
+2. **项目工作、日历、通讯录与审查（F01–F09）**：`crates/weave-app/src/work/` 实现待办升级保留身份/历史与节点未完成数统计、证据幂等生成工作项、DFS 三色依赖判环与五种进度计算（默认手动，自动不改生命周期状态）、本地日历重复与错过提醒汇总及离线 RFC 5545 ICS 双向解析、后台/驻留/自启默认关闭策略、CSV/vCard 离线通讯录、审查六态状态机（切换定稿后旧意见仍锚定原送审版、完成工作项不替评审人结案）与抗噪声活动时间线、8 模块可定制工作台。
+3. **全仓验证**：脚本 38 项、前端 322 项（45 文件，含 `WorkSuite.test.tsx` 11 项）、Rust 586 项（`folderweave` 129、`weave-app` 397、`weave-preview` 60），严格 Clippy、格式、构建与贡献检查（613 路径）全部通过。未测项：系统原生通知弹窗与 Windows/Intel 实机。
+
+## 资料库、规范追踪、知识库与两库贯通联测
+
+[G01](tasks/G01.md)–[G09](tasks/G09.md) 共用跨端契约 [library-knowledge-v1.json](../tests/library-knowledge-v1.json)，零新增外部锁依赖。
+
+1. **资料库与规范有效性（G01–G02）**：`crates/weave-app/src/library.rs` 实现项目/空间双作用域十类条目与自定义字段，严格分离引用与排他 SHA-256 托管复制（删除记录绝不触碰来源文件，逐段拦截穿越/软硬链接逃逸）；人工显式维护规范效力（绝不凭文件名推断）、防环替代链、只读影响反查保留历史依据、临期/逾期提醒及离线规范目录原子导入。
+2. **知识库、双链图谱、外部 Markdown 与整库导出（G03–G09）**：`crates/weave-app/src/knowledge/` 实现 16 类块编辑与防环多级页面树、Markdown 双向转换与有损提示、默认自动保存当前内容与默认关闭周期备份的无损恢复前留底（含回收站与异常草稿恢复）、`[[双链]]`/`@引用`/反链与别名保持、外部 Markdown 默认只读与 `.git`/`.obsidian`/`.vscode`/`.logseq` 保护及 SHA-256 写回冲突阻断、整库排他导出与相对路径重写、跨文件/资料/知识统一检索及私密零泄漏。
+3. **前端工作台与全仓验证**：`desktop/src/{bridge/knowledge.ts,KnowledgeCopy.ts,KnowledgeHubPage.tsx,styles/knowledge.css,KnowledgeHub.test.tsx}` 完成无弹窗中英文双语交互（9/9 通过）；Rust 全仓 **610 项通过**（`folderweave` 129、`weave-app` 421 含 `library` 13 + `knowledge` 16、`weave-preview` 60），严格 Clippy 与 `cargo fmt --check` 通过。未测项：真实大体积外部 Obsidian 库压测与 Windows/Intel 实机。
+
+## 本地加密、备份、离线交换、交付中心与专属格式联测
+
+[H02](tasks/H02.md)–[H14](tasks/H14.md) 共用跨端契约 [delivery-crypto-v1.json](../tests/delivery-crypto-v1.json)，零新增外部锁依赖。
+
+1. **本地加密、应用锁与项目备份（H02–H04）**：`crates/weave-app/src/{crypto,backup}.rs` 实现默认关闭的纯 Rust `PBKDF2-HMAC-SHA256` + `SHA-256 CTR / HMAC-SHA256` 认证加密、双凭据槽（系统凭据 + 离线恢复密钥，无在线恢复、不改原件）、覆盖全部 6 类派生面的单调代次锁（阻断迟到响应并清除临时明文），以及默认关闭的日 7 周 4 项目外备份（严禁存项目内、加密项目禁出明文、SHA-256 校验恢复预演与异常零损）。
+2. **离线交换、便携策略与七类专属格式（H05–H06 / H10–H11 / H14）**：`crates/weave-app/src/exchange/` 实现 `.fwproject` 完整包与共同基线增量包生成/导入（锁定或源变更中止、留底恢复副本、同包幂等、改删冲突保双、拒收交付差异包替代）、Windows 便携迁移与盘符重映射（拔盘停写、禁复制凭据、Mac 重授权），以及全部七种 `.fw*` 格式登记与高版本只读拒写验证。
+3. **交付中心、报表、冻结归档与跨模块汇总（H07–H09 / H12–H13）**：`crates/weave-app/src/delivery.rs` 实现交付预检与防漂移确认、排他 ZIP/目录输出与字节复核、签收表及五类格式/三类周期报表（隔离私密来源、缺字节不声称可复现）、项目冻结（不改系统权限）与空环境字节复原归档，以及八模块检索/报表一致性与十九类节点真实入口审计。
+4. **前端工作台与验证**：`desktop/src/{bridge/delivery.ts,DeliveryCopy.ts,DeliveryCryptoPage.tsx,styles/delivery.css,DeliveryCrypto.test.tsx}` 通过 11/11 项；`weave-app` 456 项通过（新增 Wave 7 35 项），严格 Clippy 与 `cargo fmt --check` 通过。未测项：Windows 便携盘实机热拔插、系统钥匙串/DPAPI 真机凭据桥接与跨平台实机。
+
+## 平台偏好、诊断脱敏、离线升级、预留能力与一期收口验收（I01–I09 / J02–J07）
+
+[I01](tasks/I01.md)–[I09](tasks/I09.md) 与 [J02](tasks/J02.md)–[J07](tasks/J07.md) 共用跨端契约 [platform-release-v1.json](../tests/platform-release-v1.json) 与红线校验 [v1-redlines.test.mjs](../tests/v1-redlines.test.mjs)，零新增外部锁依赖。
+
+1. **平台偏好、主题包与脱敏诊断（I01–I04）**：`crates/weave-app/src/{platform_suite,diagnostics}.rs` 与 `desktop/src/{bridge/platform.ts,PlatformCopy.ts,PlatformSuitePage.tsx,styles/platform.css,PlatformSuite.test.tsx}` 实现默认关闭的全局快捷键（冲突可恢复、停用全释放、不记其他按键）、默认关闭的系统右键集成（拒权不绕过、停用/卸载零残留）、四套主题（素白/墨夜/纸墨/松青）与三档密度、双端严格声明式 `.fwtheme` 校验（拒 `<script>`、HTML 标签、`javascript:`、`data:`、`http(s)://`、`//`、`url(`、`@import`、`expression(` 及非白名单变量值），以及五段式脱敏诊断预览与排他本地导出（默认剥离路径、文件名、凭据、PII、正文及敏感指标键，零上报）。
+2. **离线升级与预留能力边界（I05 / J03）**：`crates/weave-app/src/{offline_upgrade,reserved_api}.rs` 实现零联网检查的本地离线升级包校验（拒绝软链与网络路径、真实 SHA-256 核对、防不兼容降级、不可逆迁移与备份计划提示、失败回滚零损），以及默认关闭的本地 AI 适配接口（无运行时可浏览与交换、禁在线调用与静默下载）、WGS-84 地理坐标/默认隐藏 GPS 与禁在线底图、不含桌面路径的移动伴侣交换接口。
+3. **开源许可预审、公开文档与红线核验（J02 / J04 / J05）**：产出 [license-audit.md](../docs/license-audit.md)（`aarch64-apple-darwin` 活跃闭包 298 个已缓存外部 Crate 及 4 个生产前端依赖均与 GPL-3.0-or-later 兼容；194 个 Windows/Linux 条件 Crate 待对应构建机补审；**未经授权未创建 `LICENSE` 文件**）、[formats.md](../docs/formats.md)（7 种 `.fw*` 格式与零依赖 Python 离线核验样例）、[user-guide.md](../docs/user-guide.md) 及双语 `README.md`；`v1-redlines.test.mjs` 4/4 验证源码零未授权联网调用、C06 生产改名维持 `cfg!(test)` 阻断、全部高风险开关默认关闭。
+4. **独立非作者终审（Waves 6–8）**：非作者只读审阅发现 4 项 P1（前端 `.fwtheme` 校验缺 `data:`/`//`/标签与 `format` 校验、`backup.rs` 与 `formats.rs` 的 `.fwbackup` 头字段不齐、`diagnostics.rs` 敏感指标键裸值漏脱敏、知识库前端默认效力为 `active` 且与 Rust 枚举名偏差）及 2 项 P2（`recovery_dir` 位于项目内递归风险、`offline_upgrade` 跟随软链），已全部修复、补充回归测试并经独立复核 **PASS**。
+5. **I07 十万行合成基准实测（Apple Silicon Mac）**：隔离临时 SQLite WAL 库 100,000 行记录（13.54 MiB），批量写入 222.3 ms；30 次组合索引查询（`ext+tag`）中位数 0.06 ms、P95 0.08 ms；30 次前缀范围查询中位数 0.04 ms、P95 0.06 ms（临时目录随退出自动清理）。
+6. **全仓单次连续总验与 batch16 Apple Silicon 安装包（J06 / J07）**：
+   - 全仓单次连续运行通过：Rust **666 项**（`folderweave` 129、`weave-app` 477、`weave-preview` 60）、前端 **353 项**（48 测试文件）、工程与红线脚本 **42 项**（总计 **1,061 项通过，0 失败**），严格 `clippy --all-targets -- -D warnings`、`cargo fmt --check`、生产构建与 `pnpm check:contribution`（654 路径）全绿。
+   - 离线构建并实测 `target/installer/batch16/FolderWeave-0.1.0-alpha.1-macos-arm64.dmg`（9,004,867 字节，SHA-256 `66aadc61878fbbe26e8cef504a159647de70b50ee3e12883038348aef5a302a7`），保留 `batch15` 完整无损；清理 `target/debug` 与临时验证目录后剩余磁盘 **48 GiB**。
+   - **诚实记录的待联调/未测项（不标最终发布通过）**：(a) C06 macOS APFS 原位改名保持只读预演待用户决策；(b) Windows x64、Intel Mac 与 macOS 13.3 实机、百万级真实磁盘+GPU 画布压测、真实 NAS/SMB 双机、系统原生输入法/读屏/钥匙串/右键菜单、194 个非 macOS 依赖许可补审及正式代码签名与公证；(c) `LICENSE` 正式生效、Git 提交/推送/打标与公开发布均须待用户最终授权。
+
+## 桌面主导航、30 项 Tauri 宿主命令与全局四套主题联测（batch17）
+
+在保持 C06 只读预演红线不变的前提下，将 Wave 2–8 全部能力正式接通到可交互桌面应用与本机磁盘持久化：
+
+1. **Tauri 宿主命令与按空间原子持久化（+30 项命令）**：新增 `desktop/src-tauri/src/{pro_preview_commands,work_commands,knowledge_commands,suite_commands}.rs` 与 `session/{pro_preview,work_suite,knowledge_hub,suite_prefs}.rs`，在 `main.rs` 全量注册 `pro_preview_*`（9 项）、`work_*`（9 项）、`knowledge_*`（7 项）与 `platform_prefs_*`/`diagnostics_preview_generate`/`delivery_state_*`（5 项），全部经 `require_v1`、`self.active(session)` 与 `AccessMode::ReadOnly` 守卫，按工作空间原子落盘至 `<app_data>/suite-state/<space_id>-*.json` 并经重启复原与空间隔离单元测试验证（新增 9 项宿主单测全通过）。
+2. **主导航、命令面板与四套全局主题实装**：新增 `desktop/src/{SuiteDrawer.tsx,theme/applyTheme.ts,styles/themes.css,styles/suite-shell.css,SuiteShell.test.tsx}` 并接入 `App.tsx`、`Start.tsx`、`PlatformSuitePage.tsx` 与 `main.tsx`。顶栏「功能中心」按钮及 `⌘⇧P` 命令面板均可直达全部 7 大工作台（按需懒加载分包），并在 `:root` 实装素白/墨夜/纸墨/松青四套主题、跟随系统深浅色、三档密度（32/38/44px）、高对比度与减少动效，实时生效并跨重启持久化。
+3. **全仓验证与 batch17 安装包**：Rust **675 项**（`folderweave` 138、`weave-app` 477、`weave-preview` 60）、前端 **364 项**（49 文件，含 `SuiteShell.test.tsx` 11 项）、工程与红线脚本 **42 项**（总计 **1,081 项通过，0 失败**），严格 Clippy、格式、构建与 `pnpm check:contribution`（667 路径）全绿；`batch17` arm64 DMG（SHA-256 `dfb546dc...`）完成离线挂载、隔离安装、无网原生启动与数据库完整性校验。
