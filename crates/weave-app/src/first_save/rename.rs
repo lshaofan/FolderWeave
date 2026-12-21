@@ -5,9 +5,10 @@ use serde::Deserialize;
 mod disk;
 mod journal;
 
-/// macOS 的排他改名不能原子比对源身份。仅本模块的隔离合成测试可走写入流程，
-/// 桌面宿主及依赖本库的其他程序均只提供改名预演和历史查看。
-pub const EXECUTION_SUPPORTED: bool = cfg!(test);
+/// C06 方案 B：在支持的平台上于「完整管理」模式允许执行单项改名与撤销；
+/// macOS APFS 宿主在执行前强制捕获受保护的 C04 内容快照并要求用户显式确认并发替换边界。
+pub const EXECUTION_SUPPORTED: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+pub const REQUIRES_APFS_RISK_ACK: bool = cfg!(target_os = "macos");
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -40,6 +41,8 @@ pub struct Operation {
     pub state: String,
     pub can_undo: bool,
     pub intermediate: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pre_snapshot_id: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,6 +58,7 @@ struct Access {
     owner: ProjectScope,
     root: AuthorizedRoot,
     revision: String,
+    snapshots: Option<crate::snapshots::SnapshotCatalog>,
     writable: bool,
 }
 
@@ -75,6 +79,8 @@ struct Plan {
     rollback_target: Option<String>,
     proof: disk::Proof,
     undo_of: Option<String>,
+    #[serde(default)]
+    pre_snapshot_id: Option<String>,
 }
 
 impl Plan {
@@ -194,6 +200,7 @@ impl Access {
             owner,
             root: snap.root,
             revision: snap.view.owner_revision,
+            snapshots: snap.snapshots,
             writable,
         })
     }
@@ -262,6 +269,15 @@ impl WorkspaceStore {
             .preview(self)
     }
 
+    pub fn rename_owner_revision(
+        &mut self,
+        session: &str,
+        browser: &Browser,
+        cursor: &str,
+    ) -> Result<String> {
+        Ok(Access::open(self, session, browser, cursor)?.revision)
+    }
+
     fn rename_plan(
         &mut self,
         session: &str,
@@ -310,6 +326,7 @@ impl WorkspaceStore {
             rollback_target: None,
             proof,
             undo_of: None,
+            pre_snapshot_id: None,
         };
         plan.check_positions(&rows, row, false)?;
         Ok(plan)
@@ -361,6 +378,7 @@ impl WorkspaceStore {
                 rollback_target: Some(original.target),
                 proof: original.proof,
                 undo_of: Some(original.id),
+                pre_snapshot_id: None,
             };
             return plan.preview(self);
         }
@@ -378,12 +396,27 @@ impl WorkspaceStore {
         plan.undo_of = Some(original.id);
         plan.preview(self)
     }
+    #[cfg(test)]
     pub fn rename_execute(
         &mut self,
         session: &str,
         browser: &Browser,
         cursor: &str,
         token: &str,
+    ) -> Result<Operation> {
+        self.rename_execute_after_snapshot(session, browser, cursor, token, None, None, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn rename_execute_after_snapshot(
+        &mut self,
+        session: &str,
+        browser: &Browser,
+        cursor: &str,
+        token: &str,
+        pre_snapshot_id: Option<String>,
+        pre_snapshot_revision: Option<&str>,
+        post_snapshot_revision: Option<&str>,
     ) -> Result<Operation> {
         if !EXECUTION_SUPPORTED {
             return Err(ReadOnly);
@@ -402,8 +435,39 @@ impl WorkspaceStore {
             }
             return Ok(saved.plan.operation(&saved.state, !saved.undone));
         }
-        let plan = journal::take(&self.db, token)?;
-        if access.scope != plan.scope || access.revision != plan.revision {
+        let mut plan = journal::take(&self.db, token)?;
+        if access.scope != plan.scope {
+            return Err(StorageChanged);
+        }
+        #[cfg(not(test))]
+        if plan.undo_of.is_none() && pre_snapshot_id.is_none() {
+            return Err(ReadOnly);
+        }
+        if let Some(snapshot_id) = pre_snapshot_id {
+            if pre_snapshot_revision != Some(plan.revision.as_str())
+                || post_snapshot_revision != Some(access.revision.as_str())
+            {
+                return Err(StorageChanged);
+            }
+            let catalog = access.snapshots.as_ref().ok_or(StorageChanged)?;
+            let matched_record = catalog.records.iter().any(|rec| {
+                rec.id == snapshot_id
+                    && rec.protected
+                    && rec.record_id == plan.record
+                    && plan.proof.matches_snapshot(&rec.sha256, rec.size)
+            });
+            let matched_receipt = catalog
+                .operations
+                .iter()
+                .any(|op| op.id == plan.id && op.snapshot_id == snapshot_id);
+            if !matched_record || !matched_receipt {
+                return Err(StorageChanged);
+            }
+            let (current_catalog, _) = access.rows(self)?;
+            plan.revision = access.revision.clone();
+            plan.catalog = current_catalog;
+            plan.pre_snapshot_id = Some(snapshot_id);
+        } else if access.revision != plan.revision {
             return Err(StorageChanged);
         }
         let lease = disk::Lease::acquire(&access)?;
@@ -515,6 +579,7 @@ impl Plan {
             can_undo: enabled
                 && ((self.undo_of.is_none() && state == "completed") || state == "intermediate"),
             intermediate: self.middle.clone(),
+            pre_snapshot_id: self.pre_snapshot_id.clone(),
         }
     }
 }

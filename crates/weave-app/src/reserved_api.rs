@@ -461,7 +461,7 @@ pub struct RedLinePolicy {
     pub zero_lan_discovery: bool,
     pub git_permanently_read_only: bool,
     pub default_organize_does_not_modify_originals: bool,
-    pub c06_production_rename_blocked: bool,
+    pub c06_plan_b_snapshot_guard_required: bool,
 }
 
 impl Default for RedLinePolicy {
@@ -472,7 +472,7 @@ impl Default for RedLinePolicy {
             zero_lan_discovery: true,
             git_permanently_read_only: true,
             default_organize_does_not_modify_originals: true,
-            c06_production_rename_blocked: true,
+            c06_plan_b_snapshot_guard_required: true,
         }
     }
 }
@@ -484,7 +484,7 @@ impl RedLinePolicy {
             && self.zero_lan_discovery
             && self.git_permanently_read_only
             && self.default_organize_does_not_modify_originals
-            && self.c06_production_rename_blocked
+            && self.c06_plan_b_snapshot_guard_required
     }
 }
 
@@ -767,7 +767,7 @@ mod tests {
         assert!(!relaxed.all_enforced());
 
         let mut relaxed = base;
-        relaxed.c06_production_rename_blocked = false;
+        relaxed.c06_plan_b_snapshot_guard_required = false;
         assert!(!relaxed.all_enforced());
     }
 }

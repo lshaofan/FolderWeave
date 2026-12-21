@@ -1,6 +1,6 @@
 # 织档 · FolderWeave
 
-织档是一款面向通用文件管理的开源桌面应用，目标是让你直接打开已有文件夹，在画布上整理资料、查找原件、对照版本并完成交付。**一期 v1.0.0 冻结范围核心模块与本地验收套件已落地（C06 macOS 原位改名保持只读预演待人工联调决策；Windows/Intel 实机与正式签名公证待补），本地安装包为 Apple Silicon Mac 候选包。**
+织档是一款面向通用文件管理的开源桌面应用，目标是让你直接打开已有文件夹，在画布上整理资料、查找原件、对照版本并完成交付。**一期 v1.0.0 冻结范围核心模块、全套 7 大功能中心、四套全局主题与 C06 方案 B（改名前强制 C04 受保护快照 + APFS 风险确认）已落地本地验收（Windows/Intel 实机与正式签名公证待补），本地安装包为 Apple Silicon Mac 候选包。**
 
 ## 本地开发
 
@@ -11,7 +11,7 @@
 在「资料整理」模式下，打开可写的本地文件夹，在文件列表选择「新建主题」，输入名称后保存。普通项目默认写入当前文件夹的 `.folderweave/`，也可勾选「仅保存在本机」。识别到 Git 仓库时，首次保存默认使用当前工作空间的本机私有存储。如果直接选中仓库里的子文件夹，织档不会检查上级目录。需要避免写入子文件夹时，请勾选「仅保存在本机」。取消不建档。重启后通过「打开文件夹」重新选择原目录，即可读回首个主题。
 
 - **版本组**。在已建档的「目录与属性」中选择「版本组」。勾选至少两份文件手动组版，也可核对命名相似的建议再确认。文件可来自不同目录、格式。支持追加成员、切换或取消定稿。原件失联时仍保留原定稿指向。此处只保存关联和定稿变更，原件内容需另行保护。
-- **文件改名预演**。在工作空间菜单选择「完整管理」，重新打开项目，在「目录与属性」选择「文件改名」。可核对路径、扩展名、版本组和定稿引用，查看已有操作记录。当前 Mac 只能预演，不会改动原件。系统无法保证改名瞬间的源文件身份，执行和撤销已停用。仅预演本机已验证卷中同目录的单链接普通文件，每份最多 64 MiB。
+- **文件改名（C06 方案 B）**。在工作空间菜单选择「完整管理」，重新打开项目，在「目录与属性」选择「文件改名」。可核对路径、扩展名、版本组和定稿引用。在 Apple Silicon macOS 上，正向执行改名前会自动创建一条受保护的 C04 内容快照留底（逐字节 SHA-256 核验），并要求用户显式勾选确认 macOS APFS 并发替换边界后方可执行改名与撤销；仅支持本机已验证卷中同目录的单链接普通文件（64 MiB 以内）。
 - **项目副本**。打开与本机登记身份相同的另一份项目时，可先临时只读。要分别维护两份资料，选择「创建独立副本」。原目录已迁走时，核实后选择「确认迁址」。只有满足本机验证条件时才显示相应操作。新副本保留项目和画布，无法确认的文件引用可在复核页手动重连。
 - **任务中心**。打开目录后，从工具栏查看扫描进度和速度，暂停、继续、调整优先级、取消或重试。默认均衡，低电量或磁盘紧张时自动降载。关闭窗口和退出整个应用分别确认。
 - **命令面板**。按 ⌘⇧P / Ctrl+Shift+P 查找命令、页面和收藏。⌘P 快速打开，⌘⇧J 切页，⌘⇧T 恢复关闭页。在「快捷键设置」改键、检查冲突或恢复默认值。
@@ -79,4 +79,4 @@ pnpm dev
 
 FolderWeave is a planned open-source desktop app for organizing local files. Open an existing folder, map related documents on a canvas, preview professional formats offline, track versions and prepare deliveries. No account or cloud service is required. Git integration is read-only. Automatic snapshots and backups are opt-in.
 
-The [v1.0 requirements](docs-dev/decisions.md) are frozen and core modules through v1.0 are implemented locally for offline verification (with macOS C06 in-place rename kept read-only pending human review, and Windows/Intel hardware verification & signing pending). See the [user guide](docs/user-guide.md), [public offline data formats](docs/formats.md), [open-source license pre-audit](docs/license-audit.md), and [engineering guide](docs-dev/engineering.md). GPL-3.0-or-later is the preferred license, pending final maintainer sign-off before activation.
+The [v1.0 requirements](docs-dev/decisions.md) are frozen and core modules, all 7 feature suites, global 4-theme support, and C06 Plan B (mandatory pre-rename protected C04 snapshot + explicit macOS APFS risk acknowledgment) are implemented and verified locally on Apple Silicon Mac (Windows/Intel hardware verification and formal signing/notarization pending). See the [user guide](docs/user-guide.md), [public offline data formats](docs/formats.md), [open-source license pre-audit](docs/license-audit.md), and [engineering guide](docs-dev/engineering.md). GPL-3.0-or-later is the preferred license, pending final maintainer sign-off before activation.

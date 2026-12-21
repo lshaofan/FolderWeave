@@ -120,7 +120,7 @@ struct Tab {
     browser: Arc<Mutex<Browser>>,
     stale: bool,
     rule_epoch: Uuid,
-    rename_plan: Option<String>,
+    rename_plan: Option<documents::IssuedRenamePlan>,
 }
 
 #[derive(Clone, Debug, Serialize)]

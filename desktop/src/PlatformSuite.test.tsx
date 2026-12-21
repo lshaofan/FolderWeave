@@ -96,7 +96,7 @@ type PlatformReleaseContractFixture = {
     zeroLanDiscovery: boolean
     gitPermanentlyReadOnly: boolean
     defaultOrganizeDoesNotModifyOriginals: boolean
-    c06ProductionRenameBlocked: boolean
+    c06PlanBSnapshotGuardRequired: boolean
   }
 }
 

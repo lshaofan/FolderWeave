@@ -390,3 +390,13 @@ C06 仍未通过原件写入验收。Apple Silicon Mac 上 `RENAME_EXCL` 能阻�
 1. **Tauri 宿主命令与按空间原子持久化（+30 项命令）**：新增 `desktop/src-tauri/src/{pro_preview_commands,work_commands,knowledge_commands,suite_commands}.rs` 与 `session/{pro_preview,work_suite,knowledge_hub,suite_prefs}.rs`，在 `main.rs` 全量注册 `pro_preview_*`（9 项）、`work_*`（9 项）、`knowledge_*`（7 项）与 `platform_prefs_*`/`diagnostics_preview_generate`/`delivery_state_*`（5 项），全部经 `require_v1`、`self.active(session)` 与 `AccessMode::ReadOnly` 守卫，按工作空间原子落盘至 `<app_data>/suite-state/<space_id>-*.json` 并经重启复原与空间隔离单元测试验证（新增 9 项宿主单测全通过）。
 2. **主导航、命令面板与四套全局主题实装**：新增 `desktop/src/{SuiteDrawer.tsx,theme/applyTheme.ts,styles/themes.css,styles/suite-shell.css,SuiteShell.test.tsx}` 并接入 `App.tsx`、`Start.tsx`、`PlatformSuitePage.tsx` 与 `main.tsx`。顶栏「功能中心」按钮及 `⌘⇧P` 命令面板均可直达全部 7 大工作台（按需懒加载分包），并在 `:root` 实装素白/墨夜/纸墨/松青四套主题、跟随系统深浅色、三档密度（32/38/44px）、高对比度与减少动效，实时生效并跨重启持久化。
 3. **全仓验证与 batch17 安装包**：Rust **675 项**（`folderweave` 138、`weave-app` 477、`weave-preview` 60）、前端 **364 项**（49 文件，含 `SuiteShell.test.tsx` 11 项）、工程与红线脚本 **42 项**（总计 **1,081 项通过，0 失败**），严格 Clippy、格式、构建与 `pnpm check:contribution`（667 路径）全绿；`batch17` arm64 DMG（SHA-256 `dfb546dc...`）完成离线挂载、隔离安装、无网原生启动与数据库完整性校验。
+
+## C06 方案 B 落地与独立 P0 安全深审（batch18）
+
+经用户明确拍板选择 **方案 B**，在 Apple Silicon macOS（`cfg!(all(target_os = "macos", target_arch = "aarch64"))`）的「完整管理」模式下正式开放受保护的 C06 单项改名与撤销：
+
+1. **核心与宿主三道闭环保护**：
+   - **前置风险确认门禁**：`REQUIRES_APFS_RISK_ACK = cfg!(target_os = "macos")`，原始 IPC 缺失或 `acknowledgeRisk = false` 时直接拒写（零快照、零改名）；前端 [RenamePage.tsx](../desktop/src/RenamePage.tsx) 展示 C04 自动快照留底说明与 APFS 并发替换边界风险框，勾选框默认未选中且取消/换目标/外部变更时自动复位。
+   - **正向改名前强制受保护 C04 快照**：`Desktop::rename_execute` 经 `in_flight` 并发锁守卫后，通过 `snapshots_capture_with_owner_revision` 在提交锁内原子捕获 `post_owner_revision` 并先行刷新目录；快照备注自动剔除控制字符并安全截断至 120 字符内；普通 C04 手动快照（含 Git 仓库私有存储项目）经 `capture_owner_revision = false` 彻底解耦，不受改名规则限制。
+   - **提交后强核验防 TOCTOU**：`rename_execute_after_snapshot` 同时校验 `pre_snapshot_revision == plan.revision`、`post_snapshot_revision == access.revision`，核对 `project.db` 的 `snapshots_v1` 中存在 `protected == true`、匹配 `record_id`、`proof` SHA-256 与字节大小以及操作回执 `(id == plan.id, snapshot_id)` 的记录，再执行完整 `action.verify(&plan.source)` 与 `RENAME_EXCL` 改名；`WorkspaceStore::rename_execute` 收紧为 `#[cfg(test)]`。
+2. **独立非作者 P0 安全深审与全仓验证**：独立只读深审先后检出 1 项 P0（`post_owner_revision` 与 `snapshots_v1` 核验）、4 项 P1（120 字备注截断、`in_flight` 并发守卫、错误透传与广播、平台开关与 `SNAPSHOT_LIMIT` 映射）及 1 项回归 `P0-R1`（Git 仓库普通 C04 快照解耦），全部修复并补齐回归测试后经独立复核 **PASS**（6/6 安全清单全通过）。全仓单次连续验证 **1,082 项通过，0 失败**（Rust 675 + 前端 365 + 脚本红线 42），Clippy、fmt、构建与 `check:contribution`（667 路径）全绿。

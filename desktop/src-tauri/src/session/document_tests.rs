@@ -95,20 +95,125 @@ fn documents_rename_requires_full_mode_and_binds_confirmation_to_issuing_tab() {
         .unwrap()
         .id;
     let preview = h.rename_preview(s, c, id, "终稿.txt").unwrap();
+    // 跨窗口、未确认、以及 macOS 未确认 APFS 风险边界时均拒绝执行且零快照零改名
     assert!(peer
-        .rename_execute(s, &peer_page.cursor, &preview.token, true)
+        .rename_execute(s, &peer_page.cursor, &preview.token, true, true)
         .is_err());
-    assert!(h.rename_execute(s, c, &preview.token, false).is_err());
+    assert!(h.rename_execute(s, c, &preview.token, false, true).is_err());
+    if cfg!(target_os = "macos") {
+        assert!(h.rename_execute(s, c, &preview.token, true, false).is_err());
+    }
     assert!(!f.root.path().join("终稿.txt").exists());
+    assert_eq!(h.snapshots_read(s, c).unwrap().snapshots.len(), 0);
+
     let data = serde_json::to_value(&preview).unwrap();
-    assert_eq!(data["executionSupported"], false);
+    assert_eq!(data["executionSupported"], true);
+    assert_eq!(data["requiresRiskAck"], cfg!(target_os = "macos"));
+    assert_eq!(data["preSnapshotRequired"], true);
     assert_eq!(data["impact"]["versionGroups"], 0);
-    assert!(h.rename_execute(s, c, &preview.token, true).is_err());
-    assert!(h.rename_history(s, c).unwrap().operations.is_empty());
+
+    // C06 方案 B：确认风险后先自动捕获受保护 C04 快照留底，再完成改名，并支持完整撤销
+    let op = h.rename_execute(s, c, &preview.token, true, true).unwrap();
+    assert_eq!(op.state, "completed");
+    assert!(op.can_undo);
+    let pre_snap_id = op
+        .pre_snapshot_id
+        .as_deref()
+        .expect("forward rename must capture protected C04 snapshot");
+    let snaps = h.snapshots_read(s, c).unwrap();
+    assert_eq!(snaps.snapshots.len(), 1);
+    assert_eq!(snaps.snapshots[0].id, pre_snap_id);
+    assert!(snaps.snapshots[0].protected);
+    let verified = h.snapshots_verify(s, c, pre_snap_id).unwrap();
+    assert!(verified.verified);
+    assert!(!f.root.path().join("方案-v1.txt").exists());
+    assert_eq!(
+        fs::read_to_string(f.root.path().join("终稿.txt")).unwrap(),
+        "初稿"
+    );
+
+    // 撤销预演与执行（同样需要风险确认）恢复原文件名，且受保护快照持续保留
+    let undo_preview = h.rename_undo_preview(s, c, &op.id).unwrap();
+    if cfg!(target_os = "macos") {
+        assert!(h
+            .rename_execute(s, c, &undo_preview.token, true, false)
+            .is_err());
+    }
+    let undo_op = h
+        .rename_execute(s, c, &undo_preview.token, true, true)
+        .unwrap();
+    assert_eq!(undo_op.state, "completed");
+    assert_eq!(undo_op.undo_of.as_deref(), Some(op.id.as_str()));
     assert!(!f.root.path().join("终稿.txt").exists());
     assert_eq!(
         fs::read_to_string(f.root.path().join("方案-v1.txt")).unwrap(),
         "初稿"
+    );
+    assert!(h.snapshots_verify(s, c, pre_snap_id).unwrap().verified);
+
+    // P1-1 回归：超长文件名（> 120 字符且 <= 255 字节）自动安全截断快照备注并顺利改名
+    let long_target = format!("{}.txt", "long_plan_name_".repeat(10));
+    let long_preview = h.rename_preview(s, c, id, &long_target).unwrap();
+    let long_op = h
+        .rename_execute(s, c, &long_preview.token, true, true)
+        .unwrap();
+    assert_eq!(long_op.state, "completed");
+    assert!(long_op.pre_snapshot_id.is_some());
+    assert!(f.root.path().join(&long_target).exists());
+
+    // P0-R1 回归：Git 仓库私有存储项目中的普通 C04 手动快照捕获与重放不受 rename 规则限制
+    use weave_app::first_save::snapshots::CaptureRequest;
+    let git_home = tempdir().unwrap();
+    let git_root = tempdir().unwrap();
+    fs::create_dir(git_root.path().join(".git")).unwrap();
+    fs::write(git_root.path().join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    fs::write(git_root.path().join("readme.txt"), "git-repo-body").unwrap();
+    let git_host = Desktop::new(git_home.path().to_owned());
+    let gs = git_host.current().unwrap().session;
+    let gp = git_host
+        .selected(&gs, git_host.begin(&gs).unwrap(), Some(git_root.path()))
+        .unwrap()
+        .unwrap();
+    git_host
+        .project_save(&gs, &gp.cursor, "Git项目", StorageHint::Private, false)
+        .unwrap();
+    let gview = git_host.snapshots_read(&gs, &gp.cursor).unwrap();
+    let gf = &gview.files[0].id;
+    let gop = uuid::Uuid::new_v4().to_string();
+    let gcap = git_host
+        .snapshots_capture(
+            &gs,
+            &gp.cursor,
+            CaptureRequest {
+                version: 1,
+                operation_id: gop.clone(),
+                revision: gview.revision.clone(),
+                record_id: gf.clone(),
+                note: Some("Git私有存储快照".into()),
+            },
+        )
+        .unwrap();
+    assert!(!gcap.replayed);
+    assert!(gcap.snapshot.protected);
+    let greplay = git_host
+        .snapshots_capture(
+            &gs,
+            &gp.cursor,
+            CaptureRequest {
+                version: 1,
+                operation_id: gop,
+                revision: gview.revision,
+                record_id: gf.clone(),
+                note: Some("Git私有存储快照".into()),
+            },
+        )
+        .unwrap();
+    assert!(greplay.replayed);
+    assert!(
+        git_host
+            .snapshots_verify(&gs, &gp.cursor, &gcap.snapshot.id)
+            .unwrap()
+            .verified
     );
 }
 
@@ -132,7 +237,7 @@ fn documents_rename_checks_broken_rules_and_only_authorized_git_markers() {
         b"{bad\n",
     )
     .unwrap();
-    assert!(h.rename_execute(s, c, &plan.token, true).is_err());
+    assert!(h.rename_execute(s, c, &plan.token, true, true).is_err());
     assert!(h.rename_preview(s, c, id, "已改名.txt").is_err());
     assert!(f.root.path().join("方案-v1.txt").is_file());
     for bare in [false, true] {

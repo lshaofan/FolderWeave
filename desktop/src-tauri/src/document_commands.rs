@@ -114,12 +114,15 @@ pub async fn rename_execute(
     cursor: String,
     token: String,
     confirmed: bool,
+    acknowledge_risk: Option<bool>,
 ) -> DesktopResult<Operation> {
     require_v1(version)?;
     let host = authorized(&window)?;
     let change = host.change_for(&session, &cursor, "project", false)?;
+    let ack = acknowledge_risk.unwrap_or(false);
     let result =
-        blocking(move || host.rename_execute(&session, &cursor, &token, confirmed)).await?;
+        blocking(move || host.rename_execute(&session, &cursor, &token, confirmed, ack)).await;
+    // 即使在快照落盘后改名阶段失败，项目库也可能已刷新，始终广播变更确保其他窗口不读旧视图。
     notify(&window, change);
-    Ok(result)
+    result
 }

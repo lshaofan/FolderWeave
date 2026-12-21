@@ -16,8 +16,13 @@ const words = {
     limited:'请先返回工作台，在工作空间中选择「完整管理」，再重新打开文件夹。',
     readonly:'当前项目或存储位置不允许改名。',invalid:'请输入有效的单个文件名。',tooLarge:'当前仅支持 64 MiB 以内的文件。',
     changed:'文件或项目已变化，请重新核对。',failed:'无法完成操作，请核对原件和操作记录。',collision:'目标已存在，未覆盖。请重新核对。',
-    applied:'改名完成',undone:'已撤销',completed:'已完成',pending:'待核实',intermediate:'待恢复',conflict:'位置冲突',
+    applied:'改名完成',appliedWithSnapshot:'改名完成（已自动创建受保护快照留底）',undone:'已撤销',completed:'已完成',pending:'待核实',intermediate:'待恢复',conflict:'位置冲突',
     caseOnly:'仅更改大小写',temporary:'临时位置',undoEntry:'撤销记录',space:'可用空间不足。',noExtension:'文件扩展名将改变',
+    preSnapshotNote:'执行改名前将自动为原件创建一条受保护的 C04 内容快照留底（与原件内容逐字节校验）。',
+    apfsRiskNote:'macOS APFS 无法在改名瞬间原子阻断其他应用并发替换源文件；请确认当前没有外部程序正在写入此文件。',
+    apfsRiskAck:'我已了解 macOS APFS 并发替换边界，确认先创建受保护快照再执行原件改名',
+    apfsUndoAck:'我已了解 macOS APFS 并发替换边界，确认执行原件撤销改名',
+    snapshotBadge:'已留底受保护快照',
   },
   en:{
     previewOnly:'Preview only on this system. No files will be renamed.',impact:(groups:number,finals:number)=>`Files 1 · Version groups ${groups} · Finals ${finals}`,
@@ -29,8 +34,13 @@ const words = {
     limited:'Return to the workspace menu, select Full management and reopen this folder.',
     readonly:'This project or location does not allow renaming.',invalid:'Enter one valid file name.',tooLarge:'Files must be 64 MiB or smaller.',
     changed:'The files or project changed. Check again.',failed:'Check the original file and operation history.',collision:'The destination exists. Nothing was overwritten.',
-    applied:'Renamed',undone:'Undone',completed:'Completed',pending:'Check required',intermediate:'Recovery needed',conflict:'Location conflict',
+    applied:'Renamed',appliedWithSnapshot:'Renamed (protected C04 snapshot saved)',undone:'Undone',completed:'Completed',pending:'Check required',intermediate:'Recovery needed',conflict:'Location conflict',
     caseOnly:'Case-only change',temporary:'Intermediate name',undoEntry:'Undo',space:'Not enough storage.',noExtension:'The file extension will change',
+    preSnapshotNote:'A protected C04 snapshot of the original bytes will be captured and verified automatically before renaming.',
+    apfsRiskNote:'macOS APFS cannot atomically prevent another app from replacing the source file at the exact rename instant; ensure no other app is modifying this file.',
+    apfsRiskAck:'I understand the macOS APFS concurrent-replacement boundary and confirm creating a protected snapshot before renaming',
+    apfsUndoAck:'I understand the macOS APFS concurrent-replacement boundary and confirm undoing this rename',
+    snapshotBadge:'Protected snapshot saved',
   },
 }
 type Props={session:string,cursor:string,tabId?:string,layoutKey?:string,manage:boolean,language:keyof typeof words,
@@ -40,7 +50,7 @@ function reason(code:unknown):Issue {
   switch(code){
     case 'INVALID_NAME':return 'invalid'
     case 'ALREADY_EXISTS':case 'TARGET_EXISTS':return 'collision'
-    case 'COMPARE_LIMIT':return 'tooLarge'
+    case 'COMPARE_LIMIT':case 'SNAPSHOT_LIMIT':return 'tooLarge'
     case 'READ_ONLY':case 'ACCESS_DENIED':return 'readonly'
     case 'INSUFFICIENT_SPACE':return 'space'
     case 'STALE_PAGE':case 'STORAGE_CHANGED':case 'IDENTITY_CHANGED':case 'STALE_REVISION':return 'changed'
@@ -61,9 +71,10 @@ function RenameEditor({session,cursor,tabId,layoutKey,manage,language,onBusy,onD
   const [source,setSource]=useState<FileReviewItem>()
   const [name,setName]=useState('')
   const [plan,setPlan]=useState<RenamePlan>()
+  const [riskAck,setRiskAck]=useState(false)
   const [busy,setBusy]=useState(false)
   const [issue,setIssue]=useState<Issue>()
-  const [done,setDone]=useState<'applied'|'undone'>()
+  const [done,setDone]=useState<'applied'|'appliedWithSnapshot'|'undone'>()
   const epoch=useRef(0)
   const pending=useRef(false)
   const composing=useRef(false)
@@ -73,7 +84,7 @@ function RenameEditor({session,cursor,tabId,layoutKey,manage,language,onBusy,onD
   const visible=useMemo(()=>files.filter(f=>f.path.join('/').toLowerCase().includes(query.trim().toLowerCase())),[files,query])
   const reload=useCallback(async()=>{
     const now=++epoch.current
-    setHistory(undefined);setFiles([]);setSource(undefined);setPage(0);setPlan(undefined);setIssue(undefined)
+    setHistory(undefined);setFiles([]);setSource(undefined);setPage(0);setPlan(undefined);setRiskAck(false);setIssue(undefined)
     try{
       const result=await api.history()
       if(epoch.current!==now)return
@@ -94,7 +105,7 @@ function RenameEditor({session,cursor,tabId,layoutKey,manage,language,onBusy,onD
       if(!change||tabId&&change.tabId===tabId||layoutKey&&change.layoutKey&&change.layoutKey!==layoutKey)return
       if(!['project','rules','sharing','metadata'].includes(change.kind))return
       epoch.current++
-      setHistory(undefined);setSource(undefined);setPlan(undefined);setFiles([]);setDone(undefined);setIssue('changed')
+      setHistory(undefined);setSource(undefined);setPlan(undefined);setRiskAck(false);setFiles([]);setDone(undefined);setIssue('changed')
     }
     window.addEventListener('folderweave-change',changed)
     return ()=>{epoch.current++;window.removeEventListener('folderweave-change',changed)}
@@ -102,19 +113,19 @@ function RenameEditor({session,cursor,tabId,layoutKey,manage,language,onBusy,onD
   useEffect(()=>{onDirty(dirty)},[dirty,onDirty])
 
   async function act(preview?:()=>Promise<RenamePlan>){
-    if(pending.current||!manage||(!preview&&!plan?.executionSupported))return
+    if(pending.current||!manage||(!preview&&(!plan?.executionSupported||(plan.requiresRiskAck&&!riskAck))))return
     const now=++epoch.current
     pending.current=true;setBusy(true);onBusy(true);setIssue(undefined);setDone(undefined)
     try{
       if(preview){
         const value=await preview()
-        if(now===epoch.current)setPlan(value)
+        if(now===epoch.current){setPlan(value);setRiskAck(false)}
       }else if(plan){
-        const result=await api.execute(plan.token)
+        const result=await api.execute(plan.token,riskAck)
         if(now!==epoch.current)return
         onChanged()
         await reload()
-        if(result.state==='completed')setDone(plan.undoOf?'undone':'applied')
+        if(result.state==='completed')setDone(plan.undoOf?'undone':result.preSnapshotId?'appliedWithSnapshot':'applied')
         else setIssue('changed')
       }
     }catch(error){
@@ -122,12 +133,12 @@ function RenameEditor({session,cursor,tabId,layoutKey,manage,language,onBusy,onD
       const code=errorCode(error)
       if(code==='STALE_SESSION'){onExpired();return}
       if(!preview){onChanged();await reload()}
-      setIssue(reason(code));setPlan(undefined)
+      setIssue(reason(code));setPlan(undefined);setRiskAck(false)
     }finally{
       pending.current=false;setBusy(false);onBusy(false)
     }
   }
-  function clear(){composing.current=false;setSource(undefined);setPlan(undefined);setName('');setIssue(undefined);setDone(undefined)}
+  function clear(){composing.current=false;setSource(undefined);setPlan(undefined);setRiskAck(false);setName('');setIssue(undefined);setDone(undefined)}
   return <section className="catalog-view rename-page" aria-label={t.title}>
     <div className="catalog-head">
       <button autoFocus disabled={busy} onClick={()=>{onDirty(false);onClose()}}><ArrowLeft/>{dirty?t.discard:t.back}</button>
@@ -162,8 +173,18 @@ function RenameEditor({session,cursor,tabId,layoutKey,manage,language,onBusy,onD
           <p>{plan.executionSupported?t.links+" "+(plan.undoOf?t.reverse:t.undoHint):t.previewOnly}</p>
           {plan.caseOnly&&<p>{t.caseOnly}</p>}
           {extension(plan.from.at(-1)??'')!==extension(plan.to.at(-1)??'')&&<p>{t.noExtension}</p>}
+          {plan.executionSupported&&(plan.preSnapshotRequired||plan.requiresRiskAck)&&<div className="rename-risk-box">
+            {plan.preSnapshotRequired&&<p>{t.preSnapshotNote}</p>}
+            {plan.requiresRiskAck&&<>
+              <p className="rename-risk-warn">{t.apfsRiskNote}</p>
+              <label className="rename-risk-ack">
+                <input type="checkbox" checked={riskAck} disabled={busy} onChange={e=>setRiskAck(e.target.checked)}/>
+                <span>{plan.undoOf?t.apfsUndoAck:t.apfsRiskAck}</span>
+              </label>
+            </>}
+          </div>}
           <div className="rename-actions"><button autoFocus disabled={busy} onClick={clear}>{t.cancel}</button>
-            {plan.executionSupported&&<button className="primary" disabled={busy} onClick={()=>void act()}>{plan.undoOf?t.undoConfirm:t.confirm}</button>}</div>
+            {plan.executionSupported&&<button className="primary" disabled={busy||(!!plan.requiresRiskAck&&!riskAck)} onClick={()=>void act()}>{plan.undoOf?t.undoConfirm:t.confirm}</button>}</div>
         </div>:enabled&&source?<form key={source.id} onSubmit={e=>{e.preventDefault();if(!composing.current&&name.trim()&&dirty)void act(()=>api.preview(source.id,name))}}>
           <p>{source.path.join(' / ')}</p>
           <label>{t.name}<input autoFocus value={name} onCompositionStart={()=>{composing.current=true}}
@@ -176,6 +197,7 @@ function RenameEditor({session,cursor,tabId,layoutKey,manage,language,onBusy,onD
           {history.operations.map(row=><article key={row.id}>
             <div><small>{row.undoOf?t.undoEntry+' · ':''}{t[row.state]}</small>
               <div>{row.from.join(' / ')} → {row.to.join(' / ')}</div>
+              {row.preSnapshotId&&<small>{t.snapshotBadge}</small>}
               {row.intermediate&&<small>{t.temporary} · {row.intermediate}</small>}</div>
             {manage&&row.canUndo&&<button disabled={busy||dirty} onClick={()=>{setSource(undefined);void act(()=>api.undo(row.id))}}>
               <Undo2/>{row.state==='completed'?t.undo:t.restore}</button>}

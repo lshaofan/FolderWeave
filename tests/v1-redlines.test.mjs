@@ -47,9 +47,13 @@ test("J04 红线：源码中不存在未授权主动联网、遥测或局域网�
   }
 });
 
-test("J04 红线：C06 macOS 原件改名保持只读预演，未擅自开放生产实写", () => {
+test("J04 红线：C06 方案 B 强制在 macOS 要求 APFS 风险确认并在正向改名前捕获受保护 C04 快照", () => {
   const renameSource = readFileSync(join(root, "crates/weave-app/src/first_save/rename.rs"), "utf8");
-  assert.match(renameSource, /pub const EXECUTION_SUPPORTED:\s*bool\s*=\s*cfg!\(test\);/);
+  assert.match(renameSource, /pub const REQUIRES_APFS_RISK_ACK:\s*bool\s*=\s*cfg!\(target_os = "macos"\);/);
+  const docsSource = readFileSync(join(root, "desktop/src-tauri/src/session/documents.rs"), "utf8");
+  assert.match(docsSource, /REQUIRES_APFS_RISK_ACK && !acknowledge_risk/);
+  assert.match(docsSource, /self\.snapshots_capture_with_owner_revision\(/);
+  assert.match(docsSource, /!captured\.snapshot\.protected/);
 });
 
 test("J04 红线：全套跨端契约中所有高风险自动化与联网开关默认关闭", () => {
@@ -77,7 +81,7 @@ test("J04 红线：全套跨端契约中所有高风险自动化与联网开关�
   assert.equal(platform.reservedCapabilities.geography.gpsHiddenByDefault, true);
   assert.equal(platform.reservedCapabilities.mobileCompanion.desktopPathInExchangeAllowed, false);
   assert.equal(platform.redLines.gitPermanentlyReadOnly, true);
-  assert.equal(platform.redLines.c06ProductionRenameBlocked, true);
+  assert.equal(platform.redLines.c06PlanBSnapshotGuardRequired, true);
 });
 
 test("J02 & J05 红线：公开文档与许可预审齐全，且未经授权不创建 LICENSE 文件", () => {
