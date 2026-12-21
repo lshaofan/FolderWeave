@@ -114,6 +114,8 @@ pub(crate) fn is_private(name: &OsStr) -> bool {
                 ".folderweave-init-",
                 ".folderweave-recovery-",
                 ".folderweave-space-",
+                ".folderweave-upgrade-backup-",
+                ".folderweave-upgrade-stage-",
             ]
             .iter()
             .any(|prefix| {

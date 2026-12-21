@@ -47,6 +47,7 @@ pub(super) struct Review {
     pub(super) records: Vec<Record>,
     pub(super) catalog_revision: String,
     pub(super) groups: Vec<versions::Group>,
+    pub(super) snapshots: Option<crate::snapshots::SnapshotCatalog>,
 }
 
 pub(super) fn renames(prior: &[Vec<String>], path: &Vec<String>, out: &mut Vec<History>) {
@@ -190,6 +191,7 @@ impl WorkspaceStore {
             data.record.as_ref(),
             Some(metadata),
             &data.canvases,
+            data.snapshots.as_ref(),
             InvalidMetadata,
         )?;
         project::database::decode(&bytes)?;
@@ -313,6 +315,9 @@ impl WorkspaceStore {
             .as_ref()
             .map(|m| m.referenced_records(project))
             .unwrap_or_default();
+        if let Some(snapshots) = &snap.snapshots {
+            used.extend(snapshots.referenced_records().cloned());
+        }
         let space_data = metadata::load_space(&self.db, &owner.space)?;
         if let Some(data) = &space_data {
             used.extend(crate::metadata::Catalog::parse(data, None)?.referenced_records(project));
@@ -454,6 +459,7 @@ impl WorkspaceStore {
             records,
             catalog_revision: base.to_string(),
             groups: snap.metadata.map(|m| m.version_groups).unwrap_or_default(),
+            snapshots: snap.snapshots,
         })
     }
 }

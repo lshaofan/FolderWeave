@@ -2,7 +2,7 @@ use super::*;
 
 #[cfg(test)]
 thread_local! {
-    pub(super) static LIMIT: std::cell::Cell<u64> = const { std::cell::Cell::new(u64::MAX) };
+    pub(crate) static LIMIT: std::cell::Cell<u64> = const { std::cell::Cell::new(u64::MAX) };
 }
 
 pub(crate) fn available(dir: &Dir) -> Result<u64> {

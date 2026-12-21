@@ -15,6 +15,22 @@ const documents = [
   { id: 'missing', path: ['旧稿.pdf'], available: false },
 ]
 const empty = { version: 1, revision: '11', canEdit: true, files: documents, groups: [], suggestions: [] }
+const emptySnapshots = {
+  version: 1,
+  revision: '11',
+  canCapture: true,
+  summary: {
+    totalSnapshots: 0,
+    protectedSnapshots: 0,
+    uniqueBlobs: 0,
+    logicalBytes: 0,
+    dedupBytes: 0,
+    savedBytes: 0,
+    autoEnabled: false,
+  },
+  files: documents.map(doc => ({ ...doc, size: 1024, snapshotCount: 0 })),
+  snapshots: [],
+}
 const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 function edits() {
   return host.mock.calls.filter(([name]) => name === 'versions_edit').map(([, args]) =>
@@ -27,6 +43,7 @@ it('creates a version group across folders and formats only after an explicit va
   let view: Record<string, unknown> = empty
   host.mockImplementation(async name => {
     if (name === 'versions_read') return view
+    if (name === 'snapshots_read') return emptySnapshots
     view = { ...empty, revision: '12', groups: [
       { id: 'g', name: '客户报价', members: ['a', 'b'], finalId: null, history: [] },
     ] }
@@ -54,6 +71,7 @@ it('keeps a missing final selected, adds a member, changes final history, and ne
   let revision = 11
   host.mockImplementation(async (command, args) => {
     if (command === 'versions_read') return { ...empty, revision: String(revision), groups: [group] }
+    if (command === 'snapshots_read') return { ...emptySnapshots, revision: String(revision) }
     const { action } = (args as { edit: { action: { op: string; members?: string[]; recordId: string | null } } }).edit
     const previous = group.finalId
     if (action.op === 'add') group = { ...group, members: [...group.members, ...action.members ?? []] }
@@ -94,6 +112,7 @@ it('keeps a missing final selected, adds a member, changes final history, and ne
 it('keeps Enter and a form submission from writing while IME input is being composed', async () => {
   host.mockImplementation(async command => {
     if (command === 'versions_read') return { ...empty, suggestions: [{ name: '报价建议', members: ['a', 'b'] }] }
+    if (command === 'snapshots_read') return emptySnapshots
   })
   render(<VersionsPage {...props}/>)
   fireEvent.click(await screen.findByRole('button', { name: '核对建议' }))
@@ -116,6 +135,7 @@ it('opens a suggestion as a draft and rejects an outdated revision without repla
   let conflict = true
   host.mockImplementation(async command => {
     if (command === 'versions_read') return { ...empty, revision, suggestions: [{ name: '报价建议', members: ['a', 'b'] }] }
+    if (command === 'snapshots_read') return { ...emptySnapshots, revision }
     if (conflict) { conflict = false; revision = '12'; throw { code: 'STORAGE_CHANGED' } }
   })
   render(<VersionsPage {...props}/>)
@@ -136,6 +156,7 @@ it('invalidates an operation ID conflict and generates a fresh ID only after an 
   let conflict = true
   host.mockImplementation(async command => {
     if (command === 'versions_read') return { ...empty, revision, suggestions: [{ name: '报价建议', members: ['a', 'b'] }] }
+    if (command === 'snapshots_read') return { ...emptySnapshots, revision }
     if (conflict) { conflict = false; revision = '12'; throw { code: 'OP_CONFLICT' } }
   })
   render(<VersionsPage {...props}/>)
@@ -159,7 +180,18 @@ it('invalidates an operation ID conflict and generates a fresh ID only after an 
 it('disregards an in-flight read from before a project change and permits a fresh read-only view', async () => {
   let resolveOld!: (view: unknown) => void
   const before = new Promise(resolve => { resolveOld = resolve })
-  host.mockResolvedValueOnce(before).mockResolvedValue({ ...empty, revision: '12', canEdit: false })
+  let firstVersions = true
+  let firstSnapshots = true
+  host.mockImplementation(async command => {
+    if (command === 'versions_read') {
+      if (firstVersions) { firstVersions = false; return before }
+      return { ...empty, revision: '12', canEdit: false }
+    }
+    if (command === 'snapshots_read') {
+      if (firstSnapshots) { firstSnapshots = false; return new Promise(() => {}) }
+      return { ...emptySnapshots, revision: '12', canCapture: false }
+    }
+  })
   render(<VersionsPage {...props} layoutKey="layout" tabId="self" language="en"/>)
   act(() => { window.dispatchEvent(new CustomEvent('folderweave-change', {
     detail: { kind: 'project', layoutKey: 'layout', tabId: 'peer' },

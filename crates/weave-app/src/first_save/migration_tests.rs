@@ -564,3 +564,134 @@ fn graph_capture_migration_interruption_reopens_original_after_verified_rollback
     assert_eq!(json!(graph.nodes[0])["capture"]["content"], code);
     assert_eq!(json!(graph.nodes[1])["capture"]["content"], png);
 }
+
+#[test]
+fn snapshot_project_migrates_round_trip_retains_recovery_and_enforces_space() {
+    use crate::browser::catalog::{Catalog, CatalogError};
+    let home = tempdir().unwrap();
+    let root = tempdir().unwrap();
+    let payload = vec![0x3Cu8; 300 * 1024]; // 300 KiB
+    fs::write(root.path().join("方案.bin"), &payload).unwrap();
+    let mut store = WorkspaceStore::open(home.path()).unwrap();
+    let session = store.current().unwrap().session;
+    let (browser, page) = Browser::open(root.path()).unwrap();
+    let saved = store
+        .project_scope(&session)
+        .unwrap()
+        .save(
+            &browser,
+            &page.cursor,
+            "快照迁移",
+            StorageHint::Project,
+            false,
+        )
+        .unwrap()
+        .project
+        .unwrap();
+    let mut catalog = Catalog::default();
+    for attempt in 0..3 {
+        let run = catalog
+            .begin(&browser, &mut store, &session)
+            .unwrap()
+            .run()
+            .unwrap();
+        match catalog.commit(run, &browser, &mut store, &session) {
+            Err(CatalogError::RescanRequired) if attempt < 2 => continue,
+            result => {
+                result.unwrap();
+                break;
+            }
+        }
+    }
+    let view = store
+        .snapshots_read(&session, &browser, &page.cursor)
+        .unwrap();
+    let cap = store
+        .capture_snapshot(
+            &session,
+            &browser,
+            &page.cursor,
+            snapshots::CaptureRequest {
+                version: 1,
+                operation_id: Uuid::new_v4().to_string(),
+                revision: view.revision,
+                record_id: view.files[0].id.clone(),
+                note: Some("迁移前快照".into()),
+            },
+        )
+        .unwrap();
+
+    let scope = store.project_scope(&session).unwrap();
+    let preview = scope.migration_preview(&browser, &page.cursor).unwrap();
+    assert_eq!(preview.target, StorageHint::Private);
+    assert!(preview.required_bytes >= payload.len() as u64 + 65536);
+
+    // 空间不足时拒绝迁移（不破坏原项目和快照）
+    space::LIMIT.set(128 * 1024);
+    let err = scope
+        .migration_apply(&browser, &page.cursor, &preview.token)
+        .unwrap_err();
+    space::LIMIT.set(u64::MAX);
+    assert_eq!(err, ProjectError::InsufficientSpace);
+    assert!(root.path().join(LOCAL).exists());
+
+    // 空间充足：本地 -> 私有迁移
+    let moved = scope
+        .migration_apply(&browser, &page.cursor, &preview.token)
+        .unwrap();
+    assert_eq!(moved.storage, StorageHint::Private);
+    assert_eq!(moved.project.as_ref(), Some(&saved));
+    assert!(!root.path().join(LOCAL).exists());
+    // 恢复副本保留在原位置旁且包含快照正文
+    let recovery = fs::read_dir(root.path())
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| {
+            p.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with(".folderweave-recovery-")
+        })
+        .unwrap();
+    assert_eq!(
+        fs::read(
+            recovery
+                .join(project::SNAPSHOTS_DIR)
+                .join(&cap.snapshot.sha256)
+        )
+        .unwrap(),
+        payload
+    );
+    // 迁移到私有存储后快照可正常读取与核验
+    assert!(
+        store
+            .verify_snapshot(&session, &browser, &page.cursor, &cap.snapshot.id)
+            .unwrap()
+            .verified
+    );
+
+    // 私有 -> 本地迁回
+    let back = scope.migration_preview(&browser, &page.cursor).unwrap();
+    assert_eq!(back.target, StorageHint::Project);
+    let restored = scope
+        .migration_apply(&browser, &page.cursor, &back.token)
+        .unwrap();
+    assert_eq!(restored.storage, StorageHint::Project);
+    assert_eq!(restored.project.as_ref(), Some(&saved));
+    assert_eq!(
+        fs::read(
+            root.path()
+                .join(LOCAL)
+                .join(project::SNAPSHOTS_DIR)
+                .join(&cap.snapshot.sha256)
+        )
+        .unwrap(),
+        payload
+    );
+    assert!(
+        store
+            .verify_snapshot(&session, &browser, &page.cursor, &cap.snapshot.id)
+            .unwrap()
+            .verified
+    );
+}

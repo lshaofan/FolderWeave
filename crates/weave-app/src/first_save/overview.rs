@@ -211,6 +211,7 @@ impl ProjectScope {
             data.record.as_ref(),
             data.metadata.as_ref(),
             &data.canvases,
+            data.snapshots.as_ref(),
             CanvasLimit,
         )?;
         project::publish::replace_database(parent, path, &image, &bytes, || {

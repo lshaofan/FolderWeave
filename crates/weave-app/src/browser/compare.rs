@@ -86,6 +86,27 @@ impl Browser {
             compare_files(&reader, volume, &source, &target, active)
         })
     }
+
+    pub(crate) fn snapshot_source(
+        &self,
+        store: &mut WorkspaceStore,
+        session: &str,
+        catalog_revision: &str,
+    ) -> CompareResult<(SearchReader, u64)> {
+        let reader = self
+            .search_reader(store, session, catalog_revision)
+            .map_err(|_| IdentityChanged)?;
+        if self
+            .temporary
+            .lock()
+            .map_err(|_| IdentityChanged)?
+            .is_some()
+        {
+            return Err(ProjectError::ReadOnly);
+        }
+        let volume = self.root.dir_metadata().map_err(|_| IdentityChanged)?.dev();
+        Ok((reader, volume))
+    }
 }
 
 fn compare_files(

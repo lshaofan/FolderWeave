@@ -152,7 +152,7 @@ impl ProjectScope {
                 (storage, storage, image)
             }
             (Some(a), Some(b)) => {
-                if a.json != b.json || a.db != b.db {
+                if a.json != b.json || a.db != b.db || a.snapshots != b.snapshots {
                     return Err(StorageChanged);
                 }
                 let dir = private.dir.as_ref().ok_or(StorageChanged)?;
@@ -190,7 +190,7 @@ impl ProjectScope {
         let required_bytes = if rollback.is_some() {
             0
         } else {
-            (image.json.len() + image.db.len()) as u64 + 65536
+            (image.json.len() + image.db.len()) as u64 + image.snapshot_bytes() + 65536
         };
         let git = root.storage == Private;
         let digest = Sha256::new()
@@ -278,15 +278,32 @@ impl ProjectScope {
             return self.current(&plan.root);
         }
         let mut copy = None;
-        publish::stage_and_publish(
+        let source_name = plan.staging.as_deref().unwrap_or(from);
+        let source_snaps = if plan.image.snapshots.is_empty() {
+            None
+        } else {
+            let src_project = crate::safe_fs::open_dir(source, source_name.as_ref())?;
+            Some(crate::safe_fs::open_dir(
+                &src_project,
+                crate::project::SNAPSHOTS_DIR.as_ref(),
+            )?)
+        };
+        let snapshots_source = source_snaps
+            .as_ref()
+            .map(|dir| (dir, plan.image.snapshots.as_slice()));
+        publish::stage_and_publish_with_snapshots(
             dest,
             name,
             &plan.image.json,
             &plan.image.db,
+            snapshots_source,
             ".folderweave-recovery-",
             |stage| {
                 let staged = Image::read(stage)?;
-                if plan.image.db != staged.db || plan.image.json != staged.json {
+                if plan.image.db != staged.db
+                    || plan.image.json != staged.json
+                    || plan.image.snapshots != staged.snapshots
+                {
                     return Err(StorageChanged);
                 }
                 recheck()?;

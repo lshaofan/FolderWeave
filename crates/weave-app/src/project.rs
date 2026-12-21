@@ -19,6 +19,7 @@ pub enum ProjectError {
     InvalidName,
     CanvasLimit,
     CompareLimit,
+    SnapshotLimit,
     ReconnectConflict,
     OpConflict,
     CatalogLimit,
@@ -89,11 +90,12 @@ pub(crate) fn manifest(
 }
 
 const FORMAT_VERSION: u32 = 1;
-const MANIFEST: &str = "project.json";
-const DATABASE: &str = "project.db";
+pub(crate) const MANIFEST: &str = "project.json";
+pub(crate) const DATABASE: &str = "project.db";
+pub(crate) const SNAPSHOTS_DIR: &str = "snapshots";
 pub(crate) const DATABASE_LIMIT: usize = 64 * 1024;
 // 只有图内附件页可使用额外空间，其他表仍共用 64 KiB。
-const IMAGE_LIMIT: usize = 16 * 1024 * 1024;
+pub(crate) const IMAGE_LIMIT: usize = 16 * 1024 * 1024;
 
 impl From<io::Error> for ProjectError {
     fn from(err: io::Error) -> Self {
@@ -106,7 +108,7 @@ impl From<io::Error> for ProjectError {
     }
 }
 
-fn check_name(name: &str) -> Result<(), ProjectError> {
+pub(crate) fn check_name(name: &str) -> Result<(), ProjectError> {
     if name == ".folderweave"
         || (name.len() == 64 && name.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
     {
@@ -126,6 +128,7 @@ pub(crate) struct Decoded {
     pub record: Option<crate::organization::Record>,
     pub metadata: Option<crate::metadata::Catalog>,
     pub canvases: Vec<crate::overview::Canvas>,
+    pub snapshots: Option<crate::snapshots::SnapshotCatalog>,
     pub json: Vec<u8>,
     pub db: Vec<u8>,
 }
@@ -140,7 +143,7 @@ pub(crate) fn read_project(parent: &Dir, name: &str) -> Result<Option<Decoded>, 
     decode(&dir).map(Some)
 }
 
-fn decode(dir: &Dir) -> Result<Decoded, ProjectError> {
+pub(crate) fn decode(dir: &Dir) -> Result<Decoded, ProjectError> {
     let json = read(dir, MANIFEST, 4096)?;
     let header: Header = serde_json::from_slice(&json).map_err(|_| InvalidProject)?;
     if header.format_version > FORMAT_VERSION {
@@ -170,6 +173,7 @@ fn decode(dir: &Dir) -> Result<Decoded, ProjectError> {
         record,
         metadata,
         canvases,
+        snapshots,
     } = database::decode(&bytes)?;
     if manifest.id != project.id
         || project.format_version != manifest.format_version
@@ -177,12 +181,50 @@ fn decode(dir: &Dir) -> Result<Decoded, ProjectError> {
     {
         return Err(InvalidProject);
     }
+    let referenced = snapshots.as_ref().map_or_else(Vec::new, |s| s.blobs());
+    match crate::safe_fs::open_dir(dir, SNAPSHOTS_DIR.as_ref()) {
+        Ok(snap_dir) => {
+            for blob in &referenced {
+                let meta = crate::safe_fs::file_metadata(&snap_dir, blob.sha256.as_ref()).map_err(
+                    |err| match err.kind() {
+                        io::ErrorKind::NotFound => InvalidProject,
+                        _ => err.into(),
+                    },
+                )?;
+                if meta.nlink() != 1 || meta.len() != blob.size {
+                    return Err(InvalidProject);
+                }
+            }
+            for entry in snap_dir.entries()? {
+                let name = entry?.file_name();
+                let Some(name_str) = name.to_str() else {
+                    return Err(InvalidProject);
+                };
+                if !crate::snapshots::valid_sha256(name_str)
+                    && !crate::snapshots::valid_tmp_name(name_str)
+                {
+                    return Err(InvalidProject);
+                }
+                let meta = crate::safe_fs::file_metadata(&snap_dir, &name)?;
+                if meta.nlink() != 1 {
+                    return Err(InvalidProject);
+                }
+            }
+        }
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            if !referenced.is_empty() {
+                return Err(InvalidProject);
+            }
+        }
+        Err(err) => return Err(err.into()),
+    }
     Ok(Decoded {
         project,
         portable_rules_owner: manifest.portable_rules_owner,
         record,
         metadata,
         canvases,
+        snapshots,
         json,
         db: bytes,
     })
@@ -231,7 +273,7 @@ pub(crate) fn create_with_record(
         topic: topic.to_owned(),
     };
     let manifest = manifest(&project, None)?;
-    let db = database::encode(&project, record, None, &[], InvalidOrganization)?;
+    let db = database::encode(&project, record, None, &[], None, InvalidOrganization)?;
     publish::install(parent, name, &manifest, &db, recheck)?;
     Ok(project)
 }

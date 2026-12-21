@@ -103,7 +103,9 @@ impl ProjectScope {
         };
         let (json, db) = self.rewrite_project(plan, image, &next)?;
         let parent = &plan.root.dir;
-        if space::available(parent)? < (json.len() + db.len()) as u64 + 65536 {
+        if space::available(parent)?
+            < (json.len() + db.len()) as u64 + image.snapshot_bytes() + 65536
+        {
             return Err(InsufficientSpace);
         }
         let mut pending = Pending {
@@ -112,21 +114,38 @@ impl ProjectScope {
             old: plan.old.clone(),
             original: image.project.id.clone(),
             next,
-            target: Binding::capture(&plan.root, content(&json, &db)),
+            target: Binding::capture(&plan.root, content(&json, &db, &image.snapshots)),
             history: *Uuid::new_v4().as_bytes(),
             prior: image.fingerprint,
             candidate: [0; 32],
             chain,
         };
-        publish::stage_and_publish(
+        let source_snaps = if image.snapshots.is_empty() {
+            None
+        } else {
+            let src_project = crate::safe_fs::open_dir(parent, LOCAL.as_ref())?;
+            Some(crate::safe_fs::open_dir(
+                &src_project,
+                crate::project::SNAPSHOTS_DIR.as_ref(),
+            )?)
+        };
+        let snapshots_source = source_snaps
+            .as_ref()
+            .map(|dir| (dir, image.snapshots.as_slice()));
+        publish::stage_and_publish_with_snapshots(
             parent,
             &pending.name(),
             &json,
             &db,
+            snapshots_source,
             ".folderweave-recovery-",
             |staged| {
                 let new = Image::read(staged)?;
-                if new.project.id != pending.next || new.db != db || new.json != json {
+                if new.project.id != pending.next
+                    || new.db != db
+                    || new.json != json
+                    || new.snapshots != image.snapshots
+                {
                     return Err(StorageChanged);
                 }
                 recheck()?;

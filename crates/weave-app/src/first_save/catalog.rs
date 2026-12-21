@@ -48,7 +48,7 @@ struct PendingSources<'a> {
     local: HashMap<String, Option<&'a String>>,
 }
 
-fn valid_path(path: &[String]) -> bool {
+pub(crate) fn valid_path(path: &[String]) -> bool {
     !path.is_empty()
         && path.len() <= 128
         && path.iter().all(|name| {
@@ -317,8 +317,12 @@ impl WorkspaceStore {
         root: &AuthorizedRoot,
         project: &str,
         catalog: &mut Catalog,
+        snapshots: Option<&crate::snapshots::SnapshotCatalog>,
     ) -> Result<()> {
-        let ids = catalog.referenced_records(project);
+        let mut ids = catalog.referenced_records(project);
+        if let Some(snapshots) = snapshots {
+            ids.extend(snapshots.referenced_records().cloned());
+        }
         let bindings = &mut catalog.bindings;
         if !bindings.entries.is_empty() && bindings.root != root.key {
             return Err(StorageChanged);

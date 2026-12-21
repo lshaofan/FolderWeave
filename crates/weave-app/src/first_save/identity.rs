@@ -56,7 +56,8 @@ impl ProjectScope {
         data: &project::Decoded,
     ) -> Result<()> {
         let id = &data.project.id;
-        let digest = content(&data.json, &data.db);
+        let blobs = data.snapshots.as_ref().map_or_else(Vec::new, |s| s.blobs());
+        let digest = content(&data.json, &data.db, &blobs);
         Registry::access(self, |registry| {
             if let Some(pending) = registry.pending.get(&root.key) {
                 return if pending.accepts(root, id) {
@@ -161,14 +162,19 @@ pub(super) fn detached(next: &str, key: &str) -> String {
     )
 }
 
-fn content(json: &[u8], db: &[u8]) -> String {
-    migration::hex(
-        &Sha256::new()
-            .chain_update((json.len() as u64).to_le_bytes())
-            .chain_update(json)
-            .chain_update(db)
-            .finalize(),
-    )
+fn content(json: &[u8], db: &[u8], snapshots: &[crate::snapshots::BlobRef]) -> String {
+    let mut hash = Sha256::new();
+    hash.update((json.len() as u64).to_le_bytes());
+    hash.update(json);
+    hash.update(db);
+    if !snapshots.is_empty() {
+        hash.update((snapshots.len() as u64).to_le_bytes());
+        for blob in snapshots {
+            hash.update(blob.sha256.as_bytes());
+            hash.update(blob.size.to_le_bytes());
+        }
+    }
+    migration::hex(&hash.finalize())
 }
 
 struct Plan {
@@ -235,11 +241,13 @@ impl ProjectScope {
             && image.is_some()
             && old.location != root.location
             && old.path.as_ref().is_none_or(|path| path != &root.path);
+        let blobs = data.snapshots.as_ref().map_or_else(Vec::new, |s| s.blobs());
         let mut can_relocate = writable
             && !reserved
             && movable
             && rules.is_some()
-            && (old.key == root.key || (can_fork && old.digest == content(&data.json, &data.db)))
+            && (old.key == root.key
+                || (can_fork && old.digest == content(&data.json, &data.db, &blobs)))
             && old.old_name_absent();
         if let Some(mark) = &pending {
             let verified = can_fork
@@ -411,12 +419,16 @@ impl ProjectScope {
                 link.key = detached(next, &link.key);
             }
         }
+        if let Some(snapshots) = data.snapshots.as_mut().filter(|_| prior != next) {
+            snapshots.operations.clear();
+        }
         data.project.id = next.to_owned();
         let db = project::database::encode(
             &data.project,
             data.record.as_ref(),
             data.metadata.as_ref(),
             &data.canvases,
+            data.snapshots.as_ref(),
             InvalidProject,
         )?;
         let owner = plan.rules.as_ref().ok_or(ReadOnly)?.0.clone();

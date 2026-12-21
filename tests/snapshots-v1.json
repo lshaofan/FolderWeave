@@ -1,0 +1,88 @@
+{
+  "view": {
+    "version": 1,
+    "revision": "project-and-files",
+    "canCapture": true,
+    "summary": {
+      "totalSnapshots": 2,
+      "protectedSnapshots": 2,
+      "uniqueBlobs": 1,
+      "logicalBytes": 2048,
+      "dedupBytes": 1024,
+      "savedBytes": 1024,
+      "autoEnabled": false
+    },
+    "files": [
+      {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "path": ["设计", "方案-v1.txt"],
+        "available": true,
+        "size": 1024,
+        "snapshotCount": 1
+      },
+      {
+        "id": "22222222-2222-4222-8222-222222222222",
+        "path": ["送审", "方案副本.txt"],
+        "available": true,
+        "size": 1024,
+        "snapshotCount": 1
+      }
+    ],
+    "snapshots": [
+      {
+        "id": "33333333-3333-4333-8333-333333333333",
+        "recordId": "11111111-1111-4111-8111-111111111111",
+        "path": ["设计", "方案-v1.txt"],
+        "currentPath": ["设计", "方案-v1.txt"],
+        "available": true,
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "size": 1024,
+        "capturedAtMs": 1767225600000,
+        "trigger": "manual",
+        "protected": true,
+        "note": "定稿前留底"
+      }
+    ]
+  },
+  "captureRequest": {
+    "version": 1,
+    "operationId": "62c1cfd2-3686-4088-a9ff-958d2c0a8351",
+    "revision": "project-and-files",
+    "recordId": "22222222-2222-4222-8222-222222222222",
+    "note": "同内容复核"
+  },
+  "captureResult": {
+    "version": 1,
+    "snapshot": {
+      "id": "44444444-4444-4444-8444-444444444444",
+      "recordId": "22222222-2222-4222-8222-222222222222",
+      "path": ["送审", "方案副本.txt"],
+      "currentPath": ["送审", "方案副本.txt"],
+      "available": true,
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 1024,
+      "capturedAtMs": 1767225660000,
+      "trigger": "manual",
+      "protected": true,
+      "note": "同内容复核"
+    },
+    "reusedBlob": true,
+    "replayed": false,
+    "summary": {
+      "totalSnapshots": 2,
+      "protectedSnapshots": 2,
+      "uniqueBlobs": 1,
+      "logicalBytes": 2048,
+      "dedupBytes": 1024,
+      "savedBytes": 1024,
+      "autoEnabled": false
+    }
+  },
+  "verifyResult": {
+    "version": 1,
+    "snapshotId": "33333333-3333-4333-8333-333333333333",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "size": 1024,
+    "verified": true
+  }
+}

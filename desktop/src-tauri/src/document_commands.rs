@@ -1,6 +1,7 @@
 use super::*;
 use weave_app::first_save::{
     rename::{History, Operation},
+    snapshots::{CaptureRequest, CaptureResult, VerifyResult, View as SnapshotsView},
     versions::{Edit, View},
 };
 
@@ -29,6 +30,45 @@ pub async fn versions_edit(
         notify(&window, change);
     }
     Ok(())
+}
+#[tauri::command]
+pub async fn snapshots_read(
+    window: WebviewWindow,
+    version: u32,
+    session: String,
+    cursor: String,
+) -> DesktopResult<SnapshotsView> {
+    require_v1(version)?;
+    let host = authorized(&window)?;
+    blocking(move || host.snapshots_read(&session, &cursor)).await
+}
+#[tauri::command]
+pub async fn snapshots_capture(
+    window: WebviewWindow,
+    session: String,
+    cursor: String,
+    request: CaptureRequest,
+) -> DesktopResult<CaptureResult> {
+    require_v1(request.version)?;
+    let host = authorized(&window)?;
+    let change = host.change_for(&session, &cursor, "project", false)?;
+    let result = blocking(move || host.snapshots_capture(&session, &cursor, request)).await?;
+    if !result.replayed {
+        notify(&window, change);
+    }
+    Ok(result)
+}
+#[tauri::command]
+pub async fn snapshots_verify(
+    window: WebviewWindow,
+    version: u32,
+    session: String,
+    cursor: String,
+    snapshot_id: String,
+) -> DesktopResult<VerifyResult> {
+    require_v1(version)?;
+    let host = authorized(&window)?;
+    blocking(move || host.snapshots_verify(&session, &cursor, &snapshot_id)).await
 }
 #[tauri::command]
 pub async fn rename_history(

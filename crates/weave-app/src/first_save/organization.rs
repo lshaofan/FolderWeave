@@ -8,6 +8,7 @@ pub(super) struct Snapshot<'a> {
     pub(super) temporary: bool,
     pub(super) canvases: Vec<crate::overview::Canvas>,
     pub(super) metadata: Option<crate::metadata::Catalog>,
+    pub(super) snapshots: Option<crate::snapshots::SnapshotCatalog>,
     browser: &'a Browser,
     pub(super) root: AuthorizedRoot,
     pub(super) view: OrganizationView,
@@ -16,7 +17,11 @@ pub(super) struct Snapshot<'a> {
 }
 
 impl ProjectScope {
-    fn organization_dir(&self, root: &AuthorizedRoot, storage: StorageHint) -> Result<Dir> {
+    pub(super) fn organization_dir(
+        &self,
+        root: &AuthorizedRoot,
+        storage: StorageHint,
+    ) -> Result<Dir> {
         let private;
         let (parent, name) = match storage {
             StorageHint::Project => (&root.dir, LOCAL),
@@ -48,6 +53,7 @@ impl ProjectScope {
         let mut parent_id = None;
         let mut canvases = Vec::new();
         let mut metadata = None;
+        let mut snapshots = None;
         let mut can_save = current.can_save;
         let mut temporary = false;
         if let Some(data) = data {
@@ -55,6 +61,7 @@ impl ProjectScope {
             hash.update(&data.db);
             canvases = data.canvases;
             metadata = data.metadata;
+            snapshots = data.snapshots;
             if let Some(record) = data.record {
                 details = record.details;
                 bindings = record.roots;
@@ -181,6 +188,7 @@ impl ProjectScope {
             temporary,
             canvases,
             metadata,
+            snapshots,
             browser,
             root,
             view,
@@ -309,6 +317,7 @@ impl ProjectScope {
                 Some(&record),
                 snapshot.metadata.as_ref(),
                 &snapshot.canvases,
+                snapshot.snapshots.as_ref(),
                 InvalidOrganization,
             )?;
             project::publish::replace_database(parent, name, &image, &bytes, || {

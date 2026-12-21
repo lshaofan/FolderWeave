@@ -3,6 +3,9 @@ use super::*;
 use weave_app::{
     first_save::{
         rename::{History, Operation, Preview, EXECUTION_SUPPORTED},
+        snapshots::{
+            CaptureRequest, CaptureResult, PreparedCapture, VerifyResult, View as SnapshotsView,
+        },
         versions::{Edit, View},
     },
     workspace::AccessMode,
@@ -50,6 +53,132 @@ impl Desktop {
                 self.refresh_project_catalog(inner, c)?;
             }
             Ok(changed)
+        })
+    }
+
+    pub fn snapshots_read(&self, s: &str, c: &str) -> Result<SnapshotsView> {
+        self.review_snapshot(s, c, |inner, browser, writable| {
+            let mut view = inner.store()?.snapshots_read(s, browser, c)?;
+            view.can_capture &= writable;
+            Ok(view)
+        })
+    }
+
+    pub fn snapshots_capture(
+        &self,
+        s: &str,
+        c: &str,
+        request: CaptureRequest,
+    ) -> Result<CaptureResult> {
+        if request.version != 1 {
+            return Err(ProjectError::InvalidMetadata.into());
+        }
+        let (prepared_capture, epoch, prepared_rev, root) =
+            self.review_snapshot(s, c, |inner, browser, writable| {
+                if !writable {
+                    return Err(ProjectError::ReadOnly.into());
+                }
+                let tab = inner.tab(&self.label, c)?;
+                let epoch = tab.rule_epoch;
+                let prepared_rev = tab
+                    .catalog_revision
+                    .clone()
+                    .ok_or(WorkspaceError::StaleRevision)?;
+                let step = inner
+                    .store()?
+                    .prepare_snapshot_capture(s, browser, c, request)?;
+                Ok((step, epoch, prepared_rev, browser.root_key()?))
+            })?;
+        let stager = match prepared_capture {
+            PreparedCapture::Replayed(result) => return Ok(*result),
+            PreparedCapture::Stage(stager) => stager,
+        };
+        // 阶段 2 会向 .folderweave/snapshots/ 写入暂存与正文文件，目录监听会据此置 dirty。
+        // 原件稳定性与项目影像由 stager 双遍校验和 commit 阶段的 verified_exact + Image 复核保障。
+        let staged = stager.run(&|| {
+            self.active(s).is_ok_and(|mut inner| {
+                inner.tab(&self.label, c).is_ok_and(|tab| {
+                    !tab.stale
+                        && tab.rule_epoch == epoch
+                        && tab.catalog_revision.as_ref() == Some(&prepared_rev)
+                        && tab.page.require_bound().is_ok()
+                }) && inner.store().is_ok_and(|store| {
+                    store
+                        .validate_catalog_revision(s, &root, &prepared_rev)
+                        .is_ok()
+                })
+            })
+        })?;
+        self.with_roots(s, c, |inner, roots, index| {
+            let browser = roots[index].0;
+            let tab = inner.tab(&self.label, c)?;
+            tab.page.require_bound()?;
+            if tab.rule_epoch != epoch || tab.catalog_revision.as_ref() != Some(&prepared_rev) {
+                return Err(WorkspaceError::StaleRevision.into());
+            }
+            let local = tab.sharing.ensure_local(browser).is_ok();
+            let store = inner.store()?;
+            store.validate_catalog_revision(s, &root, &prepared_rev)?;
+            let owner = store.project_scope(s)?.organization_current(c, roots)?;
+            let conflicts = organization::duplicate_projects(inner, s, &self.label, c, &owner)?;
+            let writable = local
+                && owner.can_save
+                && owner
+                    .project_id
+                    .as_ref()
+                    .is_some_and(|id| !conflicts.contains(id));
+            if !writable {
+                return Err(ProjectError::ReadOnly.into());
+            }
+            let result = inner
+                .store()?
+                .commit_snapshot_capture(s, browser, c, staged)?;
+            if !result.replayed {
+                self.refresh_project_catalog(inner, c)?;
+            }
+            Ok(result)
+        })
+    }
+
+    pub fn snapshots_verify(&self, s: &str, c: &str, snapshot_id: &str) -> Result<VerifyResult> {
+        let (verify, epoch, prepared_rev, root) =
+            self.review_snapshot(s, c, |inner, browser, _| {
+                let tab = inner.tab(&self.label, c)?;
+                let epoch = tab.rule_epoch;
+                let prepared_rev = tab
+                    .catalog_revision
+                    .clone()
+                    .ok_or(WorkspaceError::StaleRevision)?;
+                let verify = inner
+                    .store()?
+                    .prepare_snapshot_verify(s, browser, c, snapshot_id)?;
+                Ok((verify, epoch, prepared_rev, browser.root_key()?))
+            })?;
+        let result = verify(&|| {
+            self.active(s).is_ok_and(|mut inner| {
+                inner.tab(&self.label, c).is_ok_and(|tab| {
+                    !tab.stale
+                        && tab.rule_epoch == epoch
+                        && !tab.catalog.dirty()
+                        && tab.catalog_revision.as_ref() == Some(&prepared_rev)
+                        && tab.page.require_bound().is_ok()
+                }) && inner.store().is_ok_and(|store| {
+                    store
+                        .validate_catalog_revision(s, &root, &prepared_rev)
+                        .is_ok()
+                })
+            })
+        })?;
+        self.with_tab(s, c, true, |inner, _, page| {
+            page.require_bound()?;
+            let tab = inner.tab(&self.label, c)?;
+            if tab.rule_epoch != epoch
+                || tab.catalog.dirty()
+                || tab.catalog_revision.as_ref() != Some(&prepared_rev)
+            {
+                return Err(WorkspaceError::StaleRevision.into());
+            }
+            Ok(result)
         })
     }
 
