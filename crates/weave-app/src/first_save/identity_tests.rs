@@ -967,3 +967,191 @@ fn identity_blocked_project_rules_never_let_an_index_fall_back_to_unfiltered_ent
         }
     }
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn identity_fork_and_relocate_preserve_snapshots_and_clear_fork_operations() {
+    let copy_with_snapshots = |src: &Path, dst: &Path| {
+        copy_project(src, dst);
+        let src_snaps = src.join(LOCAL).join(project::SNAPSHOTS_DIR);
+        let dst_snaps = dst.join(LOCAL).join(project::SNAPSHOTS_DIR);
+        fs::create_dir(&dst_snaps).unwrap();
+        for entry in fs::read_dir(&src_snaps).unwrap() {
+            let entry = entry.unwrap();
+            fs::copy(entry.path(), dst_snaps.join(entry.file_name())).unwrap();
+        }
+    };
+
+    // 1. Fork：保留快照历史与可核验正文、清空操作号作用域、原项目字节不变
+    let home = tempdir().unwrap();
+    let source = tempdir().unwrap();
+    let copy = tempdir().unwrap();
+    let payload = b"snapshot fork & relocate content";
+    fs::write(source.path().join("设计.txt"), payload).unwrap();
+    fs::write(copy.path().join("设计.txt"), payload).unwrap();
+    let (mut store, scope) = open(home.path());
+    let (browser, page) = Browser::open(source.path()).unwrap();
+    let original = scope
+        .save(
+            &browser,
+            &page.cursor,
+            "快照副本",
+            StorageHint::Project,
+            false,
+        )
+        .unwrap()
+        .project
+        .unwrap();
+    scan(&browser, &mut store);
+    let view = store
+        .snapshots_read(&scope.session, &browser, &page.cursor)
+        .unwrap();
+    let op_id = Uuid::new_v4().to_string();
+    let cap = store
+        .capture_snapshot(
+            &scope.session,
+            &browser,
+            &page.cursor,
+            snapshots::CaptureRequest {
+                version: 1,
+                operation_id: op_id.clone(),
+                revision: view.revision,
+                record_id: view.files[0].id.clone(),
+                note: Some("原项目快照".into()),
+            },
+        )
+        .unwrap();
+
+    copy_with_snapshots(source.path(), copy.path());
+    let src_db_before = fs::read(source.path().join(LOCAL).join("project.db")).unwrap();
+    let src_blob_before = fs::read(
+        source
+            .path()
+            .join(LOCAL)
+            .join(project::SNAPSHOTS_DIR)
+            .join(&cap.snapshot.sha256),
+    )
+    .unwrap();
+
+    let (copy_browser, copy_page) = Browser::open(copy.path()).unwrap();
+    let plan = scope
+        .identity_preview(&copy_browser, &copy_page.cursor)
+        .unwrap()
+        .unwrap();
+    assert!(plan.can_fork && !plan.can_relocate);
+    let forked = scope
+        .identity_apply(
+            &copy_browser,
+            &copy_page.cursor,
+            &plan.token,
+            IdentityAction::Fork,
+        )
+        .unwrap()
+        .project
+        .unwrap();
+    assert_ne!(forked.id, original.id);
+
+    // 原项目字节完全不变
+    assert_eq!(
+        fs::read(source.path().join(LOCAL).join("project.db")).unwrap(),
+        src_db_before
+    );
+    assert_eq!(
+        fs::read(
+            source
+                .path()
+                .join(LOCAL)
+                .join(project::SNAPSHOTS_DIR)
+                .join(&cap.snapshot.sha256)
+        )
+        .unwrap(),
+        src_blob_before
+    );
+
+    // 独立副本保留快照历史与可核验正文
+    scan(&copy_browser, &mut store);
+    let forked_view = store
+        .snapshots_read(&scope.session, &copy_browser, &copy_page.cursor)
+        .unwrap();
+    assert_eq!(forked_view.snapshots.len(), 1);
+    assert_eq!(forked_view.snapshots[0].id, cap.snapshot.id);
+    assert!(
+        store
+            .verify_snapshot(
+                &scope.session,
+                &copy_browser,
+                &copy_page.cursor,
+                &cap.snapshot.id
+            )
+            .unwrap()
+            .verified
+    );
+    // Fork 已清空原操作号：可用原 op_id 在独立副本上发起全新捕获而不会触发 OpConflict 或假重放
+    let new_file_id = forked_view
+        .files
+        .iter()
+        .find(|f| f.available && f.path.join("/") == "设计.txt")
+        .unwrap()
+        .id
+        .clone();
+    let forked_cap = store
+        .capture_snapshot(
+            &scope.session,
+            &copy_browser,
+            &copy_page.cursor,
+            snapshots::CaptureRequest {
+                version: 1,
+                operation_id: op_id,
+                revision: forked_view.revision,
+                record_id: new_file_id,
+                note: Some("副本新捕获".into()),
+            },
+        )
+        .unwrap();
+    assert!(!forked_cap.replayed);
+    assert!(forked_cap.reused_blob);
+    assert_eq!(forked_cap.summary.total_snapshots, 2);
+    assert_eq!(forked_cap.summary.unique_blobs, 1);
+
+    // 2. Relocate：跨根迁址保留原项目 ID、快照历史、可核验正文及操作号记录
+    let moved = tempdir().unwrap();
+    fs::write(moved.path().join("设计.txt"), payload).unwrap();
+    copy_with_snapshots(source.path(), moved.path());
+    drop((browser, page));
+    drop(source); // 原目录已离场，允许迁址
+
+    let (moved_browser, moved_page) = Browser::open(moved.path()).unwrap();
+    let relocate_plan = scope
+        .identity_preview(&moved_browser, &moved_page.cursor)
+        .unwrap()
+        .unwrap();
+    assert!(relocate_plan.can_relocate);
+    let relocated = scope
+        .identity_apply(
+            &moved_browser,
+            &moved_page.cursor,
+            &relocate_plan.token,
+            IdentityAction::Relocate,
+        )
+        .unwrap()
+        .project
+        .unwrap();
+    assert_eq!(relocated.id, original.id);
+    scan(&moved_browser, &mut store);
+    let moved_view = store
+        .snapshots_read(&scope.session, &moved_browser, &moved_page.cursor)
+        .unwrap();
+    assert_eq!(moved_view.snapshots.len(), 1);
+    assert_eq!(moved_view.snapshots[0].id, cap.snapshot.id);
+    assert!(
+        store
+            .verify_snapshot(
+                &scope.session,
+                &moved_browser,
+                &moved_page.cursor,
+                &cap.snapshot.id
+            )
+            .unwrap()
+            .verified
+    );
+}

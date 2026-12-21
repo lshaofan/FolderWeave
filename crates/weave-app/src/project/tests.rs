@@ -312,7 +312,7 @@ fn graph_v1_reopens_and_survives_project_rewrite_without_entering_overview() {
         serde_json::json!(saved.canvases),
         serde_json::json!([{"id":canvas,"name":"草图"}])
     );
-    let bytes = database::encode(&project, None, None, &saved.canvases, CanvasLimit).unwrap();
+    let bytes = database::encode(&project, None, None, &saved.canvases, None, CanvasLimit).unwrap();
     assert!(bytes
         .windows("私有便笺".len())
         .any(|b| b == "私有便笺".as_bytes()));
@@ -339,7 +339,7 @@ fn graph_capture_orphans_duplicates_and_oversized_management_data_block_writes()
         name: "图".into(),
         drawing,
     };
-    let baseline = database::encode(&project, None, None, &[canvas], CanvasLimit).unwrap();
+    let baseline = database::encode(&project, None, None, &[canvas], None, CanvasLimit).unwrap();
     assert!(baseline.len() > DATABASE_LIMIT);
     std::fs::write(&path, &baseline).unwrap();
     assert_eq!(inspect(&root, NAME), Ok(Some(project)));
@@ -397,6 +397,7 @@ fn graph_capture_total_budget_refuses_one_more_attachment_without_replacing_the_
             None,
             None,
             std::slice::from_ref(&canvas),
+            None,
             CanvasLimit,
         ) {
             Ok(bytes) => {
@@ -430,4 +431,115 @@ fn graph_capture_total_budget_refuses_one_more_attachment_without_replacing_the_
         }
     }
     panic!("总库必须有 16 MiB 上限");
+}
+
+#[test]
+fn snapshots_directory_validates_entries_and_tolerates_unreferenced_valid_files() {
+    let (temp, root) = fixture();
+    let project = create(&root, NAME, "快照底层", || Ok(())).unwrap();
+    let store_dir = root.open_dir(NAME).unwrap();
+
+    // 旧项目无 snapshots/ 目录照常读取
+    assert_eq!(inspect(&root, NAME), Ok(Some(project.clone())));
+
+    // 创建 snapshots/ 并放入未引用合法 64-hex 普通文件和 .tmp-<uuid> 普通文件：容忍但不计入历史
+    let snap_path = temp.path().join(NAME).join(SNAPSHOTS_DIR);
+    std::fs::create_dir(&snap_path).unwrap();
+    let valid_hex = "a".repeat(64);
+    let valid_tmp = format!(".tmp-{}", Uuid::new_v4());
+    std::fs::write(snap_path.join(&valid_hex), b"orphan-blob").unwrap();
+    std::fs::write(snap_path.join(&valid_tmp), b"partial-tmp").unwrap();
+    let decoded = read_project(&root, NAME).unwrap().unwrap();
+    assert!(decoded.snapshots.is_none());
+
+    // 未知文件名被拒绝
+    std::fs::write(snap_path.join("notes.txt"), b"bad").unwrap();
+    assert_eq!(inspect(&root, NAME), Err(InvalidProject));
+    std::fs::remove_file(snap_path.join("notes.txt")).unwrap();
+    assert_eq!(inspect(&root, NAME), Ok(Some(project.clone())));
+
+    // 非法 .tmp- 名称被拒绝
+    std::fs::write(snap_path.join(".tmp-not-a-uuid"), b"bad").unwrap();
+    assert_eq!(inspect(&root, NAME), Err(InvalidProject));
+    std::fs::remove_file(snap_path.join(".tmp-not-a-uuid")).unwrap();
+
+    // 子目录被拒绝
+    let sub_hex = "b".repeat(64);
+    std::fs::create_dir(snap_path.join(&sub_hex)).unwrap();
+    assert_eq!(inspect(&root, NAME), Err(InvalidProject));
+    std::fs::remove_dir(snap_path.join(&sub_hex)).unwrap();
+
+    // 硬链接（nlink != 1）被拒绝
+    std::fs::hard_link(snap_path.join(&valid_hex), temp.path().join("外链")).unwrap();
+    assert_eq!(inspect(&root, NAME), Err(InvalidProject));
+    std::fs::remove_file(temp.path().join("外链")).unwrap();
+    assert_eq!(inspect(&root, NAME), Ok(Some(project.clone())));
+
+    // 符号链接被拒绝
+    #[cfg(unix)]
+    {
+        let link_hex = "c".repeat(64);
+        std::os::unix::fs::symlink(snap_path.join(&valid_hex), snap_path.join(&link_hex)).unwrap();
+        assert_eq!(inspect(&root, NAME), Err(InvalidProject));
+        std::fs::remove_file(snap_path.join(&link_hex)).unwrap();
+    }
+    assert_eq!(inspect(&root, NAME), Ok(Some(project)));
+    drop(store_dir);
+}
+
+#[test]
+fn snapshots_table_rejects_newer_version_inconsistent_sizes_and_missing_blobs() {
+    let (temp, root) = fixture();
+    create(&root, NAME, "快照表校验", || Ok(())).unwrap();
+    let db_path = temp.path().join(NAME).join(DATABASE);
+    let baseline = std::fs::read(&db_path).unwrap();
+
+    // version: 2 返回 NewerFormat
+    rusqlite::Connection::open(&db_path)
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE snapshots_v1 (data TEXT); \
+             INSERT INTO snapshots_v1 VALUES ('{\"version\":2,\"records\":[]}');",
+        )
+        .unwrap();
+    assert_eq!(inspect(&root, NAME), Err(NewerFormat));
+
+    // 空 records 返回 InvalidProject
+    std::fs::write(&db_path, &baseline).unwrap();
+    rusqlite::Connection::open(&db_path)
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE snapshots_v1 (data TEXT); \
+             INSERT INTO snapshots_v1 VALUES ('{\"version\":1,\"records\":[]}');",
+        )
+        .unwrap();
+    assert_eq!(inspect(&root, NAME), Err(InvalidProject));
+
+    // 无 metadata 绑定或 manual 且 protected=false 返回 InvalidProject
+    let rec_id = Uuid::new_v4().to_string();
+    let snap_id = Uuid::new_v4().to_string();
+    let sha = "d".repeat(64);
+    let bad = serde_json::json!({
+        "version": 1,
+        "records": [{
+            "id": snap_id,
+            "recordId": rec_id,
+            "path": ["a.txt"],
+            "sha256": sha,
+            "size": 4,
+            "capturedAtMs": 1767225600000u64,
+            "trigger": "manual",
+            "protected": false
+        }]
+    });
+    std::fs::write(&db_path, &baseline).unwrap();
+    rusqlite::Connection::open(&db_path)
+        .unwrap()
+        .execute_batch(&format!(
+            "CREATE TABLE snapshots_v1 (data TEXT); \
+             INSERT INTO snapshots_v1 VALUES ('{}');",
+            bad
+        ))
+        .unwrap();
+    assert_eq!(inspect(&root, NAME), Err(InvalidProject));
 }

@@ -162,7 +162,13 @@ impl WorkspaceStore {
             }
             Scope::Project => {
                 catalog.apply(edit, &project, access, &other)?;
-                self.bind_catalog_records(session, &snap.root, &project, &mut catalog)?;
+                self.bind_catalog_records(
+                    session,
+                    &snap.root,
+                    &project,
+                    &mut catalog,
+                    snap.snapshots.as_ref(),
+                )?;
                 let private = owner.private_parent(&snap.root, true)?.for_write()?;
                 let _lock = migration::lock(&private)?;
                 let (parent, name) = match snap.view.storage {
@@ -176,6 +182,7 @@ impl WorkspaceStore {
                     data.record.as_ref(),
                     Some(&catalog),
                     &data.canvases,
+                    data.snapshots.as_ref(),
                     InvalidMetadata,
                 )?;
                 project::publish::replace_database(parent, name, &image, &bytes, || {

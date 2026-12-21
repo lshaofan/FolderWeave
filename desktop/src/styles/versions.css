@@ -95,7 +95,7 @@
 .versions-history :is(time,li>span) { color: var(--muted) }
 .versions-form { display: grid; gap: 12px; margin-block: 12px }
 .versions-form > label { display: grid; gap: 4px }
-.versions-form input:not([type=checkbox]) {
+.versions-form input:not([type=checkbox]):not([type=radio]) {
   width: min(100%, 400px);
   min-height: 32px;
   padding: 4px 8px;
@@ -140,5 +140,5 @@
   .versions-history time { grid-column: 1 / -1 }
 }
 @media (pointer: coarse) {
-  .versions-page button, .versions-form input:not([type=checkbox]), .versions-picker label { min-height: 44px }
+  .versions-page button, .versions-form input:not([type=checkbox]):not([type=radio]), .versions-picker label { min-height: 44px }
 }

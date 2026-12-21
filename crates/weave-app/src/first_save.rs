@@ -19,6 +19,7 @@ mod migration;
 mod organization;
 mod overview;
 pub mod rename;
+pub mod snapshots;
 pub(crate) mod space;
 pub mod versions;
 pub use catalog::DisconnectedFile;
@@ -259,6 +260,85 @@ impl ProjectScope {
             return Err(ProjectError::IdentityChanged);
         }
         Ok(view)
+    }
+
+    pub fn upgrade_plan(
+        &self,
+        browser: &Browser,
+        cursor: &str,
+    ) -> Result<crate::upgrade::UpgradePlan> {
+        let root = browser.project_root(cursor).map_err(ProjectError::Root)?;
+        let private = self.private_parent(&root, false)?;
+        let local_exists = root.dir.symlink_metadata(LOCAL).is_ok();
+        let private_exists = private
+            .dir
+            .as_ref()
+            .is_some_and(|dir| dir.symlink_metadata(&root.key).is_ok());
+        let (parent, name, writable) = match (local_exists, private_exists) {
+            (true, true) => return Err(ProjectError::StorageChanged),
+            (true, false) => (
+                &root.dir,
+                LOCAL,
+                self.mode.can_organize()
+                    && root.writable
+                    && browser.allows_migration_in_root(&root),
+            ),
+            (false, true) => (
+                private.dir.as_ref().ok_or(ProjectError::StorageChanged)?,
+                root.key.as_str(),
+                self.mode.can_organize() && private.writable,
+            ),
+            (false, false) => return Err(ProjectError::InvalidProject),
+        };
+        let mut plan = crate::upgrade::plan_upgrade(parent, name)?;
+        if self.binding(&root, &plan.project_id)?.is_some() || !writable {
+            plan.can_upgrade = false;
+        }
+        Ok(plan)
+    }
+
+    pub fn upgrade_apply(
+        &self,
+        browser: &Browser,
+        cursor: &str,
+        expected_current_version: u32,
+    ) -> Result<crate::upgrade::UpgradeResult> {
+        let root = browser.project_root(cursor).map_err(ProjectError::Root)?;
+        if !self.mode.can_organize() {
+            return Err(ProjectError::ReadOnly);
+        }
+        let private = self.private_parent(&root, true)?;
+        let private_dir = private.for_write()?;
+        let _lock = migration::lock(&private_dir)?;
+        let local_exists = root.dir.symlink_metadata(LOCAL).is_ok();
+        let private_exists = private_dir.symlink_metadata(&root.key).is_ok();
+        let (parent, name) = match (local_exists, private_exists) {
+            (true, true) => return Err(ProjectError::StorageChanged),
+            (true, false) => {
+                if !root.writable || !browser.allows_migration_in_root(&root) {
+                    return Err(ProjectError::ReadOnly);
+                }
+                (&root.dir, LOCAL)
+            }
+            (false, true) => (&private_dir, root.key.as_str()),
+            (false, false) => return Err(ProjectError::InvalidProject),
+        };
+        let plan = crate::upgrade::plan_upgrade(parent, name)?;
+        if self.binding(&root, &plan.project_id)?.is_some() {
+            return Err(ProjectError::ReadOnly);
+        }
+        crate::upgrade::execute_upgrade(parent, name, expected_current_version)
+    }
+
+    pub fn format_copy_for_root(
+        &self,
+        browser: &Browser,
+        cursor: &str,
+        relative_segments: &[String],
+        kind: crate::preview_prefs::CopyKind,
+    ) -> Result<String> {
+        let root = browser.project_root(cursor).map_err(ProjectError::Root)?;
+        crate::preview_prefs::format_copy_text(&root.path, relative_segments, kind)
     }
 }
 

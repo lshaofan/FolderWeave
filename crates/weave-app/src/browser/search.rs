@@ -94,7 +94,7 @@ impl SearchReader {
         self.read(id, max_bytes.min(8 * 1024 * 1024), &["png", "jpg", "jpeg"])
     }
 
-    pub(super) fn parent(&self, path: &[String], exact_names: bool) -> Result<Dir> {
+    pub(crate) fn parent(&self, path: &[String], exact_names: bool) -> Result<Dir> {
         // 显式比较时逐段核对名称，每条路径最多枚举 B01 的单次扫描条目上限。
         let mut remaining = 100_000;
         let browser = &self.browser;

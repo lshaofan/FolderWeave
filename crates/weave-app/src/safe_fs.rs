@@ -37,6 +37,14 @@ pub(crate) fn open_dir(dir: &Dir, name: &OsStr) -> io::Result<Dir> {
     dir.open_dir_nofollow(name)
 }
 
+pub(crate) fn file_metadata(dir: &Dir, name: &OsStr) -> io::Result<Metadata> {
+    let metadata = child_metadata(dir, name)?;
+    if !metadata.is_file() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(metadata)
+}
+
 pub(crate) fn open_file(dir: &Dir, name: &OsStr) -> io::Result<(cap_std::fs::File, Metadata)> {
     let metadata = child_metadata(dir, name)?;
     if !metadata.is_file() {

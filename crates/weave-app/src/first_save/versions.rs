@@ -406,12 +406,19 @@ impl WorkspaceStore {
         drop(snapshot);
         edit.action.apply(&mut catalog.version_groups)?;
         catalog.version_operations.push(receipt);
-        self.bind_catalog_records(session, &root, &data.project.id, catalog)?;
+        self.bind_catalog_records(
+            session,
+            &root,
+            &data.project.id,
+            catalog,
+            data.snapshots.as_ref(),
+        )?;
         let bytes = project::database::encode(
             &data.project,
             data.record.as_ref(),
             Some(catalog),
             &data.canvases,
+            data.snapshots.as_ref(),
             CatalogLimit,
         )?;
         project::database::decode(&bytes)?;

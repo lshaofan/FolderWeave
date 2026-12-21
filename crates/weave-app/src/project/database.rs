@@ -1,6 +1,8 @@
 //! SQLite 只接触内存副本，不通过外部路径打开库或在原目录创建旁路文件。
 use super::{Project, ProjectError, ProjectError::*};
-use crate::{metadata::Catalog, organization::Record, overview::Canvas};
+use crate::{
+    metadata::Catalog, organization::Record, overview::Canvas, snapshots::SnapshotCatalog,
+};
 use rusqlite::{config::DbConfig, params, Connection, MAIN_DB};
 
 const DB_VERSION: u32 = 1;
@@ -9,6 +11,7 @@ const SCHEMA: &str = "CREATE TABLE project (id TEXT, format_version INTEGER, top
 const ORGANIZATION: &str = "CREATE TABLE organization (data TEXT)";
 const METADATA: &str = "CREATE TABLE metadata (data TEXT)";
 const CAPTURES: &str = "CREATE TABLE graph_captures_v1 (canvas TEXT, node TEXT, content BLOB)";
+const SNAPSHOTS: &str = "CREATE TABLE snapshots_v1 (data TEXT)";
 const GRAPHS: &str = "CREATE TABLE graphs_v1 (canvas TEXT, data TEXT)";
 const CANVASES: &str = "CREATE TABLE canvases_v1 (id TEXT, name TEXT)";
 
@@ -17,6 +20,7 @@ pub(crate) struct Contents {
     pub record: Option<Record>,
     pub metadata: Option<Catalog>,
     pub canvases: Vec<Canvas>,
+    pub snapshots: Option<SnapshotCatalog>,
 }
 
 pub(crate) fn encode(
@@ -24,6 +28,7 @@ pub(crate) fn encode(
     record: Option<&Record>,
     metadata: Option<&Catalog>,
     canvases: &[Canvas],
+    snapshots: Option<&SnapshotCatalog>,
     over_limit: ProjectError,
 ) -> Result<Vec<u8>, ProjectError> {
     let data = record
@@ -33,8 +38,20 @@ pub(crate) fn encode(
         })
         .transpose()?;
     let extra = metadata.map(Catalog::encode).transpose()?;
-    let (bytes, fits) =
-        build(project, data.as_deref(), extra.as_deref(), canvases).map_err(|_| StorageError)?;
+    let snapshot_data = snapshots
+        .map(|catalog| {
+            catalog.validate(metadata)?;
+            catalog.encode()
+        })
+        .transpose()?;
+    let (bytes, fits) = build(
+        project,
+        data.as_deref(),
+        extra.as_deref(),
+        canvases,
+        snapshot_data.as_deref(),
+    )
+    .map_err(|_| StorageError)?;
     if !fits {
         return Err(over_limit);
     }
@@ -46,6 +63,7 @@ fn build(
     data: Option<&str>,
     metadata: Option<&str>,
     canvases: &[Canvas],
+    snapshots: Option<&str>,
 ) -> rusqlite::Result<(Vec<u8>, bool)> {
     let db = Connection::open_in_memory()?;
     db.pragma_update(None, "user_version", DB_VERSION)?;
@@ -93,6 +111,10 @@ fn build(
         for (canvas, node, bytes) in captures {
             insert.execute(params![canvas, node, bytes.as_ref()])?;
         }
+    }
+    if let Some(data) = snapshots {
+        db.execute(SNAPSHOTS, [])?;
+        db.execute("INSERT INTO snapshots_v1 (data) VALUES (?1)", [data])?;
     }
     let bytes = db.serialize(MAIN_DB)?.to_vec();
     let fits = within_budget(&db, bytes.len())?;
@@ -151,6 +173,13 @@ fn hydrate(db: &Connection, canvases: &mut [Canvas]) -> Result<(), ProjectError>
 }
 
 pub(crate) fn decode(bytes: &[u8]) -> Result<Contents, ProjectError> {
+    decode_for_version(bytes, DB_VERSION)
+}
+
+pub(crate) fn decode_for_version(
+    bytes: &[u8],
+    expected_version: u32,
+) -> Result<Contents, ProjectError> {
     if !bytes.starts_with(b"SQLite format 3\0") {
         return Err(InvalidProject);
     }
@@ -168,20 +197,22 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Contents, ProjectError> {
         return Err(NewerFormat);
     }
     let mut schema = db
-        .prepare("SELECT sql FROM sqlite_schema ORDER BY rowid LIMIT 7")
+        .prepare("SELECT sql FROM sqlite_schema ORDER BY rowid LIMIT 8")
         .map_err(|_| InvalidProject)?;
     let tables = schema
         .query_map([], |r| r.get::<_, String>(0))
         .map_err(|_| InvalidProject)?
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(|_| InvalidProject)?;
+    let has_snapshots = tables.last().is_some_and(|t| t == SNAPSHOTS);
+    let tables = &tables[..tables.len() - usize::from(has_snapshots)];
     let has_captures = tables.last().is_some_and(|t| t == CAPTURES);
     let tables = &tables[..tables.len() - usize::from(has_captures)];
     let has_graphs = tables.last().is_some_and(|t| t == GRAPHS);
     let tables = &tables[..tables.len() - usize::from(has_graphs)];
     let has_canvases = tables.last().is_some_and(|t| t == CANVASES);
     let tables = &tables[..tables.len() - usize::from(has_canvases)];
-    if version != DB_VERSION
+    if version != expected_version
         || !(tables == [SCHEMA]
             || tables == [SCHEMA, ORGANIZATION]
             || tables == [SCHEMA, METADATA]
@@ -297,10 +328,19 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Contents, ProjectError> {
     for canvas in &canvases {
         canvas.drawing.validate()?;
     }
+    let snapshots = if has_snapshots {
+        let data: String = db
+            .query_one("SELECT data FROM snapshots_v1", [], |r| r.get(0))
+            .map_err(|_| InvalidProject)?;
+        Some(SnapshotCatalog::parse(&data, metadata.as_ref())?)
+    } else {
+        None
+    };
     Ok(Contents {
         project,
         record,
         metadata,
         canvases,
+        snapshots,
     })
 }

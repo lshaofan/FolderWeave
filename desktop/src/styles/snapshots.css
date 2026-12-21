@@ -1,0 +1,246 @@
+.snapshots-section {
+  padding-top: 12px;
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.snapshots-group-section {
+  margin-top: 16px;
+}
+
+.snapshots-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-bottom: 8px;
+}
+
+.snapshots-head h2 {
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.snapshots-head button {
+  margin-inline-start: auto;
+}
+
+.snapshots-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  padding: 6px 8px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  border-bottom: 1px solid var(--line);
+}
+
+.snapshots-summary-primary {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.snapshots-saved {
+  color: var(--success);
+}
+
+.snapshots-auto {
+  margin-inline-start: auto;
+}
+
+.snapshots-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.snapshots-list > li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-height: 52px;
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.snapshots-list > li:hover {
+  background: var(--hover);
+}
+
+.snapshots-entry-main {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.snapshots-entry-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.snapshots-entry-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.snapshots-digest {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  color: var(--text);
+  background: var(--surface);
+}
+
+.snapshots-badge {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--muted);
+}
+
+.snapshots-badge[data-protected='true'] {
+  color: var(--success);
+}
+
+.snapshots-state[data-state='missing'] {
+  color: var(--warning);
+  font-size: 12px;
+  flex: none;
+}
+
+.snapshots-moved {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.snapshots-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.snapshots-entry-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex: none;
+}
+
+.snapshots-verify-result {
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.snapshots-verify-result[data-verified='true'] {
+  color: var(--success);
+}
+
+.snapshots-verify-result[data-verified='false'],
+.snapshots-verify-result[data-verified='error'] {
+  color: var(--danger);
+}
+
+.snapshots-field-error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--danger);
+}
+
+.snapshots-picker li {
+  min-height: 44px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.snapshots-picker li:hover {
+  background: var(--hover);
+}
+
+.snapshots-picker li:has(input:checked) {
+  background: var(--selected);
+}
+
+.snapshots-picker label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  cursor: pointer;
+}
+
+.snapshots-picker label:has(input:disabled) {
+  cursor: default;
+}
+
+.snapshots-picker input[type='radio'] {
+  flex: none;
+  accent-color: var(--accent);
+}
+
+.snapshots-picker-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-inline-start: auto;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+
+@container (width < 740px) {
+  .snapshots-auto {
+    margin-inline-start: 0;
+  }
+
+  .snapshots-picker label {
+    flex-wrap: wrap;
+  }
+
+  .snapshots-picker-meta {
+    margin-inline-start: 24px;
+    flex-basis: 100%;
+  }
+}
+
+@container (width < 490px) {
+  .snapshots-list > li {
+    flex-direction: column;
+  }
+
+  .snapshots-entry-actions {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+}
+
+@media (pointer: coarse) {
+  .snapshots-section button,
+  .snapshots-picker label {
+    min-height: 44px;
+  }
+}
