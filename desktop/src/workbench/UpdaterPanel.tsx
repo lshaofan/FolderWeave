@@ -10,11 +10,14 @@ import {
 import {
   CNB_RELEASES_URL,
   GITHUB_RELEASES_URL,
+  loadSavedAutoCheckInterval,
   loadSavedUpdateSourceMode,
+  saveAutoCheckInterval,
   saveUpdateSourceMode,
   updaterCheck,
   updaterInstall,
   updaterRelaunch,
+  type UpdateAutoCheckInterval,
   type UpdateCheckResult,
   type UpdateInstallResult,
   type UpdateProgressDetail,
@@ -24,6 +27,8 @@ import {
 export type UpdaterPanelProps = {
   language: 'zh' | 'en'
   currentVersion: string
+  detectedUpdate?: UpdateCheckResult | null
+  onUpdateResult?: (result: UpdateCheckResult | null) => void
   checkUpdate?: typeof updaterCheck
   installUpdate?: typeof updaterInstall
   relaunchApp?: typeof updaterRelaunch
@@ -44,17 +49,26 @@ function sourceLabel(source: 'cnb' | 'github' | null, zh: boolean): string {
 export function UpdaterPanel({
   language,
   currentVersion,
+  detectedUpdate = null,
+  onUpdateResult,
   checkUpdate = updaterCheck,
   installUpdate = updaterInstall,
   relaunchApp = updaterRelaunch,
 }: UpdaterPanelProps) {
   const zh = language === 'zh'
   const [mode, setMode] = useState<UpdateSourceMode>(() => loadSavedUpdateSourceMode())
+  const [autoCheck, setAutoCheck] = useState<UpdateAutoCheckInterval>(() => loadSavedAutoCheckInterval())
   const [phase, setPhase] = useState<'idle' | 'checking' | 'installing' | 'installed'>('idle')
-  const [result, setResult] = useState<UpdateCheckResult | null>(null)
+  const [result, setResult] = useState<UpdateCheckResult | null>(detectedUpdate)
   const [installed, setInstalled] = useState<UpdateInstallResult | null>(null)
   const [progress, setProgress] = useState<UpdateProgressDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (detectedUpdate && detectedUpdate.status === 'update_available') {
+      setResult((prev) => prev ?? detectedUpdate)
+    }
+  }, [detectedUpdate])
 
   useEffect(() => {
     const onProgress = (event: Event) => {
@@ -71,7 +85,13 @@ export function UpdaterPanel({
     setError(null)
     if (next === 'offline') {
       setResult(null)
+      onUpdateResult?.(null)
     }
+  }
+
+  const handleAutoCheckChange = (next: UpdateAutoCheckInterval) => {
+    setAutoCheck(next)
+    saveAutoCheckInterval(next)
   }
 
   const handleCheck = async () => {
@@ -79,7 +99,7 @@ export function UpdaterPanel({
     setInstalled(null)
     setProgress(null)
     if (mode === 'offline') {
-      setResult({
+      const blocked: UpdateCheckResult = {
         status: 'offline_blocked',
         currentVersion,
         latestVersion: null,
@@ -88,13 +108,16 @@ export function UpdaterPanel({
         resolvedSource: null,
         fallbackUsed: false,
         attemptedSources: [],
-      })
+      }
+      setResult(blocked)
+      onUpdateResult?.(null)
       return
     }
     setPhase('checking')
     try {
       const checked = await checkUpdate(mode)
       setResult(checked)
+      onUpdateResult?.(checked.status === 'update_available' ? checked : null)
     } catch (err) {
       setResult(null)
       setError(typeof err === 'string' ? err : err instanceof Error ? err.message : String(err))
@@ -172,6 +195,23 @@ export function UpdaterPanel({
           </select>
         </label>
 
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+          <span style={{ color: 'var(--muted)' }}>{zh ? '自动检查' : 'Auto-check'}</span>
+          <select
+            aria-label={zh ? '自动检查频率' : 'Auto-check interval'}
+            className="hub-input"
+            value={autoCheck}
+            disabled={mode === 'offline' || phase === 'installing'}
+            onChange={e => handleAutoCheckChange(e.target.value as UpdateAutoCheckInterval)}
+            style={{ minWidth: 190 }}
+          >
+            <option value="3h">{zh ? '每 3 小时自动检查（推荐）' : 'Every 3 hours (Recommended)'}</option>
+            <option value="1h">{zh ? '每 1 小时自动检查' : 'Every 1 hour'}</option>
+            <option value="startup">{zh ? '仅启动时自动检查' : 'On startup only'}</option>
+            <option value="off">{zh ? '仅手动检查' : 'Manual only'}</option>
+          </select>
+        </label>
+
         <button
           type="button"
           className="hub-btn hub-btn-primary"
@@ -185,6 +225,14 @@ export function UpdaterPanel({
             : zh ? '检查更新' : 'Check for Updates'}
         </button>
       </div>
+
+      {mode !== 'offline' && autoCheck !== 'off' && (
+        <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+          {zh
+            ? '自动检查仅探测是否有新版本并提醒，不会在后台静默下载或安装。'
+            : 'Auto-check only notifies you of new releases and never downloads or installs silently.'}
+        </div>
+      )}
 
       {mode === 'offline' && (
         <div style={{ fontSize: 12, color: 'var(--muted)' }}>

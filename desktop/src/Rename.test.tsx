@@ -42,7 +42,7 @@ it('requires explicit APFS risk checkbox before enabling confirm on macOS (Plan 
   start(false,true,true,true)
   const commit=await preview() as HTMLButtonElement
   expect(commit.disabled).toBe(true)
-  expect(screen.getByText(/受保护的 C04 内容快照留底/)).toBeDefined()
+  expect(screen.getByText(/受保护的内容快照留底/)).toBeDefined()
   expect(screen.getByText(/无法在改名瞬间原子阻断/)).toBeDefined()
   const ackBox=screen.getByRole('checkbox') as HTMLInputElement
   expect(ackBox.checked).toBe(false)

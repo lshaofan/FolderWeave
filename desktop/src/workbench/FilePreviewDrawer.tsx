@@ -483,7 +483,7 @@ export function FilePreviewDrawer({
                 type="button"
                 className="hub-btn hub-btn--ghost hub-btn--sm"
                 onClick={onOpenFolderSuite}
-                title={isZh ? '打开版本组、C04 快照与 C06 批量改名预演' : 'Versions, Snapshots & Rename'}
+                title={isZh ? '打开版本组、内容快照与批量改名预演' : 'Versions, Snapshots & Rename'}
               >
                 <SlidersHorizontal size={12} />
                 <span>{isZh ? '版本组 / 快照' : 'Versions / Snapshots'}</span>
@@ -615,7 +615,7 @@ export function FilePreviewDrawer({
                 {onOpenFolderSuite && (
                   <button
                     type="button"
-                    title={isZh ? '版本组 / C04 快照 / C06 改名' : 'Versions / Snapshots'}
+                    title={isZh ? '版本组 / 快照 / 改名' : 'Versions / Snapshots'}
                     onClick={onOpenFolderSuite}
                   >
                     <SlidersHorizontal size={13} />

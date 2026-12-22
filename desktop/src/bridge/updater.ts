@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 
 export type UpdateSourceMode = 'auto' | 'cnb' | 'github' | 'offline'
+export type UpdateAutoCheckInterval = 'off' | 'startup' | '1h' | '3h'
 
 export type UpdaterSourceInfo = {
   id: 'cnb' | 'github'
@@ -38,11 +39,13 @@ export type UpdateProgressDetail = {
 }
 
 export const UPDATE_SOURCE_STORAGE_KEY = 'folderweave.updateSourceMode'
+export const UPDATE_AUTO_CHECK_STORAGE_KEY = 'folderweave.updateAutoCheckInterval'
 
 export const CNB_RELEASES_URL = 'https://cnb.cool/code-bird/FolderWeave/-/releases'
 export const GITHUB_RELEASES_URL = 'https://github.com/lshaofan/FolderWeave/releases'
 
 const VALID_MODES = new Set<UpdateSourceMode>(['auto', 'cnb', 'github', 'offline'])
+const VALID_INTERVALS = new Set<UpdateAutoCheckInterval>(['off', 'startup', '1h', '3h'])
 
 export function loadSavedUpdateSourceMode(): UpdateSourceMode {
   try {
@@ -59,9 +62,37 @@ export function loadSavedUpdateSourceMode(): UpdateSourceMode {
 export function saveUpdateSourceMode(mode: UpdateSourceMode): void {
   try {
     window.localStorage.setItem(UPDATE_SOURCE_STORAGE_KEY, mode)
+    window.dispatchEvent(new Event('folderweave-updater-settings-changed'))
   } catch {
     // 忽略受限存储环境错误
   }
+}
+
+export function loadSavedAutoCheckInterval(): UpdateAutoCheckInterval {
+  try {
+    const raw = window.localStorage.getItem(UPDATE_AUTO_CHECK_STORAGE_KEY)
+    if (raw && VALID_INTERVALS.has(raw as UpdateAutoCheckInterval)) {
+      return raw as UpdateAutoCheckInterval
+    }
+  } catch {
+    // 无 localStorage 环境回退默认每 3 小时检查
+  }
+  return '3h'
+}
+
+export function saveAutoCheckInterval(interval: UpdateAutoCheckInterval): void {
+  try {
+    window.localStorage.setItem(UPDATE_AUTO_CHECK_STORAGE_KEY, interval)
+    window.dispatchEvent(new Event('folderweave-updater-settings-changed'))
+  } catch {
+    // 忽略受限存储环境错误
+  }
+}
+
+export function autoCheckIntervalMs(interval: UpdateAutoCheckInterval): number | null {
+  if (interval === '1h') return 60 * 60 * 1000
+  if (interval === '3h') return 3 * 60 * 60 * 1000
+  return null
 }
 
 type Transport = (command: string, args?: Record<string, unknown>) => Promise<unknown>

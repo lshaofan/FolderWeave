@@ -157,7 +157,7 @@ export const platformCopy: Record<PlatformLanguage, PlatformWords> = {
       reserved: '预留能力边界',
     },
     themesSection: {
-      title: '外观、密度与可访问性（I03）',
+      title: '外观、密度与可访问性',
       themeGroupLabel: '主题切换（4 套内置语义主题）',
       themes: {
         su_bai: '素白',
@@ -207,7 +207,7 @@ export const platformCopy: Record<PlatformLanguage, PlatformWords> = {
       },
     },
     shortcutsSection: {
-      shortcutsTitle: '全局快捷键（I01）',
+      shortcutsTitle: '全局快捷键',
       masterToggleLabel: '启用系统级全局快捷键（默认关闭）',
       defaultOffBadge: '默认关闭',
       enabledBadge: '已启用',
@@ -229,7 +229,7 @@ export const platformCopy: Record<PlatformLanguage, PlatformWords> = {
       osReservedConflictAlert: (combo) =>
         `组合键 ${combo} 为操作系统保留热键，禁止抢占，请更换或恢复默认键位。`,
       recoverFallbackAction: '恢复默认键位',
-      contextMenuTitle: '系统右键菜单集成（I02）',
+      contextMenuTitle: '系统右键菜单集成',
       contextMenuToggleLabel: '启用系统文件管理器右键菜单（默认关闭）',
       reuseInstanceBadge: '触发时复用已有窗口实例',
       zeroResidueBadge: '关闭或卸载零注册表/扩展残留',
@@ -255,7 +255,7 @@ export const platformCopy: Record<PlatformLanguage, PlatformWords> = {
       permissionDeniedAlert: '系统或用户已拒绝集成权限：已停止注册且绝不尝试绕过权限边界。',
     },
     diagnosticsSection: {
-      title: '本地诊断报告与默认脱敏预览（I04）',
+      title: '本地诊断报告与默认脱敏预览',
       zeroAutoUploadBadge: '禁止自动上传（autoUpload: false）',
       previewBeforeExportBadge: '导出前必须完整预览',
       redactedByDefaultTitle: '默认脱敏覆盖 5 类敏感信息',
@@ -284,7 +284,7 @@ export const platformCopy: Record<PlatformLanguage, PlatformWords> = {
       exportSuccess: (count) => `已本地导出脱敏诊断报告（共替换 ${count} 处敏感信息，未执行联网上传）。`,
     },
     upgradeSection: {
-      title: '离线本地升级包导入器（I05）',
+      title: '离线本地升级包导入器',
       zeroNetworkCheckBadge: '禁止联网检查更新（networkCheck: false）',
       localManualOnlyBadge: '仅支持手动导入本地包',
       rollbackReadyBadge: '失败自动回滚保护',
@@ -316,7 +316,7 @@ export const platformCopy: Record<PlatformLanguage, PlatformWords> = {
         `已就绪离线升级至 v${version}：升级前将备份至 ${backupPath}，若失败自动回滚。`,
     },
     reservedSection: {
-      localAiTitle: '本地 AI 预留接口（J03 · Local AI）',
+      localAiTitle: '本地 AI 预留接口',
       localAiDefaultOffBadge: '默认关闭',
       localAiNoOnlineBadge: '禁止在线模型调用',
       localAiNoSilentDownloadBadge: '禁止静默下载模型',
@@ -324,14 +324,14 @@ export const platformCopy: Record<PlatformLanguage, PlatformWords> = {
       localAiEnableLabel: '启用本地 AI 能力插槽',
       localAiRuntimeLabel: '已检测到用户手动安装的本地运行时',
       localAiRuntimeMissingAlert: '未检测到本地运行时：绝不静默下载或回退到在线模型，织档核心功能不受影响。',
-      geographyTitle: '地理信息预留接口（J03 · Geography）',
+      geographyTitle: '地理信息预留接口',
       geoLocalCoordsAllowedBadge: '允许本地保存坐标元数据',
       geoNoOnlineBasemapBadge: '禁止加载在线地图底图',
       geoHiddenByDefaultBadge: 'GPS 坐标默认隐藏',
       geoRevealToggleLabel: '临时显示本条记录 GPS 坐标',
       geoHiddenValue: '已默认隐藏（仅本地存储，不请求在线底图）',
       geoLocationLabel: '本地点位记录',
-      mobileTitle: '移动端伴侣预留接口（J03 · Mobile Companion）',
+      mobileTitle: '移动端伴侣预留接口',
       mobileNoDesktopPathBadge: '交换协议禁止携带桌面绝对路径',
       mobileCodeIsolatedBadge: '移动端代码不混入桌面端',
       mobileWorksWithoutCompanionBadge: '无移动端伴侣仍正常工作',
@@ -354,7 +354,7 @@ export const platformCopy: Record<PlatformLanguage, PlatformWords> = {
       reserved: 'Reserved Interfaces',
     },
     themesSection: {
-      title: 'Themes, Density & Accessibility (I03)',
+      title: 'Themes, Density & Accessibility',
       themeGroupLabel: 'Built-in semantic themes (4)',
       themes: {
         su_bai: 'Su Bai (Light)',
@@ -404,7 +404,7 @@ export const platformCopy: Record<PlatformLanguage, PlatformWords> = {
       },
     },
     shortcutsSection: {
-      shortcutsTitle: 'Global Shortcuts (I01)',
+      shortcutsTitle: 'Global Shortcuts',
       masterToggleLabel: 'Enable system-wide global shortcuts (OFF by default)',
       defaultOffBadge: 'OFF by default',
       enabledBadge: 'Enabled',
@@ -426,7 +426,7 @@ export const platformCopy: Record<PlatformLanguage, PlatformWords> = {
       osReservedConflictAlert: (combo) =>
         `Shortcut ${combo} is reserved by the OS and cannot be hijacked. Restore default.`,
       recoverFallbackAction: 'Restore default',
-      contextMenuTitle: 'System Context Menu Integration (I02)',
+      contextMenuTitle: 'System Context Menu Integration',
       contextMenuToggleLabel: 'Enable OS file manager context menu (OFF by default)',
       reuseInstanceBadge: 'Reuses running window instance',
       zeroResidueBadge: 'Zero residue on disable or uninstall',
@@ -453,7 +453,7 @@ export const platformCopy: Record<PlatformLanguage, PlatformWords> = {
         'Permission denied by OS/user: registration is blocked and FolderWeave never attempts a bypass.',
     },
     diagnosticsSection: {
-      title: 'Local Diagnostics & Default Redaction Preview (I04)',
+      title: 'Local Diagnostics & Default Redaction Preview',
       zeroAutoUploadBadge: 'Zero auto-upload (autoUpload: false)',
       previewBeforeExportBadge: 'Preview required before export',
       redactedByDefaultTitle: '5 sensitive categories redacted by default',
@@ -483,7 +483,7 @@ export const platformCopy: Record<PlatformLanguage, PlatformWords> = {
         `Exported redacted diagnostic report locally (${count} sensitive spans scrubbed; zero network upload).`,
     },
     upgradeSection: {
-      title: 'Offline Local Upgrade Importer (I05)',
+      title: 'Offline Local Upgrade Importer',
       zeroNetworkCheckBadge: 'Zero network update check (networkCheck: false)',
       localManualOnlyBadge: 'Manual local package only',
       rollbackReadyBadge: 'Automatic rollback on failure',
@@ -516,7 +516,7 @@ export const platformCopy: Record<PlatformLanguage, PlatformWords> = {
         `Offline upgrade to v${version} ready: pre-upgrade backup at ${backupPath} with rollback on failure.`,
     },
     reservedSection: {
-      localAiTitle: 'Local AI Reserved Interface (J03)',
+      localAiTitle: 'Local AI Reserved Interface',
       localAiDefaultOffBadge: 'OFF by default',
       localAiNoOnlineBadge: 'Online model calls forbidden',
       localAiNoSilentDownloadBadge: 'Silent model download forbidden',
@@ -525,14 +525,14 @@ export const platformCopy: Record<PlatformLanguage, PlatformWords> = {
       localAiRuntimeLabel: 'User-installed local runtime detected',
       localAiRuntimeMissingAlert:
         'No local runtime installed: FolderWeave never silently downloads models or calls online APIs, and continues working normally.',
-      geographyTitle: 'Geography Reserved Interface (J03)',
+      geographyTitle: 'Geography Reserved Interface',
       geoLocalCoordsAllowedBadge: 'Local coordinates storage allowed',
       geoNoOnlineBasemapBadge: 'Online basemap forbidden',
       geoHiddenByDefaultBadge: 'GPS hidden by default',
       geoRevealToggleLabel: 'Temporarily reveal GPS coordinates for this record',
       geoHiddenValue: 'Hidden by default (stored locally only, no online basemap)',
       geoLocationLabel: 'Local coordinate record',
-      mobileTitle: 'Mobile Companion Reserved Interface (J03)',
+      mobileTitle: 'Mobile Companion Reserved Interface',
       mobileNoDesktopPathBadge: 'Desktop paths forbidden in exchange',
       mobileCodeIsolatedBadge: 'Mobile code never mixed into desktop',
       mobileWorksWithoutCompanionBadge: 'Works without companion app',

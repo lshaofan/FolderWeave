@@ -2596,7 +2596,7 @@ export function ProjectDetailView({
                                   className="hub-icon-btn"
                                   style={{ width: 24, height: 24 }}
                                   disabled={offline || busy}
-                                  title={isZh ? '打开目录管理（版本组 / C04 快照 / C06 改名）' : 'Open catalog / snapshots / rename'}
+                                  title={isZh ? '打开目录管理（版本组 / 快照 / 改名）' : 'Open catalog / snapshots / rename'}
                                   aria-label={isZh ? '目录管理与快照' : 'Catalog & snapshots'}
                                   onClick={() => void onOpenFolderBrowser(project.id, folder.id)}
                                 >

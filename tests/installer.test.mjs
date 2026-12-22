@@ -42,10 +42,12 @@ test("拒绝把 arm64 应用封装成 Intel 安装包", { skip: process.platform
   assert.match(result.stderr, /架构.*x86_64.*arm64/);
 });
 
-test("Windows 安装配置使用本地工具缓存且不下载 WebView2", () => {
+test("Windows 安装配置使用本地工具缓存、随系统匹配中文且不下载 WebView2", () => {
   const config = JSON.parse(readFileSync(join(root, "desktop", "src-tauri", "tauri.windows.conf.json"), "utf8"));
   assert.equal(config.bundle.useLocalToolsDir, true);
   assert.equal(config.bundle.windows.nsis.installMode, "currentUser");
+  assert.deepEqual(config.bundle.windows.nsis.languages, ["SimpChinese", "English"]);
+  assert.equal(config.bundle.windows.nsis.displayLanguageSelector, false);
   assert.deepEqual(config.bundle.windows.webviewInstallMode, { type: "skip" });
 });
 

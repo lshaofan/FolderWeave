@@ -1,12 +1,16 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { UPDATE_SOURCE_STORAGE_KEY } from '../bridge/updater'
+import {
+  UPDATE_AUTO_CHECK_STORAGE_KEY,
+  UPDATE_SOURCE_STORAGE_KEY,
+} from '../bridge/updater'
 import { UpdaterPanel } from './UpdaterPanel'
 
 describe('UpdaterPanel', () => {
   beforeEach(() => {
     window.localStorage.removeItem(UPDATE_SOURCE_STORAGE_KEY)
+    window.localStorage.removeItem(UPDATE_AUTO_CHECK_STORAGE_KEY)
   })
 
   afterEach(() => {
@@ -110,5 +114,34 @@ describe('UpdaterPanel', () => {
     })
     expect(screen.getByText(/检查更新失败/)).toBeTruthy()
     expect(screen.getByText(/cnb\.cool\/code-bird\/FolderWeave/)).toBeTruthy()
+  })
+
+  it('支持切换每 1 小时 / 每 3 小时 / 启动时 / 仅手动自动检查频率，并直接展示后台已发现的新版本', () => {
+    render(
+      <UpdaterPanel
+        language="zh"
+        currentVersion="0.1.0"
+        detectedUpdate={{
+          status: 'update_available',
+          currentVersion: '0.1.0',
+          latestVersion: '0.1.1',
+          notes: '支持系统托盘与自动检查提醒',
+          pubDate: '2026-12-23T03:00:00Z',
+          resolvedSource: 'cnb',
+          fallbackUsed: false,
+          attemptedSources: ['cnb'],
+        }}
+      />,
+    )
+
+    expect(screen.getByText('发现新版本 v0.1.1')).toBeTruthy()
+    const intervalSelect = screen.getByLabelText('自动检查频率') as HTMLSelectElement
+    expect(intervalSelect.value).toBe('3h')
+
+    fireEvent.change(intervalSelect, { target: { value: '1h' } })
+    expect(window.localStorage.getItem(UPDATE_AUTO_CHECK_STORAGE_KEY)).toBe('1h')
+
+    fireEvent.change(intervalSelect, { target: { value: 'off' } })
+    expect(window.localStorage.getItem(UPDATE_AUTO_CHECK_STORAGE_KEY)).toBe('off')
   })
 })
