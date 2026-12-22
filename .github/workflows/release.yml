@@ -70,7 +70,7 @@ jobs:
 
       - name: Frontend tests and production bundle
         run: |
-          pnpm test:ui
+          pnpm --dir desktop test -- --maxWorkers=2
           pnpm build
 
   build-macos:

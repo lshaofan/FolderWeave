@@ -122,8 +122,12 @@ it('统一搜索允许仅命中关系，回车前按修订复核，失效立即�
   })
   fireEvent.click(await button('打开文件夹'))
   await button('浏览文件')
-  fireEvent.keyDown(window,{key:'k',metaKey:true})
-  const search=await screen.findByRole('searchbox')
+  const search = await waitFor(() => {
+    const existing = screen.queryByRole('searchbox')
+    if (existing) return existing
+    fireEvent.keyDown(window, { key: 'k', metaKey: true })
+    return screen.getByRole('searchbox')
+  })
   fireEvent.change(search,{target:{value:'评审'}})
   await screen.findByText('评审关联')
   fireEvent.keyDown(search,{key:'Enter'})
