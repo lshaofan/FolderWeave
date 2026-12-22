@@ -169,7 +169,11 @@ fn local_windows_root_reopens_without_creating_a_probe_and_readonly_prevents_pri
     let (browser, page) = Browser::open(&path).unwrap();
     let before = fs::metadata(&path).unwrap();
     let root = browser.project_root(&page.cursor).unwrap();
-    assert!(root.writable);
+    assert!(
+        root.writable,
+        "windows volume should be writable: {}",
+        windows::diagnose_volume(&root.dir)
+    );
     assert_eq!(root.storage, StorageHint::Private);
     let mut locked = before.permissions();
     locked.set_readonly(true);

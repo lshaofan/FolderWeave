@@ -66,3 +66,69 @@ pub(super) fn volume(dir: &Dir) -> Option<(Vec<u8>, bool)> {
     };
     Some((uuid.as_bytes().to_vec(), writable))
 }
+
+#[cfg(test)]
+pub(super) fn diagnose_volume(dir: &Dir) -> String {
+    let handle = dir.as_raw_handle();
+    let mut path = vec![0u16; 32768];
+    let len = unsafe {
+        GetFinalPathNameByHandleW(
+            handle,
+            path.as_mut_ptr(),
+            path.len() as u32,
+            VOLUME_NAME_GUID,
+        )
+    } as usize;
+    let path_err = std::io::Error::last_os_error();
+    let path_str = if len > 0 && len < path.len() {
+        String::from_utf16_lossy(&path[..len])
+    } else {
+        format!("<len={len} err={path_err}>")
+    };
+    let mut flags = 0u32;
+    let mut filesystem = [0u16; 32];
+    let ok = unsafe {
+        GetVolumeInformationByHandleW(
+            handle,
+            null_mut(),
+            0,
+            null_mut(),
+            null_mut(),
+            &mut flags,
+            filesystem.as_mut_ptr(),
+            filesystem.len() as u32,
+        )
+    };
+    let vol_err = std::io::Error::last_os_error();
+    let fs_end = filesystem
+        .iter()
+        .position(|&u| u == 0)
+        .unwrap_or(filesystem.len());
+    let fs_str = String::from_utf16_lossy(&filesystem[..fs_end]);
+    let check = unsafe {
+        ReOpenFile(
+            handle,
+            FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            FILE_FLAG_BACKUP_SEMANTICS,
+        )
+    };
+    let reopen_err = std::io::Error::last_os_error();
+    let reopened = check != INVALID_HANDLE_VALUE;
+    if reopened {
+        unsafe {
+            CloseHandle(check);
+        }
+    }
+    let meta = dir.dir_metadata().ok();
+    let (dev, ino, readonly, created_ok) = meta
+        .as_ref()
+        .map(|m| {
+            let (d, i) = super::identity(m);
+            (d, i, m.permissions().readonly(), m.created().is_ok())
+        })
+        .unwrap_or((0, 0, true, false));
+    format!(
+        "path={path_str} ok={ok} vol_err={vol_err} fs={fs_str} flags=0x{flags:x} reopened={reopened} reopen_err={reopen_err} dev={dev} ino={ino} readonly={readonly} created_ok={created_ok}"
+    )
+}
