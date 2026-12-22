@@ -1,10 +1,11 @@
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, rmSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
+const dmgBackgroundAsset = join(root, "resources", "macos", "dmg-background.png");
 const architectures = {
   arm64: { macho: "arm64", target: "aarch64-apple-darwin" },
   x64: { macho: "x86_64", target: "x86_64-apple-darwin" },
@@ -42,6 +43,71 @@ function inspect(app, expectedArch) {
   return { version, executable };
 }
 
+function parseAttachInfo(plistXml) {
+  const json = run("/usr/bin/plutil", ["-convert", "json", "-o", "-", "-"], { input: plistXml });
+  const parsed = JSON.parse(json);
+  const entities = parsed["system-entities"] ?? [];
+  const mounted = entities.find((entry) => typeof entry["mount-point"] === "string" && entry["mount-point"].length > 0);
+  if (!mounted) throw new Error("未能解析临时 DMG 挂载点");
+  const disk = entities.find((entry) => typeof entry["dev-entry"] === "string")?.["dev-entry"] ?? mounted["dev-entry"];
+  return { device: disk, mountPoint: mounted["mount-point"] };
+}
+
+function detachVolume(deviceOrMount) {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const res = spawnSync("/usr/bin/hdiutil", ["detach", deviceOrMount], { encoding: "utf8" });
+    if (res.status === 0) return;
+    spawnSync("/bin/sleep", ["1"]);
+  }
+  const forced = spawnSync("/usr/bin/hdiutil", ["detach", "-force", deviceOrMount], { encoding: "utf8" });
+  if (forced.status !== 0) {
+    throw new Error(`卸载临时 DMG 失败：${forced.stderr?.trim() ?? ""}`);
+  }
+}
+
+function applyFinderDmgLayout(mountPoint, hasBackground) {
+  if (process.env.FOLDERWEAVE_DMG_SKIP_FINDER_LAYOUT === "1") return;
+  const diskName = basename(mountPoint).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  const bgClause = hasBackground
+    ? 'set background picture of viewOptions to file ".background:background.png"'
+    : "";
+  const script = `
+tell application "Finder"
+  tell disk "${diskName}"
+    open
+    delay 0.5
+    set current view of container window to icon view
+    set toolbar visible of container window to false
+    set statusbar visible of container window to false
+    set the bounds of container window to {160, 120, 800, 520}
+    set viewOptions to the icon view options of container window
+    set arrangement of viewOptions to not arranged
+    set icon size of viewOptions to 108
+    ${bgClause}
+    set position of item "FolderWeave.app" of container window to {178, 188}
+    set position of item "Applications" of container window to {462, 188}
+    update without registering applications
+    delay 1
+    close
+  end tell
+end tell
+`;
+  const res = spawnSync("/usr/bin/osascript", ["-e", script], { encoding: "utf8", timeout: 25_000 });
+  if (res.status !== 0) {
+    console.warn(`提示：跳过 Finder 拖拽窗口美化（${(res.stderr || res.error?.message || "headless").trim()}），DMG 仍包含 Applications 快捷方式。`);
+  }
+}
+
+function isValidIcns(filePath) {
+  if (!existsSync(filePath)) return false;
+  try {
+    const header = readFileSync(filePath).subarray(0, 4);
+    return header.toString("ascii") === "icns";
+  } catch {
+    return false;
+  }
+}
+
 function pack(arch, app, output) {
   const { version } = inspect(app, architectures[arch].macho);
   const imageName = `FolderWeave-${version}-macos-${arch}.dmg`;
@@ -54,9 +120,42 @@ function pack(arch, app, output) {
     const staging = join(scratch, "volume");
     mkdirSync(staging);
     run("/usr/bin/ditto", [app, join(staging, "FolderWeave.app")]);
+    symlinkSync("/Applications", join(staging, "Applications"));
+    const hasBackground = existsSync(dmgBackgroundAsset);
+    if (hasBackground) {
+      mkdirSync(join(staging, ".background"), { recursive: true });
+      copyFileSync(dmgBackgroundAsset, join(staging, ".background", "background.png"));
+    }
+    const appIconPath = join(app, "Contents", "Resources", "icon.icns");
+    const hasVolumeIcon = isValidIcns(appIconPath);
+    if (hasVolumeIcon) {
+      copyFileSync(appIconPath, join(staging, ".VolumeIcon.icns"));
+    }
+
+    const rwImage = join(scratch, "rw.dmg");
     const stagedImage = join(scratch, imageName);
     run("/usr/bin/hdiutil", ["create", "-ov", "-srcfolder", staging, "-volname", "FolderWeave",
-      "-fs", "HFS+", "-format", "UDZO", stagedImage]);
+      "-fs", "HFS+", "-format", "UDRW", rwImage]);
+    const sizeInfo = run("/usr/bin/hdiutil", ["resize", "-limits", rwImage]).trim().split(/\s+/);
+    const minSectors = Number(sizeInfo[0]);
+    if (Number.isFinite(minSectors) && minSectors > 0) {
+      // 额外预留 16 MiB 空间写入 .DS_Store 与图标视图布局
+      run("/usr/bin/hdiutil", ["resize", "-sectors", String(minSectors + 32768), rwImage]);
+    }
+
+    const attachPlist = run("/usr/bin/hdiutil", ["attach", "-readwrite", "-noverify", "-noautoopen", "-plist", rwImage]);
+    const { device, mountPoint } = parseAttachInfo(attachPlist);
+    try {
+      if (hasVolumeIcon && existsSync("/usr/bin/SetFile")) {
+        spawnSync("/usr/bin/SetFile", ["-a", "C", mountPoint], { encoding: "utf8" });
+      }
+      applyFinderDmgLayout(mountPoint, hasBackground);
+      spawnSync("/bin/sync", []);
+    } finally {
+      detachVolume(device);
+    }
+
+    run("/usr/bin/hdiutil", ["convert", rwImage, "-format", "UDZO", "-imagekey", "zlib-level=9", "-o", stagedImage]);
     run("/usr/bin/hdiutil", ["verify", stagedImage]);
     linkSync(stagedImage, image);
   } finally {
