@@ -84,10 +84,24 @@ pub fn handshake(protocol: u32) -> Result<HostInfo, HostError> {
             "fileReview",
             "versions",
             "rename",
+            "hub",
         ],
         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         capabilities: &["sample", "workspace"],
     })
+}
+
+/// 计算字节切片的 SHA-256 小写十六进制摘要（供本地数据包完整性校验使用）。
+pub fn sha256_hex(data: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let digest = Sha256::digest(data);
+    let mut out = String::with_capacity(64);
+    for byte in digest {
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -122,6 +136,7 @@ mod tests {
                 "fileReview",
                 "versions",
                 "rename",
+                "hub",
             ]);
         }
         assert_eq!(
@@ -129,6 +144,18 @@ mod tests {
             serde_json::json!({
                 "protocol": 1, "version": env!("CARGO_PKG_VERSION"), "capabilities": expected
             })
+        );
+    }
+
+    #[test]
+    fn computes_standard_sha256_hex() {
+        assert_eq!(
+            super::sha256_hex(b""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        assert_eq!(
+            super::sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
     }
 

@@ -14,6 +14,7 @@ mod catalog_commands;
 mod document_commands;
 mod file_review_commands;
 mod graph_commands;
+mod hub_commands;
 mod identity_commands;
 mod inbox_commands;
 mod knowledge_commands;
@@ -450,6 +451,119 @@ async fn window_detach(
     }
     Ok(())
 }
+fn parse_byte_range(header: &str, total_len: u64) -> Option<(u64, u64)> {
+    let spec = header.trim().strip_prefix("bytes=")?;
+    let first = spec.split(',').next()?.trim();
+    let (start_s, end_s) = first.split_once('-')?;
+    if total_len == 0 {
+        return None;
+    }
+    if start_s.is_empty() {
+        let suffix = end_s.trim().parse::<u64>().ok()?;
+        if suffix == 0 {
+            return None;
+        }
+        let start = total_len.saturating_sub(suffix);
+        return Some((start, total_len - 1));
+    }
+    let start = start_s.trim().parse::<u64>().ok()?;
+    if start >= total_len {
+        return None;
+    }
+    let end = if end_s.trim().is_empty() {
+        total_len - 1
+    } else {
+        end_s.trim().parse::<u64>().ok()?.min(total_len - 1)
+    };
+    if end < start {
+        return None;
+    }
+    Some((start, end))
+}
+
+fn handle_preview_protocol(
+    app: &tauri::AppHandle,
+    request: tauri::http::Request<Vec<u8>>,
+) -> tauri::http::Response<Vec<u8>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let make_err = |status: u16, msg: &str| {
+        tauri::http::Response::builder()
+            .status(status)
+            .header("Content-Type", "text/plain; charset=utf-8")
+            .body(msg.as_bytes().to_vec())
+            .unwrap_or_else(|_| tauri::http::Response::new(Vec::new()))
+    };
+    let token = request.uri().path().trim_start_matches('/');
+    if token.is_empty() || token.contains('/') || token.contains("..") {
+        return make_err(400, "invalid preview token");
+    }
+    let host = app.state::<Desktop>();
+    let Some((path, mime)) = host.resolve_preview_token(token) else {
+        return make_err(404, "preview token expired");
+    };
+    let Ok(meta) = std::fs::symlink_metadata(&path) else {
+        return make_err(404, "file unavailable");
+    };
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return make_err(403, "forbidden");
+    }
+    let total_len = meta.len();
+    let Ok(mut file) = std::fs::File::open(&path) else {
+        return make_err(500, "read failed");
+    };
+
+    if let Some(range_val) = request.headers().get("range").and_then(|v| v.to_str().ok()) {
+        let Some((start, requested_end)) = parse_byte_range(range_val, total_len) else {
+            return tauri::http::Response::builder()
+                .status(416)
+                .header("Content-Range", format!("bytes */{total_len}"))
+                .body(Vec::new())
+                .unwrap_or_else(|_| tauri::http::Response::new(Vec::new()));
+        };
+        // 单次分片上限 8 MiB，确保大视频流畅拖动且不占爆内存
+        const MAX_CHUNK: u64 = 8 * 1024 * 1024;
+        let end = requested_end
+            .min(start.saturating_add(MAX_CHUNK - 1))
+            .min(total_len - 1);
+        let chunk_len = (end - start + 1) as usize;
+        if file.seek(SeekFrom::Start(start)).is_err() {
+            return make_err(500, "seek failed");
+        }
+        let mut buf = vec![0u8; chunk_len];
+        if file.read_exact(&mut buf).is_err() {
+            return make_err(500, "read failed");
+        }
+        return tauri::http::Response::builder()
+            .status(206)
+            .header("Content-Type", mime)
+            .header("Accept-Ranges", "bytes")
+            .header("Content-Range", format!("bytes {start}-{end}/{total_len}"))
+            .header("Content-Length", chunk_len.to_string())
+            .header("Content-Disposition", "inline")
+            .header("Cache-Control", "no-store")
+            .body(buf)
+            .unwrap_or_else(|_| tauri::http::Response::new(Vec::new()));
+    }
+
+    const MAX_FULL_GET: u64 = 64 * 1024 * 1024;
+    if total_len > MAX_FULL_GET {
+        return make_err(413, "file requires range streaming");
+    }
+    let mut buf = Vec::with_capacity(total_len as usize);
+    if file.read_to_end(&mut buf).is_err() {
+        return make_err(500, "read failed");
+    }
+    tauri::http::Response::builder()
+        .status(200)
+        .header("Content-Type", mime)
+        .header("Accept-Ranges", "bytes")
+        .header("Content-Length", buf.len().to_string())
+        .header("Content-Disposition", "inline")
+        .header("Cache-Control", "no-store")
+        .body(buf)
+        .unwrap_or_else(|_| tauri::http::Response::new(Vec::new()))
+}
+
 fn main() {
     let builder = tauri::Builder::default();
     #[cfg(any(target_os = "macos", windows))]
@@ -461,6 +575,9 @@ fn main() {
         }
     }));
     builder
+        .register_uri_scheme_protocol("fwpreview", |ctx, request| {
+            handle_preview_protocol(ctx.app_handle(), request)
+        })
         .setup(|app| {
             #[cfg(windows)]
             for path in std::env::args_os().skip(1) {
@@ -547,6 +664,47 @@ fn main() {
             suite_commands::diagnostics_preview_generate,
             suite_commands::delivery_state_read,
             suite_commands::delivery_state_save,
+            hub_commands::hub_state_read,
+            hub_commands::hub_project_create,
+            hub_commands::hub_project_update,
+            hub_commands::hub_project_delete,
+            hub_commands::hub_project_touch,
+            hub_commands::hub_project_link_folder,
+            hub_commands::hub_pick_parent_folder,
+            hub_commands::hub_project_create_folder,
+            hub_commands::hub_project_unlink_folder,
+            hub_commands::hub_project_open_folder,
+            hub_commands::hub_project_folder_entries,
+            hub_commands::hub_project_folder_reveal,
+            hub_commands::hub_project_file_preview,
+            hub_commands::hub_project_folder_summary,
+            hub_commands::hub_project_canvas_meta_save,
+            hub_commands::hub_project_folder_create_item,
+            hub_commands::hub_project_item_copy_text,
+            hub_commands::hub_project_item_move,
+            hub_commands::hub_project_item_trash,
+            hub_commands::hub_project_folder_save_template,
+            hub_commands::hub_todo_upsert,
+            hub_commands::hub_todo_delete,
+            hub_commands::hub_note_upsert,
+            hub_commands::hub_note_delete,
+            hub_commands::hub_note_to_todo,
+            hub_commands::hub_knowledge_upsert,
+            hub_commands::hub_knowledge_trash,
+            hub_commands::hub_knowledge_delete,
+            hub_commands::hub_knowledge_restore_version,
+            hub_commands::hub_library_type_upsert,
+            hub_commands::hub_library_item_upsert,
+            hub_commands::hub_library_item_delete,
+            hub_commands::hub_library_attach_file,
+            hub_commands::hub_seed_samples,
+            hub_commands::hub_prefs_save,
+            hub_commands::hub_backup_create,
+            hub_commands::hub_backup_restore,
+            hub_commands::hub_package_export,
+            hub_commands::hub_package_import,
+            hub_commands::hub_import_legacy_project,
+            hub_commands::hub_export_csv,
             pro_preview_commands::pro_preview_document_read,
             pro_preview_commands::pro_preview_cad_inspect,
             pro_preview_commands::pro_preview_album_summary,

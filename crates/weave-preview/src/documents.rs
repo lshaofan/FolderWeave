@@ -1934,6 +1934,239 @@ fn decode_xml_entities(input: &str) -> String {
         .replace("&amp;", "&")
 }
 
+/// 纯 Rust 离线快速提取 ZIP 容器类 Office/OFD 文档的文本或表格内容（带防炸弹解压上限）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OfficeQuickPreview {
+    pub format: String,
+    pub pages: Vec<DocumentPage>,
+    pub rows: Vec<Vec<String>>,
+    pub total_rows: usize,
+    pub warnings: Vec<String>,
+}
+
+fn read_zip_entry_capped(
+    archive: &mut zip::ZipArchive<std::io::Cursor<&[u8]>>,
+    name: &str,
+    cap: u64,
+) -> Option<String> {
+    use std::io::Read;
+    let file = archive.by_name(name).ok()?;
+    let mut buf = Vec::new();
+    file.take(cap).read_to_end(&mut buf).ok()?;
+    Some(String::from_utf8_lossy(&buf).into_owned())
+}
+
+fn extract_xml_tag_texts(xml: &str, open_tag: &str, close_tag: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = xml;
+    while let Some(start) = rest.find(open_tag) {
+        let after_open = &rest[start + open_tag.len()..];
+        let Some(gt) = after_open.find('>') else {
+            break;
+        };
+        let body = &after_open[gt + 1..];
+        let Some(end) = body.find(close_tag) else {
+            break;
+        };
+        let raw = &body[..end];
+        let text = decode_xml_entities(raw);
+        if !text.trim().is_empty() {
+            out.push(text);
+        }
+        rest = &body[end + close_tag.len()..];
+    }
+    out
+}
+
+pub fn extract_office_zip_preview(ext: &str, bytes: &[u8]) -> Option<OfficeQuickPreview> {
+    const MAX_XML_BYTES: u64 = 4 * 1024 * 1024;
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
+    let lower = ext.to_ascii_lowercase();
+    match lower.as_str() {
+        "docx" => {
+            let xml = read_zip_entry_capped(&mut archive, "word/document.xml", MAX_XML_BYTES)?;
+            if let Ok(doc) = parse_word_xml(&xml) {
+                if !doc.pages.is_empty() && doc.pages.iter().any(|p| !p.text.trim().is_empty()) {
+                    return Some(OfficeQuickPreview {
+                        format: "docx".to_owned(),
+                        pages: doc.pages,
+                        rows: Vec::new(),
+                        total_rows: 0,
+                        warnings: doc.warnings,
+                    });
+                }
+            }
+            let paragraphs: Vec<String> = xml
+                .split("</w:p>")
+                .filter_map(|chunk| {
+                    let parts = extract_xml_tag_texts(chunk, "<w:t", "</w:t>");
+                    let joined = parts.join("");
+                    if joined.trim().is_empty() {
+                        None
+                    } else {
+                        Some(joined)
+                    }
+                })
+                .take(400)
+                .collect();
+            let text = paragraphs.join("\n");
+            if text.trim().is_empty() {
+                return None;
+            }
+            Some(OfficeQuickPreview {
+                format: "docx".to_owned(),
+                pages: vec![DocumentPage {
+                    page: 1,
+                    text,
+                    width: DEFAULT_PAGE_WIDTH,
+                    height: DEFAULT_PAGE_HEIGHT,
+                }],
+                rows: Vec::new(),
+                total_rows: 0,
+                warnings: vec![OFFICE_LAYOUT_DIFF_WARNING.to_owned()],
+            })
+        }
+        "xlsx" => {
+            let shared: Vec<String> =
+                read_zip_entry_capped(&mut archive, "xl/sharedStrings.xml", MAX_XML_BYTES)
+                    .map(|xml| {
+                        xml.split("</si>")
+                            .map(|si| extract_xml_tag_texts(si, "<t", "</t>").join(""))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+            let sheet_name = (0..archive.len())
+                .filter_map(|i| archive.by_index(i).ok().map(|f| f.name().to_owned()))
+                .find(|n| n.starts_with("xl/worksheets/sheet") && n.ends_with(".xml"))?;
+            let xml = read_zip_entry_capped(&mut archive, &sheet_name, MAX_XML_BYTES)?;
+            let mut rows: Vec<Vec<String>> = Vec::new();
+            let mut total_rows = 0usize;
+            for row_chunk in xml.split("<row ").skip(1) {
+                let row_body = row_chunk.split("</row>").next().unwrap_or(row_chunk);
+                let mut cells: Vec<String> = Vec::new();
+                for cell in row_body.split("<c ").skip(1).take(40) {
+                    let is_shared = cell.contains("t=\"s\"");
+                    let is_inline = cell.contains("t=\"inlineStr\"");
+                    let val = if is_inline {
+                        extract_xml_tag_texts(cell, "<t", "</t>").join("")
+                    } else {
+                        let raw = extract_xml_tag_texts(cell, "<v", "</v>").join("");
+                        if is_shared {
+                            raw.trim()
+                                .parse::<usize>()
+                                .ok()
+                                .and_then(|idx| shared.get(idx))
+                                .cloned()
+                                .unwrap_or(raw)
+                        } else {
+                            raw
+                        }
+                    };
+                    cells.push(val);
+                }
+                if cells.iter().any(|c| !c.trim().is_empty()) {
+                    total_rows += 1;
+                    if rows.len() < 200 {
+                        rows.push(cells);
+                    }
+                }
+            }
+            if rows.is_empty() {
+                return None;
+            }
+            Some(OfficeQuickPreview {
+                format: "xlsx".to_owned(),
+                pages: Vec::new(),
+                rows,
+                total_rows,
+                warnings: vec![OFFICE_LAYOUT_DIFF_WARNING.to_owned()],
+            })
+        }
+        "pptx" => {
+            let mut slide_names: Vec<String> = (0..archive.len())
+                .filter_map(|i| archive.by_index(i).ok().map(|f| f.name().to_owned()))
+                .filter(|n| n.starts_with("ppt/slides/slide") && n.ends_with(".xml"))
+                .collect();
+            slide_names.sort();
+            let mut pages = Vec::new();
+            for (idx, sname) in slide_names.iter().take(40).enumerate() {
+                if let Some(xml) = read_zip_entry_capped(&mut archive, sname, MAX_XML_BYTES) {
+                    let texts = extract_xml_tag_texts(&xml, "<a:t", "</a:t>");
+                    let body = texts.join("\n");
+                    pages.push(DocumentPage {
+                        page: idx + 1,
+                        text: if body.trim().is_empty() {
+                            "(空白幻灯片或纯图像内容)".to_owned()
+                        } else {
+                            body
+                        },
+                        width: 960,
+                        height: 540,
+                    });
+                }
+            }
+            if pages.is_empty() {
+                return None;
+            }
+            Some(OfficeQuickPreview {
+                format: "pptx".to_owned(),
+                pages,
+                rows: Vec::new(),
+                total_rows: 0,
+                warnings: vec![OFFICE_LAYOUT_DIFF_WARNING.to_owned()],
+            })
+        }
+        "ofd" => {
+            let mut content_names: Vec<String> = (0..archive.len())
+                .filter_map(|i| archive.by_index(i).ok().map(|f| f.name().to_owned()))
+                .filter(|n| n.ends_with("Content.xml") && n.contains("Page"))
+                .collect();
+            content_names.sort();
+            let mut pages = Vec::new();
+            for (idx, cname) in content_names.iter().take(30).enumerate() {
+                if let Some(xml) = read_zip_entry_capped(&mut archive, cname, MAX_XML_BYTES) {
+                    let texts = extract_xml_tag_texts(&xml, "<ofd:TextCode", "</ofd:TextCode>");
+                    pages.push(DocumentPage {
+                        page: idx + 1,
+                        text: texts.join(" "),
+                        width: DEFAULT_PAGE_WIDTH,
+                        height: DEFAULT_PAGE_HEIGHT,
+                    });
+                }
+            }
+            if pages.is_empty() {
+                return None;
+            }
+            Some(OfficeQuickPreview {
+                format: "ofd".to_owned(),
+                pages,
+                rows: Vec::new(),
+                total_rows: 0,
+                warnings: vec![SEAL_UNVERIFIED_WARNING.to_owned()],
+            })
+        }
+        _ => None,
+    }
+}
+
+/// ZIP 中央目录条目清单与总条目数。
+pub type ZipEntryListing = (Vec<(String, u64, bool)>, usize);
+
+/// 仅读取 ZIP 中央目录（不解压任何字节），安全返回前 200 条内部文件与目录清单。
+pub fn list_zip_entries_from_path(path: &std::path::Path) -> Option<ZipEntryListing> {
+    let file = std::fs::File::open(path).ok()?;
+    let mut archive = zip::ZipArchive::new(file).ok()?;
+    let total = archive.len();
+    let mut entries = Vec::with_capacity(total.min(200));
+    for idx in 0..total.min(200) {
+        if let Ok(entry) = archive.by_index(idx) {
+            entries.push((entry.name().to_owned(), entry.size(), entry.is_dir()));
+        }
+    }
+    Some((entries, total))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,0 +1,319 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { invoke } from '@tauri-apps/api/core'
+import { App } from '../App'
+import { createDefaultHubState, type HubState } from '../bridge/hub'
+
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
+const invokeMock = vi.mocked(invoke)
+
+const hubHost = async () => ({
+  protocol: 1 as const,
+  version: '0.1.0-alpha.1',
+  capabilities: [
+    'sample',
+    'workspace',
+    'folder',
+    'layout',
+    'project',
+    'organization',
+    'spaceFile',
+    'catalog',
+    'metadata',
+    'rename',
+    'hub',
+  ],
+})
+
+const workspaceFixture = {
+  session: 'hub-session-1',
+  activeId: 'space-1',
+  mode: 'organize' as const,
+  spaces: [{ id: 'space-1', name: '默认工作空间' }],
+}
+
+let mockState: HubState
+
+beforeEach(() => {
+  localStorage.clear()
+  mockState = createDefaultHubState('space-1')
+  invokeMock.mockReset()
+  invokeMock.mockImplementation(async (cmd, rawArgs) => {
+    const args = (rawArgs ?? {}) as Record<string, unknown>
+    switch (cmd) {
+      case 'workspace_current':
+        return workspaceFixture
+      case 'window_initial':
+      case 'space_file_pending':
+        return null
+      case 'hub_state_read':
+        return structuredClone(mockState)
+      case 'hub_project_create': {
+        const input = args.input as { name: string; notes?: string; department?: string; code?: string }
+        const now = Math.floor(Date.now() / 1000)
+        mockState.projects.push({
+          id: `proj-${mockState.projects.length + 1}`,
+          name: input.name,
+          notes: input.notes ?? '',
+          department: input.department ?? '',
+          code: input.code ?? '',
+          projectType: '日常工作',
+          stageId: 'stage-plan',
+          progress: 25,
+          manualProgress: false,
+          startDate: null,
+          dueDate: null,
+          members: [],
+          folders: [],
+          inboxItems: [],
+          pinned: false,
+          lastOpenedAt: now,
+          updatedAt: now,
+          createdAt: now,
+        })
+        return structuredClone(mockState)
+      }
+      case 'hub_project_touch':
+        return structuredClone(mockState)
+      case 'hub_note_upsert': {
+        const input = args.input as { id?: string; content: string; color?: 'yellow' | 'blue' | 'mint' | 'pink'; pinned?: boolean }
+        const now = Math.floor(Date.now() / 1000)
+        const existing = input.id ? mockState.notes.find((n) => n.id === input.id) : undefined
+        if (existing) {
+          existing.content = input.content
+          if (input.color) existing.color = input.color
+          if (typeof input.pinned === 'boolean') existing.pinned = input.pinned
+          existing.updatedAt = now
+        } else {
+          mockState.notes.unshift({
+            id: `note-${mockState.notes.length + 1}`,
+            content: input.content,
+            color: input.color ?? 'yellow',
+            pinned: input.pinned ?? false,
+            convertedTodoId: null,
+            createdAt: now,
+            updatedAt: now,
+          })
+        }
+        return structuredClone(mockState)
+      }
+      case 'hub_note_to_todo': {
+        const noteId = args.noteId as string
+        const note = mockState.notes.find((n) => n.id === noteId)
+        const now = Math.floor(Date.now() / 1000)
+        const todoId = `todo-${mockState.todos.length + 1}`
+        if (note) {
+          note.convertedTodoId = todoId
+          mockState.todos.unshift({
+            id: todoId,
+            title: note.content.trim() || '便签待办',
+            completed: false,
+            dueDate: null,
+            projectId: null,
+            priority: 'medium',
+            tags: [],
+            kind: 'todo',
+            progress: 0,
+            subtasks: [],
+            sourceNoteId: noteId,
+            completedAt: null,
+            createdAt: now,
+            updatedAt: now,
+          })
+        }
+        return structuredClone(mockState)
+      }
+      case 'hub_seed_samples': {
+        const now = Math.floor(Date.now() / 1000)
+        if (mockState.knowledgePages.length === 0) {
+          mockState.knowledgePages.push({
+            id: 'kb-sample-1',
+            parentId: null,
+            title: '开始使用织档知识库',
+            icon: '📘',
+            cover: null,
+            content: '# 开始使用\n\n- [ ] 试试记录一条经验',
+            favorite: false,
+            trashedAt: null,
+            versions: [],
+            createdAt: now,
+            updatedAt: now,
+          })
+        }
+        if (mockState.libraryItems.length === 0) {
+          mockState.libraryItems.push({
+            id: 'lib-sample-1',
+            title: '示例：项目说明模板',
+            typeId: 'type-templates',
+            subcategory: '其他',
+            date: '2026-01-01',
+            sourceOrg: '',
+            region: '',
+            code: '',
+            validity: 'unverified',
+            tags: ['示例'],
+            notes: '',
+            storageMode: 'reference',
+            attachedFileName: null,
+            projectIds: [],
+            createdAt: now,
+            updatedAt: now,
+          })
+        }
+        return structuredClone(mockState)
+      }
+      case 'hub_package_import':
+        throw { code: 'NOT_A_PACKAGE' }
+      case 'hub_prefs_save':
+        mockState.prefs = args.prefs as HubState['prefs']
+        return structuredClone(mockState)
+      default:
+        return structuredClone(mockState)
+    }
+  })
+})
+
+afterEach(() => {
+  cleanup()
+})
+
+describe('HubShell (Anxu-style Foundation Framework T01–T06)', () => {
+  it('renders persistent sidebar and Workbench without excluded cloud/ad modules', async () => {
+    render(<App language="zh" connect={hubHost} />)
+
+    expect(await screen.findByText('进行中项目')).toBeTruthy()
+    expect(screen.getByText('需要关注')).toBeTruthy()
+    expect(screen.getByText('本周待办')).toBeTruthy()
+    expect(screen.getByText('最近项目')).toBeTruthy()
+
+    // Strictly verify excluded cloud/ad/Anxu-only modules do NOT exist
+    expect(screen.queryByText(/注册登录/)).toBeNull()
+    expect(screen.queryByText(/专业版/)).toBeNull()
+    expect(screen.queryByText('案头')).toBeNull()
+    expect(screen.queryByText('通讯录')).toBeNull()
+    expect(screen.queryByText('附近同事')).toBeNull()
+    expect(screen.queryByText('智能体')).toBeNull()
+  })
+
+  it('creates an unbound project without a folder and shows mandatory modules + folder link options', async () => {
+    render(<App language="zh" connect={hubHost} />)
+    await screen.findByText('进行中项目')
+
+    // Click primary "+ 新建项目" button in Workbench
+    const createButtons = screen.getAllByRole('button', { name: /新建项目/ })
+    fireEvent.click(createButtons[createButtons.length - 1]!)
+
+    const nameInput = await screen.findByPlaceholderText('项目名称')
+    fireEvent.change(nameInput, { target: { value: '测试项目（无目录）' } })
+    fireEvent.click(screen.getByRole('button', { name: /创建项目/ }))
+
+    // Enters Project Canvas by default with outline + mandatory cards + unbound folder buttons
+    expect(await screen.findByText('关联项目文件夹')).toBeTruthy()
+    expect(screen.getByText(/或者新建一个项目文件夹/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: '导图画布' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getAllByText('项目信息').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getAllByText('人员').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getAllByText('收集箱').length).toBeGreaterThanOrEqual(2)
+    // Appears in left sidebar "最近项目"
+    expect(screen.getAllByText('测试项目（无目录）').length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('navigates across Projects 4 views, Todos 2 views, Knowledge/Library opt-in samples, and strict package error in Settings', async () => {
+    render(<App language="zh" connect={hubHost} />)
+    await screen.findByText('进行中项目')
+
+    // Projects -> 4 views
+    fireEvent.click(screen.getByRole('button', { name: /^项目/ }))
+    expect(await screen.findByRole('button', { name: '看板' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '看板' }))
+    expect(screen.getByText('管理阶段…')).toBeTruthy()
+
+    // Todos -> List + Calendar
+    fireEvent.click(screen.getByRole('button', { name: /^待办/ }))
+    expect(await screen.findByPlaceholderText(/添加待办/)).toBeTruthy()
+    fireEvent.click(screen.getByText('日历'))
+    expect(await screen.findByText('项目截止')).toBeTruthy()
+
+    // Knowledge -> clean empty state + explicit opt-in sample
+    fireEvent.click(screen.getByRole('button', { name: /^知识库/ }))
+    const seedKb = await screen.findByRole('button', { name: '加载入门示例' })
+    fireEvent.click(seedKb)
+    expect((await screen.findAllByText('开始使用织档知识库')).length).toBeGreaterThanOrEqual(1)
+
+    // Library -> already seeded by opt-in sample
+    fireEvent.click(screen.getByRole('button', { name: /^资料库/ }))
+    expect((await screen.findAllByText('示例：项目说明模板')).length).toBeGreaterThanOrEqual(1)
+
+    // Settings -> Data & Backup (auto-backup OFF) + Import/Export strict NOT_A_PACKAGE alert
+    fireEvent.click(screen.getByRole('button', { name: '设置' }))
+    fireEvent.click(await screen.findByRole('button', { name: '导入 / 导出' }))
+    fireEvent.click(await screen.findByRole('button', { name: '选择数据包…' }))
+    await waitFor(() => {
+      const alert = screen.getByRole('alert')
+      expect(alert.textContent).toContain('folderweave-package.json')
+    })
+
+    // Command Palette via Cmd+K
+    fireEvent.keyDown(window, { key: 'k', metaKey: true })
+    expect(await screen.findByPlaceholderText(/搜索项目/)).toBeTruthy()
+  })
+
+  it('toggles HubCommandPalette open and closed on repeated Cmd+K without opening legacy SearchPage', async () => {
+    const hostWithSearch = async () => {
+      const base = await hubHost()
+      return { ...base, capabilities: [...base.capabilities, 'search'] }
+    }
+    render(<App language="zh" connect={hostWithSearch} />)
+    await screen.findByText('进行中项目')
+
+    // First Cmd+K opens HubCommandPalette and must NOT activate legacy SearchPage
+    fireEvent.keyDown(window, { key: 'k', metaKey: true })
+    expect(await screen.findByRole('dialog', { name: '命令面板' })).toBeTruthy()
+    expect(document.querySelector('main.window')).toBeNull()
+
+    // Second Cmd+K closes HubCommandPalette and still must NOT open legacy SearchPage
+    fireEvent.keyDown(window, { key: 'k', metaKey: true })
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: '命令面板' })).toBeNull()
+    })
+    expect(document.querySelector('main.window')).toBeNull()
+  })
+
+  it('keeps NewProjectModal open with error when creation fails and shows alert instead of success on backup failure', async () => {
+    const baseImpl = invokeMock.getMockImplementation()!
+    invokeMock.mockImplementation(async (cmd, rawArgs) => {
+      if (cmd === 'hub_project_create') throw { code: 'READ_ONLY' }
+      if (cmd === 'hub_backup_create') throw { code: 'BACKUP_FAILED' }
+      return baseImpl(cmd, rawArgs)
+    })
+
+    render(<App language="zh" connect={hubHost} />)
+    await screen.findByText('进行中项目')
+
+    // New project failure keeps modal open and shows READ_ONLY error
+    const createButtons = screen.getAllByRole('button', { name: /新建项目/ })
+    fireEvent.click(createButtons[createButtons.length - 1]!)
+    const nameInput = await screen.findByPlaceholderText('项目名称')
+    fireEvent.change(nameInput, { target: { value: '保留输入的项目' } })
+    fireEvent.click(screen.getByRole('button', { name: /创建项目/ }))
+
+    await waitFor(() => {
+      const alerts = screen.getAllByRole('alert')
+      expect(alerts.some((a) => a.textContent?.includes('只读模式'))).toBe(true)
+    })
+    expect((screen.getByPlaceholderText('项目名称') as HTMLInputElement).value).toBe('保留输入的项目')
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+
+    // Backup failure shows error alert instead of green success notice
+    fireEvent.click(screen.getByRole('button', { name: '设置' }))
+    fireEvent.click(await screen.findByRole('button', { name: '数据与备份' }))
+    fireEvent.click(await screen.findByRole('button', { name: '立即备份' }))
+
+    await waitFor(() => {
+      expect(screen.queryByText('已完成本地备份。')).toBeNull()
+      const alerts = screen.getAllByRole('alert')
+      expect(alerts.some((a) => a.textContent?.includes('创建本地备份失败'))).toBe(true)
+    })
+  })
+})
