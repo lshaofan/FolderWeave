@@ -1,12 +1,18 @@
 use super::Dir;
-use std::{os::windows::io::AsRawHandle, ptr::null_mut};
+use std::{
+    mem::MaybeUninit,
+    os::windows::io::AsRawHandle,
+    ptr::{null, null_mut},
+};
 use uuid::Uuid;
 use windows_sys::Win32::{
     Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
     Storage::FileSystem::{
-        GetFinalPathNameByHandleW, GetVolumeInformationByHandleW, ReOpenFile, FILE_ADD_FILE,
-        FILE_ADD_SUBDIRECTORY, FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_DELETE, FILE_SHARE_READ,
-        FILE_SHARE_WRITE, VOLUME_NAME_GUID,
+        CreateFileW, GetFileInformationByHandle, GetFinalPathNameByHandleW,
+        GetVolumeInformationByHandleW, BY_HANDLE_FILE_INFORMATION, FILE_ADD_FILE,
+        FILE_ADD_SUBDIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS,
+        FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+        OPEN_EXISTING, VOLUME_NAME_GUID,
     },
 };
 
@@ -54,15 +60,36 @@ pub(super) fn volume(dir: &Dir) -> Option<(Vec<u8>, bool)> {
     if ok == 0 || !ntfs || flags & FILE_READ_ONLY_VOLUME != 0 {
         return Some((uuid.as_bytes().to_vec(), false));
     }
-    // SAFETY: 以新增文件和子目录权限重开同一目录，不写入内容。新句柄独立关闭。
+    // Windows 内核不允许 ReOpenFile 把 cap-std 持有的只读目录句柄提权为写权限（返回 ERROR_ACCESS_DENIED）。
+    // 改用已由当前句柄解析出的卷 GUID 绝对路径按不跟随重解析点方式检查写权限，并立即核对同一物理文件号防 TOCTOU。
     let writable = unsafe {
-        let check = ReOpenFile(
-            handle,
+        let check = CreateFileW(
+            path.as_ptr(),
             FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY,
             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-            FILE_FLAG_BACKUP_SEMANTICS,
+            null(),
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+            null_mut(),
         );
-        check != INVALID_HANDLE_VALUE && CloseHandle(check) != 0
+        if check == INVALID_HANDLE_VALUE {
+            false
+        } else {
+            let mut orig_info = MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::zeroed();
+            let mut check_info = MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::zeroed();
+            let matched = GetFileInformationByHandle(handle, orig_info.as_mut_ptr()) != 0
+                && GetFileInformationByHandle(check, check_info.as_mut_ptr()) != 0
+                && {
+                    let orig = orig_info.assume_init();
+                    let next = check_info.assume_init();
+                    orig.dwVolumeSerialNumber == next.dwVolumeSerialNumber
+                        && orig.nFileIndexHigh == next.nFileIndexHigh
+                        && orig.nFileIndexLow == next.nFileIndexLow
+                        && (next.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0
+                };
+            CloseHandle(check);
+            matched
+        }
     };
     Some((uuid.as_bytes().to_vec(), writable))
 }
@@ -79,56 +106,28 @@ pub(super) fn diagnose_volume(dir: &Dir) -> String {
             VOLUME_NAME_GUID,
         )
     } as usize;
-    let path_err = std::io::Error::last_os_error();
     let path_str = if len > 0 && len < path.len() {
         String::from_utf16_lossy(&path[..len])
     } else {
-        format!("<len={len} err={path_err}>")
+        format!("<len={len} err={}>", std::io::Error::last_os_error())
     };
-    let mut flags = 0u32;
-    let mut filesystem = [0u16; 32];
-    let ok = unsafe {
-        GetVolumeInformationByHandleW(
-            handle,
-            null_mut(),
-            0,
-            null_mut(),
-            null_mut(),
-            &mut flags,
-            filesystem.as_mut_ptr(),
-            filesystem.len() as u32,
-        )
-    };
-    let vol_err = std::io::Error::last_os_error();
-    let fs_end = filesystem
-        .iter()
-        .position(|&u| u == 0)
-        .unwrap_or(filesystem.len());
-    let fs_str = String::from_utf16_lossy(&filesystem[..fs_end]);
     let check = unsafe {
-        ReOpenFile(
-            handle,
+        CreateFileW(
+            path.as_ptr(),
             FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY,
             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-            FILE_FLAG_BACKUP_SEMANTICS,
+            null(),
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+            null_mut(),
         )
     };
-    let reopen_err = std::io::Error::last_os_error();
-    let reopened = check != INVALID_HANDLE_VALUE;
-    if reopened {
+    let open_err = std::io::Error::last_os_error();
+    let opened = check != INVALID_HANDLE_VALUE;
+    if opened {
         unsafe {
             CloseHandle(check);
         }
     }
-    let meta = dir.dir_metadata().ok();
-    let (dev, ino, readonly, created_ok) = meta
-        .as_ref()
-        .map(|m| {
-            let (d, i) = super::identity(m);
-            (d, i, m.permissions().readonly(), m.created().is_ok())
-        })
-        .unwrap_or((0, 0, true, false));
-    format!(
-        "path={path_str} ok={ok} vol_err={vol_err} fs={fs_str} flags=0x{flags:x} reopened={reopened} reopen_err={reopen_err} dev={dev} ino={ino} readonly={readonly} created_ok={created_ok}"
-    )
+    format!("path={path_str} opened={opened} open_err={open_err}")
 }

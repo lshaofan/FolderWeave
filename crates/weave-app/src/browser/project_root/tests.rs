@@ -40,6 +40,8 @@ fn only_the_current_root_page_yields_a_handle_and_reopening_preserves_its_key() 
     assert!(!path.join(".folderweave").exists());
 }
 
+// Windows 上 cap-std 打开目录时刻意省略 FILE_SHARE_DELETE，系统原生禁止重命名已打开目录。
+#[cfg(unix)]
 #[test]
 fn replacing_the_directory_at_the_same_path_neither_reuses_the_grant_nor_the_private_key() {
     let tmp = tempdir().unwrap();

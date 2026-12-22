@@ -14,6 +14,10 @@ on:
         description: "强制要求 macOS 签名与苹果公证（未配置 Apple Secrets 时直接失败）"
         type: boolean
         default: false
+      skip_macos_notarization:
+        description: "仅执行 Developer ID 正式签名，跳过苹果公证等待（用于新证书首次公证队列期间的测试版构建）"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -101,10 +105,10 @@ jobs:
 
       - name: Run native macOS installer and Rust workspace tests
         run: |
-          # macOS 默认每进程文件描述符上限仅 256，高并发目录句柄/FSEvents 测试需提高上限并控制并发
+          # macOS 托管机默认单进程文件描述符上限仅 256，且虚拟化 FSEvents 并发事件较易延迟到达
           ulimit -n 8192
           pnpm test:installer
-          cargo test --workspace --locked -- --test-threads=2
+          cargo test --workspace --locked -- --test-threads=1
 
       - name: Build Tauri macOS app bundles (arm64 & x64)
         run: |
@@ -122,6 +126,7 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_SKIP_NOTARIZATION: ${{ inputs.skip_macos_notarization && '1' || '' }}
         run: |
           EXTRA_ARGS=""
           if [ "${{ inputs.require_macos_signing }}" = "true" ]; then
