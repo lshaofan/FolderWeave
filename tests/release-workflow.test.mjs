@@ -7,7 +7,12 @@ import { fileURLToPath } from "node:url";
 
 import { validateReleaseVersion } from "../scripts/check-release-version.mjs";
 import { resolveSigningConfig } from "../scripts/sign-notarize-macos.mjs";
-import { buildGiteeReleasePayload } from "../scripts/sync-gitee-release.mjs";
+import {
+  buildCnbDownloadUrl,
+  buildCnbReleasePayload,
+  rewriteUpdaterManifestForCnb,
+} from "../scripts/sync-cnb-release.mjs";
+import { buildGiteeReleaseNotesWithMirrors, buildGiteeReleasePayload } from "../scripts/sync-gitee-release.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
@@ -108,11 +113,12 @@ test("GitHub Actions 发布工作流覆盖三端架构、签名公证、校验�
   assert.match(yaml, /--draft/);
 });
 
-test("Gitee 镜像工作流与 Release 负载校验：自动同步主分支、标签与发行附件", () => {
+test("Gitee 镜像工作流与 Release 负载校验：同步源码与指向 CNB/GitHub 直链的发行说明", () => {
   const mirrorYaml = readFileSync(join(root, ".github", "workflows", "mirror-gitee.yml"), "utf8");
   assert.match(mirrorYaml, /GITEE_ACCESS_TOKEN/);
   assert.match(mirrorYaml, /gitee\.com/);
   assert.match(mirrorYaml, /scripts\/sync-gitee-release\.mjs/);
+  assert.match(mirrorYaml, /GITEE_SYNC_ATTACHMENTS:\s*"false"/);
   assert.match(mirrorYaml, /types:\s*\n\s*- published/);
 
   const payload = buildGiteeReleasePayload({
@@ -124,5 +130,79 @@ test("Gitee 镜像工作流与 Release 负载校验：自动同步主分支、�
   });
   assert.equal(payload.tag_name, "v0.1.0-alpha.1");
   assert.equal(payload.prerelease, true);
+  assert.match(payload.body, /https:\/\/cnb\.cool\/code-bird\/FolderWeave\/-\/releases\/tag\/v0\.1\.0-alpha\.1/);
+  assert.match(payload.body, /https:\/\/github\.com\/lshaofan\/FolderWeave\/releases\/tag\/v0\.1\.0-alpha\.1/);
+  assert.equal(
+    buildGiteeReleaseNotesWithMirrors({ tag: "v0.1.0-alpha.1", body: payload.body }),
+    payload.body,
+  );
   assert.throws(() => buildGiteeReleasePayload({ tag: "0.1.0" }), /无效的发布标签/);
+});
+
+test("CNB 镜像工作流、Release 负载与国内自动更新清单重写校验", () => {
+  const mirrorYaml = readFileSync(join(root, ".github", "workflows", "mirror-cnb.yml"), "utf8");
+  assert.match(mirrorYaml, /CNB_TOKEN/);
+  assert.match(mirrorYaml, /cnb\.cool/);
+  assert.match(mirrorYaml, /code-bird\/FolderWeave/);
+  assert.match(mirrorYaml, /scripts\/sync-cnb-release\.mjs/);
+  assert.match(mirrorYaml, /types:\s*\n\s*- published/);
+
+  const alphaPayload = buildCnbReleasePayload({
+    tag: "v0.1.0-alpha.1",
+    title: "FolderWeave 0.1.0-alpha.1",
+    body: "测试版说明",
+    prerelease: true,
+    targetCommitish: "main",
+  });
+  assert.equal(alphaPayload.tag_name, "v0.1.0-alpha.1");
+  assert.equal(alphaPayload.draft, false);
+  assert.equal(alphaPayload.prerelease, true);
+  assert.equal(alphaPayload.make_latest, "false");
+
+  const stablePayload = buildCnbReleasePayload({
+    tag: "v0.1.0",
+    title: "FolderWeave 0.1.0",
+    body: "正式版说明",
+    prerelease: false,
+    targetCommitish: "main",
+  });
+  assert.equal(stablePayload.make_latest, "true");
+  assert.throws(() => buildCnbReleasePayload({ tag: "0.1.0" }), /无效的发布标签/);
+
+  assert.equal(
+    buildCnbDownloadUrl({
+      repoSlug: "code-bird/FolderWeave",
+      tag: "v0.1.0-alpha.1",
+      fileName: "FolderWeave-0.1.0-alpha.1-macos-arm64.dmg",
+    }),
+    "https://cnb.cool/code-bird/FolderWeave/-/releases/download/v0.1.0-alpha.1/FolderWeave-0.1.0-alpha.1-macos-arm64.dmg",
+  );
+
+  const rewritten = rewriteUpdaterManifestForCnb(
+    {
+      version: "0.1.0",
+      notes: "发布说明",
+      pub_date: "2026-12-22T15:00:00Z",
+      platforms: {
+        "darwin-aarch64": {
+          signature: "sig-arm64",
+          url: "https://github.com/lshaofan/FolderWeave/releases/download/v0.1.0/FolderWeave-0.1.0-macos-arm64.app.tar.gz",
+        },
+        "windows-x86_64": {
+          signature: "sig-win",
+          url: "https://github.com/lshaofan/FolderWeave/releases/download/v0.1.0/FolderWeave-0.1.0-windows-x64-setup.exe",
+        },
+      },
+    },
+    { repoSlug: "code-bird/FolderWeave", tag: "v0.1.0" },
+  );
+  assert.equal(
+    rewritten.platforms["darwin-aarch64"].url,
+    "https://cnb.cool/code-bird/FolderWeave/-/releases/download/v0.1.0/FolderWeave-0.1.0-macos-arm64.app.tar.gz",
+  );
+  assert.equal(
+    rewritten.platforms["windows-x86_64"].url,
+    "https://cnb.cool/code-bird/FolderWeave/-/releases/download/v0.1.0/FolderWeave-0.1.0-windows-x64-setup.exe",
+  );
+  assert.equal(rewritten.platforms["darwin-aarch64"].signature, "sig-arm64");
 });
