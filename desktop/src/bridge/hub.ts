@@ -1299,6 +1299,13 @@ export type HubPreviewDocPage = {
   text: string
 }
 
+export type HubPreviewSheet = {
+  name: string
+  rows: string[][]
+  totalRows: number
+  truncated: boolean
+}
+
 export type HubFilePreviewReply = {
   folderId: string
   relPath: string[]
@@ -1318,6 +1325,8 @@ export type HubFilePreviewReply = {
   pages: HubPreviewDocPage[]
   rows: string[][]
   totalRows: number | null
+  sheets?: HubPreviewSheet[]
+  defaultSheetIndex?: number
   archiveEntries: HubArchiveEntry[]
   truncated: boolean
   warnings: string[]

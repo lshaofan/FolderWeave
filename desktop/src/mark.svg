@@ -1,6 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512">
- <rect x="5" y="5" width="118" height="118" rx="28" fill="#4654c8"/>
- <path fill="#cdd5ff" d="M23 42q0-10 10-10h20l12 12h29q11 0 11 10v5H23Z"/>
- <path fill="#fff" d="M23 54h82v33q0 10-10 10H33q-10 0-10-10Z"/>
- <path fill="none" stroke="#4654c8" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" d="m39 68 13 15 12-15 12 15 13-15"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100" role="img"><title>织档 FolderWeave</title><rect width="100" height="100" rx="22" fill="#32389F"/><g transform="translate(5 5) scale(0.9)"><path fill="#778EFF" d="M4 31Q4 27 8 27V21Q8 13 16 13H34Q38 13 41 17L46 22H84Q92 22 92 30V31Q97 31 96 39L87 79Q85 87 77 87H23Q15 87 13 79L4 39Z"/><path fill="#FFFFFF" d="M4 37Q3 31 11 31H20Q25 31 29 38L47 68L37 85L19 52Q15 46 6 47Z"/><path fill="#91BFFF" d="M62 87L72 67L81 81Q83 84 85 82Q82 87 76 87Z"/><path fill="#FFFFFF" d="M44 65L56 46L65 39Q69 31 76 31H89Q97 31 96 39L94 47Q84 45 78 55L62 87Q57 87 54 82Z"/><path fill="#9ED7FF" d="M18 85Q21 87 25 87H33Q36 87 38 83L60 48Q49 30 40 46L20 82Z"/><path fill="#FF9B22" d="M74 28H86V45L80 41L74 45Z"/></g></svg>

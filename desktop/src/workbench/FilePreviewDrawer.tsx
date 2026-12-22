@@ -238,13 +238,15 @@ export function FilePreviewDrawer({
   const [mdRawMode, setMdRawMode] = useState(false)
   const [folderViewMode, setFolderViewMode] = useState<'grid' | 'list'>('grid')
   const [mediaLoadError, setMediaLoadError] = useState(false)
+  const [activeSheetIdx, setActiveSheetIdx] = useState(0)
 
   useEffect(() => {
     setImgZoom(1)
     setCopied(false)
     setMdRawMode(false)
     setMediaLoadError(false)
-  }, [entry?.relPath.join('/'), preview?.name, preview?.streamUrl, folderSummary?.relPath.join('/')])
+    setActiveSheetIdx(preview?.defaultSheetIndex ?? 0)
+  }, [entry?.relPath.join('/'), preview?.name, preview?.streamUrl, preview?.defaultSheetIndex, folderSummary?.relPath.join('/')])
 
   // Fallback Blob URL when streamUrl is not provided (e.g. legacy mock tests)
   const blobUrl = useMemo(() => {
@@ -715,6 +717,7 @@ export function FilePreviewDrawer({
           </div>
         ) : preview.kind === 'pdf' && mediaSrc ? (
           <iframe
+            key={mediaSrc}
             className="hub-preview-pdf-frame"
             src={mediaSrc}
             title={preview.name}
@@ -794,34 +797,96 @@ export function FilePreviewDrawer({
               </div>
             )}
           </div>
-        ) : preview.kind === 'table' && preview.rows.length > 0 ? (
-          <div className="hub-preview-table-wrap">
-            <table className="hub-preview-table">
-              <thead>
-                <tr>
-                  <th className="hub-preview-rownum">#</th>
-                  {preview.rows[0]!.map((cell, ci) => (
-                    <th key={ci}>{cell || `列 ${ci + 1}`}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {preview.rows.slice(1).map((row, ri) => (
-                  <tr key={ri}>
-                    <td className="hub-preview-rownum">{ri + 1}</td>
-                    {preview.rows[0]!.map((_, ci) => (
-                      <td key={ci}>{row[ci] ?? ''}</td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {preview.truncated && (
-              <div className="hub-preview-trunc-note">
-                {isZh ? '仅展示前 200 行预览，完整数据请点击上方「打开」查看。' : 'Showing first 200 rows.'}
+        ) : preview.kind === 'table' && (preview.rows.length > 0 || (preview.sheets && preview.sheets.length > 0)) ? (
+          (() => {
+            const sheets = preview.sheets ?? []
+            const activeSheet = sheets.length > 0 ? (sheets[activeSheetIdx] ?? sheets[0]) : null
+            const activeRows = activeSheet ? activeSheet.rows : preview.rows
+            const activeTruncated = activeSheet ? activeSheet.truncated : preview.truncated
+            const colCount = Math.max(
+              1,
+              ...activeRows.map(r => r.length),
+            )
+            const headerRow = activeRows[0] ?? []
+            const dataRows = activeRows.slice(1)
+            return (
+              <div className="hub-preview-table-shell">
+                {sheets.length > 1 && (
+                  <div
+                    className="hub-preview-sheet-tabs"
+                    role="tablist"
+                    aria-label={isZh ? '工作表切换' : 'Worksheet tabs'}
+                  >
+                    {sheets.map((sheet, idx) => {
+                      const isActive = idx === (activeSheet ? sheets.indexOf(activeSheet) : 0)
+                      const dataCount = Math.max(0, sheet.totalRows - 1)
+                      return (
+                        <button
+                          key={`${sheet.name}-${idx}`}
+                          type="button"
+                          role="tab"
+                          aria-selected={isActive}
+                          className={`hub-preview-sheet-tab ${isActive ? 'is-active' : ''}`}
+                          onClick={() => setActiveSheetIdx(idx)}
+                        >
+                          <span>{sheet.name}</span>
+                          <span className="hub-preview-sheet-count hub-num">{dataCount}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+                <div className="hub-preview-table-wrap">
+                  {activeRows.length > 0 ? (
+                    <>
+                      <table className="hub-preview-table">
+                        <thead>
+                          <tr>
+                            <th className="hub-preview-rownum">#</th>
+                            {Array.from({ length: colCount }, (_, ci) => {
+                              const label = headerRow[ci] || `列 ${ci + 1}`
+                              return (
+                                <th key={ci} title={label}>{label}</th>
+                              )
+                            })}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {dataRows.map((row, ri) => (
+                            <tr key={ri}>
+                              <td className="hub-preview-rownum">{ri + 1}</td>
+                              {Array.from({ length: colCount }, (_, ci) => {
+                                const val = row[ci] ?? ''
+                                return (
+                                  <td key={ci} title={val}>{val}</td>
+                                )
+                              })}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                      {dataRows.length === 0 && (
+                        <div className="hub-preview-trunc-note">
+                          {isZh
+                            ? '当前工作表仅有表头，暂无数据行。'
+                            : 'This worksheet only contains a header row with no data rows.'}
+                        </div>
+                      )}
+                      {activeTruncated && (
+                        <div className="hub-preview-trunc-note">
+                          {isZh ? '仅展示前 300 行预览，完整数据请点击上方「打开」查看。' : 'Showing first 300 rows.'}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div className="hub-preview-trunc-note">
+                      {isZh ? '当前工作表为空。' : 'This worksheet is empty.'}
+                    </div>
+                  )}
+                </div>
               </div>
-            )}
-          </div>
+            )
+          })()
         ) : preview.kind === 'markdown' && preview.text !== null ? (
           <div className="hub-preview-doc-scroll">
             {mdRawMode ? (
