@@ -5,7 +5,7 @@ import { DirectoryInspector } from './overview/DirectoryInspector'
 import { useInspector } from './overview/useInspector'
 import type { GraphHit } from './bridge/graphSearch'
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { ArrowDownRight, ArrowLeft, CalendarDays, CircleAlert, FolderOpen, GitFork, Images, Info, ListTree, Plus, Settings2, Table2, X } from 'lucide-react'
+import { ArrowDownRight, ArrowLeft, CalendarDays, CircleAlert, Eye, EyeOff, FolderOpen, GitFork, Images, Info, ListTree, Plus, Settings2, Table2, X } from 'lucide-react'
 import type { Location as GraphLocation, NodeKind } from './bridge/graph'
 import { errorCode } from './bridge/errors'
 import type { FolderPage } from './bridge/folder'
@@ -57,7 +57,8 @@ export function Overview({ directory, metadata, onPick, graph: drawing, session,
   const [graphDirty, setGraphDirty] = useState(false)
   const prefs = useOverviewState(session, page, onExpired, graphDirty)
   const state = prefs.state
-  const graph = useMemo(() => buildDirectory(source.catalog?.records ?? [], language), [source.catalog, language])
+  const [showHidden, setShowHidden] = useState(false)
+  const graph = useMemo(() => buildDirectory(source.catalog?.records ?? [], language, showHidden), [source.catalog, language, showHidden])
   const [selected, setSelected] = useState(directory?.initial?.tabId===page.tabId?directory?.initial?.recordId??rootId:rootId)
   const [focus, setFocus] = useState(rootId)
   const [expanded, setExpanded] = useState(new Set<string>())
@@ -107,8 +108,15 @@ export function Overview({ directory, metadata, onPick, graph: drawing, session,
   useEffect(()=>{
     if(!source.catalog||prefs.pending||priorView.current===viewKey)return
     priorView.current=viewKey
-    if(!activeCanvas&&selectedEntry&&(mode==='tree'||mode==='mindMap'))revealEntry(selectedEntry.id)
-  },[viewKey,prefs.pending,source.catalog,mode,activeCanvas,selectedEntry])
+    if(!activeCanvas&&selectedEntry){
+      if(mode==='tree'||mode==='mindMap')revealEntry(selectedEntry.id)
+      else if(mode==='thumbnails'||mode==='list'){
+        if(selectedEntry.id!==focus&&selectedEntry.parent!==focus){
+          setFocus(selectedEntry.parent)
+        }
+      }
+    }
+  },[viewKey,prefs.pending,source.catalog,mode,activeCanvas,selectedEntry,focus])
   function revealEntry(id:string){
     const path=new Set<string>()
     let node=graph.byId.get(id)
@@ -204,8 +212,10 @@ export function Overview({ directory, metadata, onPick, graph: drawing, session,
 
   function focusFolder(id: string) {
     if (id !== rootId && (graph.byId.get(id)?.kind !== 'folder' || graph.byId.get(id)?.state !== 'present')) return
+    const leaving = activeFolder
+    const leavingParent = leaving === rootId ? rootId : (graph.byId.get(leaving)?.parent ?? rootId)
     setFocus(id)
-    setSelected(id)
+    setSelected(leaving !== rootId && id === leavingParent ? leaving : id)
     panel.close()
   }
 
@@ -276,6 +286,12 @@ export function Overview({ directory, metadata, onPick, graph: drawing, session,
         })}
       </div>
       <div className="ov-canvas-tools">
+        <button type="button" aria-pressed={showHidden}
+          title={language === 'zh' ? '显示隐藏文件' : 'Show hidden files'}
+          aria-label={language === 'zh' ? '显示隐藏文件' : 'Show hidden files'}
+          onClick={() => setShowHidden(v => !v)}>
+          {showHidden ? <Eye/> : <EyeOff/>}
+        </button>
         {!!state?.canvases.length && <select ref={picker} aria-label={t.canvases} disabled={prefs.pending || graphLocked}
           value={activeCanvas?.id ?? overviewId} onChange={event => {
             const value = event.currentTarget.value
@@ -372,14 +388,21 @@ export function Overview({ directory, metadata, onPick, graph: drawing, session,
         {mode !== 'mindMap' && !graph.ordered.length && <p className="ov-empty" role="status">{t.empty}</p>}
         {!!graph.ordered.length && mode === 'tree' && <DirectoryTree onMove={setSelected} {...{ reveal, graph, t, selected, select, expanded, toggle }}/>}
         {!!graph.ordered.length && mode === 'thumbnails' &&
-          <DirectoryThumbnails {...{ graph, t, selected, select, session, cursor }} revision={source.catalog.revision}/>}
-        {!!graph.ordered.length && mode === 'list' && <DirectoryList {...{ graph, t, language, selected, select }}/>}
+          <DirectoryThumbnails {...{ graph, root, t, selected, select, session, cursor }}
+            folderId={activeFolder} onOpenFolder={focusFolder} revision={source.catalog.revision}/>}
+        {!!graph.ordered.length && mode === 'list' &&
+          <DirectoryList {...{ graph, root, t, language, selected, select }}
+            folderId={activeFolder} onOpenFolder={focusFolder}/>}
         {!!graph.ordered.length && mode === 'timeline' && <DirectoryTimeline {...{ graph, t, language, selected, select }}/>}
         <div className="ov-status">
-          <span>{new Intl.NumberFormat(language).format(graph.ordered.length)} {t.entries}</span>
+          <span>{
+            (mode === 'thumbnails' || mode === 'list')
+              ? `${new Intl.NumberFormat(language).format((graph.children.get(activeFolder) ?? []).length)} ${t.entries}`
+              : `${new Intl.NumberFormat(language).format(graph.ordered.length)} ${t.entries}`
+          }</span>
           {selectedEntry && <>
             <bdi title={selectedEntry.path.join(' / ')}>{selectedEntry.path.join(' / ')}</bdi>
-            {mode === 'mindMap' && selectedEntry.kind === 'folder' && selectedEntry.id !== activeFolder &&
+            {(mode === 'mindMap' || mode === 'thumbnails' || mode === 'list') && selectedEntry.kind === 'folder' && selectedEntry.id !== activeFolder &&
               <button type="button" aria-label={t.focus} title={t.focus} onClick={() => focusFolder(selectedEntry.id)}><ArrowDownRight/></button>}
             {directory&&!panel.entry&&<button type="button" aria-label={inspectorCopy[language].details}
               title={inspectorCopy[language].details} onClick={()=>togglePanel(selectedEntry.id)}><Info/></button>}

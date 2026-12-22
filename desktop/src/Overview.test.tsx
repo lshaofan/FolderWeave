@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
 import { Overview } from './Overview'
@@ -45,11 +45,16 @@ it('opens a connected diagram, keeps the selected identity across views and foll
   fireEvent.click(screen.getByRole('button',{name:'文件树'}))
   expect((await screen.findByRole('button',{name:'方案'})).getAttribute('aria-pressed')).toBe('true')
   fireEvent.click(screen.getByRole('button',{name:'详细列表'}))
-  await screen.findByRole('button', { name:'报价清单.pdf' })
+  const listRegion = await screen.findByRole('region', { name:'详细列表' })
+  const listFolder = await within(listRegion).findByRole('button', { name:'方案' })
+  expect(listFolder.getAttribute('aria-pressed')).toBe('true')
+  fireEvent.doubleClick(listFolder)
+  await within(listRegion).findByRole('button', { name:'报价清单.pdf' })
+  fireEvent.click(within(listRegion).getByRole('button', { name:'返回上层' }))
   next = {revision:'2',records:[{...records[0]!,path:['归档']},{...records[1]!,path:['归档','报价清单.pdf']}]}
   act(()=>{window.dispatchEvent(new Event('folderweave-catalog'))})
-  await screen.findByRole('button',{name:'归档'})
-  expect(screen.getByRole('button',{name:'归档'}).getAttribute('aria-pressed')).toBe('true')
+  await within(listRegion).findByRole('button',{name:'归档'})
+  expect(within(listRegion).getByRole('button',{name:'归档'}).getAttribute('aria-pressed')).toBe('true')
   view.unmount()
   await waitFor(()=>expect(request).toHaveBeenCalledWith('catalog_cancel',{session:'session',cursor:'root'}))
 })
@@ -327,4 +332,43 @@ it('uses current project and workspace assignments for the tag grouping',async()
   render(<Overview {...props} metadata/>)
   await waitFor(()=>expect(request).toHaveBeenCalledWith('metadata_current',{session:'session',cursor:'root',scope:'project'}))
   expect(request).toHaveBeenCalledWith('metadata_current',{session:'session',cursor:'root',scope:'space'})
+})
+
+it('shows only direct folder children without duplicating nested same-name folders and drills into subfolders in thumbnails and list', async () => {
+  const nestedRecords = [
+    { id: 'c1', path: ['客户A'], kind: 'folder', state: 'present', size: null },
+    { id: 'c1-doc', path: ['客户A', '01-交付文档'], kind: 'folder', state: 'present', size: null },
+    { id: 'c1-pdf', path: ['客户A', '01-交付文档', '方案A.pdf'], kind: 'file', state: 'present', size: 120 },
+    { id: 'c2', path: ['客户B'], kind: 'folder', state: 'present', size: null },
+    { id: 'c2-doc', path: ['客户B', '01-交付文档'], kind: 'folder', state: 'present', size: null },
+    { id: 'dot', path: ['.claude'], kind: 'folder', state: 'present', size: null },
+  ]
+  request.mockImplementation(async (command, args) => {
+    if (command === 'overview_current') return { ...empty, remembered: 'thumbnails' }
+    if (command === 'catalog_read') return { revision: '1', records: nestedRecords }
+    if (command === 'overview_update') {
+      const { edit } = args as { edit: OverviewAction }
+      if (edit.kind === 'select') return { ...empty, remembered: edit.view }
+    }
+    return null
+  })
+  render(<Overview {...props} />)
+  await screen.findByRole('region', { name: '缩略图' })
+  // Root shows only 客户A & 客户B — nested 01-交付文档 must NOT repeat at root, and .claude is hidden by default
+  expect(screen.getByRole('button', { name: '客户A' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: '客户B' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: '01-交付文档' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '.claude' })).toBeNull()
+  // Double-click 客户A enters it and shows exactly ONE 01-交付文档
+  fireEvent.doubleClick(screen.getByRole('button', { name: '客户A' }))
+  expect(await screen.findAllByRole('button', { name: '01-交付文档' })).toHaveLength(1)
+  // Switch to 详细列表 keeps current folder and allows entering 01-交付文档 to see 方案A.pdf
+  fireEvent.click(screen.getByRole('button', { name: '详细列表' }))
+  const listRegion = await screen.findByRole('region', { name: '详细列表' })
+  const subBtn = await within(listRegion).findByRole('button', { name: '01-交付文档' })
+  fireEvent.doubleClick(subBtn)
+  expect(await within(listRegion).findByRole('button', { name: '方案A.pdf' })).toBeTruthy()
+  // Clicking 返回上层 climbs back to 客户A
+  fireEvent.click(within(listRegion).getByRole('button', { name: '返回上层' }))
+  expect(await within(listRegion).findByRole('button', { name: '01-交付文档' })).toBeTruthy()
 })

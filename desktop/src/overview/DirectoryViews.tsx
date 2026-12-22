@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
-import { ChevronDown, ChevronLeft, ChevronRight, File, FolderClosed, FolderOpen, Image } from 'lucide-react'
+import { ArrowUp, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
 import { readThumbnail } from '../bridge/overview'
 import { formatSize } from '../Folder'
-import { dateOf, extension, rootId, type Directory, type DirectoryEntry } from './directory'
+import { FileTypeIcon } from '../workbench/FileTypeIcon'
+import { ancestorsOf, dateOf, extension, rootId, type Directory, type DirectoryEntry } from './directory'
 import type { Copy, Language } from './copy'
 import { EntryLabel } from './EntryLabel'
 
@@ -17,13 +18,64 @@ function label(item: DirectoryEntry, t: Copy) {
   return item.state === 'present' ? item.name : `${item.name} · ${t[item.state]}`
 }
 
-function EntryName({ item, t, selected, select }: Selection & { item: DirectoryEntry; t: Copy }) {
-  const Icon = item.kind === 'folder' ? FolderClosed : File
+function EntryName({ item, t, selected, select, onOpenFolder }: Selection & {
+  item: DirectoryEntry
+  t: Copy
+  onOpenFolder?: (id: string) => void
+}) {
+  const canEnter = item.kind === 'folder' && item.state === 'present' && !!onOpenFolder
   return <button type="button" className="ov-entry-name" aria-label={label(item, t)} aria-pressed={selected === item.id} data-entry-id={item.id}
-    title={item.path.join(' / ')} onClick={() => select(item.id)}>
-    <Icon aria-hidden="true"/><EntryLabel name={item.name} file={item.kind === 'file'}/>
+    title={item.path.join(' / ')}
+    onClick={() => select(item.id)}
+    onDoubleClick={event => {
+      if (canEnter) {
+        event.stopPropagation()
+        onOpenFolder(item.id)
+      }
+    }}
+    onKeyDown={event => {
+      if (canEnter && event.key === 'Enter' && !event.nativeEvent.isComposing) {
+        event.preventDefault()
+        onOpenFolder(item.id)
+      }
+    }}>
+    <FileTypeIcon kind={item.kind} name={item.name} size={18} />
+    <EntryLabel name={item.name} file={item.kind === 'file'}/>
     {item.state !== 'present' && <span className="ov-file-state" data-state={item.state}>{t[item.state]}</span>}
   </button>
+}
+
+function FolderBreadcrumbBar({ graph, root, folderId, count, t, onOpenFolder }: {
+  graph: Directory
+  root: string
+  folderId: string
+  count: number
+  t: Copy
+  onOpenFolder: (id: string) => void
+}) {
+  const trail = useMemo(() => ancestorsOf(graph, folderId), [graph, folderId])
+  const parentId = folderId === rootId ? rootId : (graph.byId.get(folderId)?.parent ?? rootId)
+  return <div className="ov-folder-bar" role="navigation" aria-label={t.path}>
+    <button type="button" className="ov-folder-up" aria-label={t.back} title={t.back}
+      disabled={folderId === rootId} onClick={() => onOpenFolder(parentId)}>
+      <ArrowUp aria-hidden="true"/>
+    </button>
+    <div className="ov-folder-crumbs">
+      <button type="button" className="ov-folder-crumb" aria-current={folderId === rootId ? 'location' : undefined}
+        onClick={() => onOpenFolder(rootId)}>
+        <bdi>{root}</bdi>
+      </button>
+      {trail.map((seg, idx) => <span key={seg.id} className="ov-folder-crumb-seg">
+        <ChevronRight aria-hidden="true"/>
+        <button type="button" className="ov-folder-crumb"
+          aria-current={idx === trail.length - 1 ? 'location' : undefined}
+          onClick={() => onOpenFolder(seg.id)}>
+          <bdi>{seg.name}</bdi>
+        </button>
+      </span>)}
+    </div>
+    <span className="ov-folder-count">{count} {t.entries}</span>
+  </div>
 }
 
 function PageButtons({ page, total, change, t }: {
@@ -110,7 +162,6 @@ export function DirectoryTree({ graph, t, selected, select, expanded, toggle, re
       {items.map(({ item, depth }, index) => {
         const open = expanded.has(item.id)
         const branch = graph.children.get(item.id)?.length
-        const Icon = item.kind === 'file' ? File : open ? FolderOpen : FolderClosed
         return <li key={item.id} style={{ '--tree-indent': Math.min(depth, 12) * 20 + 'px' } as CSSProperties}
           data-selected={selected === item.id}>
           {branch ? <button type="button" className="ov-tree-toggle" aria-expanded={open}
@@ -122,7 +173,7 @@ export function DirectoryTree({ graph, t, selected, select, expanded, toggle, re
             ref={element => { if (element) nodes.current.set(item.id, element); else nodes.current.delete(item.id) }}
             onClick={() => select(item.id)} onDoubleClick={() => { if (branch) toggle(item.id) }}
             onKeyDown={event => move(event, item, index)}>
-            <Icon aria-hidden="true"/><EntryLabel name={item.name} file={item.kind === 'file'}/>
+            <FileTypeIcon kind={item.kind} name={item.name} size={18} /><EntryLabel name={item.name} file={item.kind === 'file'}/>
             {item.state !== 'present' && <span className="ov-file-state" data-state={item.state}>{t[item.state]}</span>}
           </button>
         </li>
@@ -144,12 +195,18 @@ function drainThumbnails() {
   }
 }
 
+function formatThumbTime(date: Date | null): string {
+  if (!date || Number.isNaN(date.getTime())) return ''
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
 function Thumbnail({ session, cursor, revision, item }: { session: string; cursor: string; revision: string; item: DirectoryEntry }) {
   const target = useRef<HTMLSpanElement>(null)
   const [url, setUrl] = useState<string | null>(null)
   const ext = extension(item.name)
-  const Icon = item.kind === 'folder' ? FolderClosed : ext === 'JPEG' || ext === 'JPG' || ext === 'PNG' ? Image : File
-  const supported = Icon === Image && item.state === 'present' && item.size !== null && item.size <= 512 * 1024
+  const isImage = item.kind === 'file' && (ext === 'JPEG' || ext === 'JPG' || ext === 'PNG')
+  const supported = isImage && item.state === 'present' && item.size !== null && item.size <= 512 * 1024
   useEffect(() => {
     if (!supported || !target.current || typeof IntersectionObserver !== 'function') return
     let live = true
@@ -181,51 +238,109 @@ function Thumbnail({ session, cursor, revision, item }: { session: string; curso
   }, [cursor, item.id, revision, session, supported])
 
   return <span className="ov-thumbnail" ref={target}>
-    {url ? <img src={url} alt="" /> : <><Icon aria-hidden="true" />{ext && item.kind === 'file' && <small>{ext}</small>}</>}
+    {url ? <img src={url} alt="" /> : <FileTypeIcon kind={item.kind} name={item.name} ext={ext} size={56} />}
   </span>
 }
 
-export function DirectoryThumbnails({ graph, t, selected, select, session, cursor, revision }: Omit<Props, 'language'> & {
-  session: string; cursor: string; revision: string
+export function DirectoryThumbnails({ graph, root, folderId, onOpenFolder, t, selected, select, session, cursor, revision }: Omit<Props, 'language'> & {
+  root: string; folderId: string; onOpenFolder: (id: string) => void; session: string; cursor: string; revision: string
 }) {
-  const [requested, setPage] = useState(()=>initialPage(graph.ordered.findIndex(item=>item.id===selected)))
-  const page = Math.max(0, Math.min(requested, Math.ceil(graph.ordered.length / pageSize) - 1))
-  const items = graph.ordered.slice(page * pageSize, (page + 1) * pageSize)
-  return <section className="ov-scroll" aria-label={t.thumbnails}>
-    <ul className="ov-gallery">
-      {items.map(item => <li key={item.id}>
-        <button type="button" aria-label={label(item, t)} aria-pressed={selected === item.id} data-entry-id={item.id} title={item.path.join(' / ')} onClick={() => select(item.id)}>
-          <Thumbnail key={revision} {...{ session, cursor, revision, item }}/>
-          <EntryLabel name={item.name} file={item.kind === 'file'}/>
-          {item.state !== 'present' && <span className="ov-file-state" data-state={item.state}>{t[item.state]}</span>}
-        </button>
-      </li>)}
-    </ul>
-    <PageButtons {...{ page, t }} total={graph.ordered.length} change={setPage}/>
+  const folderItems = useMemo(() => graph.children.get(folderId) ?? [], [graph, folderId])
+  const [requested, setPage] = useState(() => initialPage(folderItems.findIndex(item => item.id === selected)))
+  useEffect(() => {
+    setPage(initialPage(folderItems.findIndex(item => item.id === selected)))
+  }, [folderId, folderItems, selected])
+  const page = Math.max(0, Math.min(requested, Math.ceil(folderItems.length / pageSize) - 1))
+  const items = folderItems.slice(page * pageSize, (page + 1) * pageSize)
+  const parentId = folderId === rootId ? rootId : (graph.byId.get(folderId)?.parent ?? rootId)
+  return <section className="ov-scroll ov-folder-view" aria-label={t.thumbnails}
+    onKeyDown={event => {
+      if (event.key === 'Backspace' && folderId !== rootId && !(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)) {
+        event.preventDefault()
+        onOpenFolder(parentId)
+      }
+    }}>
+    <FolderBreadcrumbBar {...{ graph, root, folderId, t, onOpenFolder }} count={folderItems.length}/>
+    {items.length === 0 ? <div className="ov-empty" role="status">
+      <p>{t.empty}</p>
+      {folderId !== rootId && <button type="button" onClick={() => onOpenFolder(parentId)}>{t.back}</button>}
+    </div> : <ul className="ov-gallery">
+      {items.map(item => {
+        const modified = formatThumbTime(dateOf(item))
+        const canEnter = item.kind === 'folder' && item.state === 'present'
+        return <li key={item.id}>
+          <button type="button" aria-label={label(item, t)} aria-pressed={selected === item.id} data-entry-id={item.id}
+            title={item.path.join(' / ')}
+            onClick={() => select(item.id)}
+            onDoubleClick={() => { if (canEnter) onOpenFolder(item.id) }}
+            onKeyDown={event => {
+              if (canEnter && event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                event.preventDefault()
+                onOpenFolder(item.id)
+              }
+            }}>
+            <Thumbnail key={revision} {...{ session, cursor, revision, item }}/>
+            <EntryLabel name={item.name} file={item.kind === 'file'}/>
+            {modified && <time className="ov-tile-time">{modified}</time>}
+            {item.state !== 'present' && <span className="ov-file-state" data-state={item.state}>{t[item.state]}</span>}
+          </button>
+        </li>
+      })}
+    </ul>}
+    <PageButtons {...{ page, t }} total={folderItems.length} change={setPage}/>
   </section>
 }
 
-export function DirectoryList({ graph, t, language, selected, select }: Props) {
-  const [requested, setPage] = useState(()=>initialPage(graph.ordered.findIndex(item=>item.id===selected)))
-  const page = Math.max(0, Math.min(requested, Math.ceil(graph.ordered.length / pageSize) - 1))
-  const items = graph.ordered.slice(page * pageSize, (page + 1) * pageSize)
+export function DirectoryList({ graph, root, folderId, onOpenFolder, t, language, selected, select }: Props & {
+  root: string; folderId: string; onOpenFolder: (id: string) => void
+}) {
+  const folderItems = useMemo(() => graph.children.get(folderId) ?? [], [graph, folderId])
+  const [requested, setPage] = useState(() => initialPage(folderItems.findIndex(item => item.id === selected)))
+  useEffect(() => {
+    setPage(initialPage(folderItems.findIndex(item => item.id === selected)))
+  }, [folderId, folderItems, selected])
+  const page = Math.max(0, Math.min(requested, Math.ceil(folderItems.length / pageSize) - 1))
+  const items = folderItems.slice(page * pageSize, (page + 1) * pageSize)
   const dateFormat = new Intl.DateTimeFormat(language, { dateStyle: 'short', timeStyle: 'short' })
-  return <section className="ov-scroll" aria-label={t.list}>
-    <table className="ov-table">
+  const parentId = folderId === rootId ? rootId : (graph.byId.get(folderId)?.parent ?? rootId)
+  return <section className="ov-scroll ov-folder-view" aria-label={t.list}
+    onKeyDown={event => {
+      if (event.key === 'Backspace' && folderId !== rootId && !(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)) {
+        event.preventDefault()
+        onOpenFolder(parentId)
+      }
+    }}>
+    <FolderBreadcrumbBar {...{ graph, root, folderId, t, onOpenFolder }} count={folderItems.length}/>
+    {items.length === 0 ? <div className="ov-empty" role="status">
+      <p>{t.empty}</p>
+      {folderId !== rootId && <button type="button" onClick={() => onOpenFolder(parentId)}>{t.back}</button>}
+    </div> : <table className="ov-table">
       <thead><tr>{[t.columnName, t.path, t.type, t.size, t.modified].map(title => <th scope="col" key={title}>{title}</th>)}</tr></thead>
       <tbody>{items.map(item => {
         const modified = dateOf(item)
         const parent = item.path.slice(0, -1).join(' / ')
-        return <tr key={item.id} data-selected={selected === item.id}>
-          <td><EntryName {...{ item, t, selected, select }}/></td>
-          <td title={parent}><bdi>{parent || t.root}</bdi></td>
-          <td>{item.kind === 'folder' ? t.folder : extension(item.name) || t.file}</td>
+        const canEnter = item.kind === 'folder' && item.state === 'present'
+        const childCount = item.kind === 'folder' ? (graph.children.get(item.id)?.length ?? 0) : 0
+        return <tr key={item.id} data-selected={selected === item.id}
+          onDoubleClick={() => { if (canEnter) onOpenFolder(item.id) }}>
+          <td>
+            <div className="ov-list-name-cell">
+              <EntryName {...{ item, t, selected, select, onOpenFolder }}/>
+              {canEnter && <button type="button" className="ov-list-enter"
+                aria-label={`${t.focus} ${item.name}`} title={t.focus}
+                onClick={event => { event.stopPropagation(); onOpenFolder(item.id) }}>
+                <ChevronRight aria-hidden="true"/>
+              </button>}
+            </div>
+          </td>
+          <td title={parent}><bdi>{parent || root}</bdi></td>
+          <td>{item.kind === 'folder' ? (childCount > 0 ? `${t.folder} (${childCount})` : t.folder) : extension(item.name) || t.file}</td>
           <td>{formatSize(item.size)}</td>
           <td>{modified ? dateFormat.format(modified) : '—'}</td>
         </tr>
       })}</tbody>
-    </table>
-    <PageButtons {...{ page, t }} total={graph.ordered.length} change={setPage}/>
+    </table>}
+    <PageButtons {...{ page, t }} total={folderItems.length} change={setPage}/>
   </section>
 }
 
