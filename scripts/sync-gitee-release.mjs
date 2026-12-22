@@ -1,4 +1,5 @@
-import { openAsBlob, readdirSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -78,17 +79,53 @@ async function deleteAttachFile({ owner, repo, token, releaseId, attachFileId })
 
 async function uploadAttachFile({ owner, repo, token, releaseId, filePath }) {
   const fileName = basename(filePath);
-  const form = new FormData();
-  form.append("access_token", token);
-  const blob = await openAsBlob(filePath);
-  form.append("file", blob, fileName);
-
   const url = `${API_BASE}/repos/${owner}/${repo}/releases/${releaseId}/attach_files`;
-  const res = await giteeRequest(url, { method: "POST", body: form });
-  if (!res.ok) {
-    throw new Error(`上传 Gitee 附件 ${fileName} 失败 (${res.status})：${res.text.slice(0, 300)}`);
+  // 使用 curl HTTP/1.1 显式 Content-Length 上传，避免 Node fetch chunked 传输被 Gitee 网关挂起；
+  // 通过 stdin 传入 config，避免 access_token 出现在进程命令行参数中。
+  const escapeCurl = (v) => v.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  const config = [
+    `url = "${escapeCurl(url)}"`,
+    `form = "access_token=${escapeCurl(token)}"`,
+    `form = "file=@${escapeCurl(filePath)}"`,
+  ].join("\n");
+  const res = spawnSync(
+    "curl",
+    [
+      "--silent",
+      "--show-error",
+      "--http1.1",
+      "--connect-timeout",
+      "30",
+      "--max-time",
+      "240",
+      "--retry",
+      "2",
+      "--retry-delay",
+      "3",
+      "-w",
+      "\n%{http_code}",
+      "-X",
+      "POST",
+      "-K",
+      "-",
+    ],
+    { input: config, encoding: "utf8" },
+  );
+  if (res.error) throw res.error;
+  const output = (res.stdout || "").trimEnd();
+  const splitAt = output.lastIndexOf("\n");
+  const body = splitAt >= 0 ? output.slice(0, splitAt) : "";
+  const status = Number(splitAt >= 0 ? output.slice(splitAt + 1) : output);
+  if (res.status !== 0 || !Number.isFinite(status) || status < 200 || status >= 300) {
+    throw new Error(
+      `上传 Gitee 附件 ${fileName} 失败 (exit=${res.status}, http=${status || "?"})：${(body || res.stderr || "").slice(0, 300)}`,
+    );
   }
-  return res.json;
+  try {
+    return body ? JSON.parse(body) : {};
+  } catch {
+    return {};
+  }
 }
 
 async function main() {
