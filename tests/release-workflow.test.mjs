@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { validateReleaseVersion } from "../scripts/check-release-version.mjs";
 import { resolveSigningConfig } from "../scripts/sign-notarize-macos.mjs";
+import { buildGiteeReleasePayload } from "../scripts/sync-gitee-release.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
@@ -105,4 +106,23 @@ test("GitHub Actions 发布工作流覆盖三端架构、签名公证、校验�
   assert.match(yaml, /APPLE_API_KEY_ID/);
   assert.match(yaml, /SHA256SUMS\.txt/);
   assert.match(yaml, /--draft/);
+});
+
+test("Gitee 镜像工作流与 Release 负载校验：自动同步主分支、标签与发行附件", () => {
+  const mirrorYaml = readFileSync(join(root, ".github", "workflows", "mirror-gitee.yml"), "utf8");
+  assert.match(mirrorYaml, /GITEE_ACCESS_TOKEN/);
+  assert.match(mirrorYaml, /gitee\.com/);
+  assert.match(mirrorYaml, /scripts\/sync-gitee-release\.mjs/);
+  assert.match(mirrorYaml, /types:\s*\n\s*- published/);
+
+  const payload = buildGiteeReleasePayload({
+    tag: "v0.1.0-alpha.1",
+    title: "FolderWeave 0.1.0-alpha.1",
+    body: "测试版说明",
+    prerelease: true,
+    targetCommitish: "main",
+  });
+  assert.equal(payload.tag_name, "v0.1.0-alpha.1");
+  assert.equal(payload.prerelease, true);
+  assert.throws(() => buildGiteeReleasePayload({ tag: "0.1.0" }), /无效的发布标签/);
 });
