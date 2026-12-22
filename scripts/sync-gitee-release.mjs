@@ -11,6 +11,32 @@ function requireEnv(name) {
   return value;
 }
 
+export function buildGiteeReleaseNotesWithMirrors({
+  tag,
+  body,
+  cnbRepo = "code-bird/FolderWeave",
+  githubRepo = "lshaofan/FolderWeave",
+}) {
+  const cnbReleaseUrl = `https://cnb.cool/${cnbRepo}/-/releases/tag/${encodeURIComponent(tag)}`;
+  const githubReleaseUrl = `https://github.com/${githubRepo}/releases/tag/${encodeURIComponent(tag)}`;
+  const mirrorHeader = [
+    "## 安装包直链下载（免验证码）",
+    "",
+    `- **国内高速直链（CNB 镜像，推荐）**：${cnbReleaseUrl}`,
+    `- **国际官方源（GitHub Releases）**：${githubReleaseUrl}`,
+    "",
+    "> 说明：Gitee 仅作为国内源码镜像与版本公告页；三端安装包统一托管于 CNB（国内免验证直链）与 GitHub Releases。",
+    "",
+    "---",
+    "",
+  ].join("\n");
+  const trimmedBody = (body || "").trim();
+  if (trimmedBody.includes(cnbReleaseUrl)) {
+    return trimmedBody;
+  }
+  return trimmedBody ? `${mirrorHeader}${trimmedBody}` : mirrorHeader.trimEnd();
+}
+
 export function buildGiteeReleasePayload({ tag, title, body, prerelease, targetCommitish }) {
   if (!tag || !tag.startsWith("v")) {
     throw new Error(`无效的发布标签：${tag}`);
@@ -18,7 +44,10 @@ export function buildGiteeReleasePayload({ tag, title, body, prerelease, targetC
   return {
     tag_name: tag,
     name: title || `FolderWeave ${tag.slice(1)}`,
-    body: body || `织档 ${tag} 国内镜像发行版（自动同步自 GitHub Releases）。`,
+    body: buildGiteeReleaseNotesWithMirrors({
+      tag,
+      body: body || `织档 ${tag} 国内镜像发行版（自动同步自 GitHub Releases）。`,
+    }),
     prerelease: Boolean(prerelease),
     target_commitish: targetCommitish || "main",
   };
@@ -130,10 +159,7 @@ async function uploadAttachFile({ owner, repo, token, releaseId, filePath }) {
 
 async function main() {
   const [assetsDirArg] = process.argv.slice(2);
-  if (!assetsDirArg) {
-    throw new Error("用法：node scripts/sync-gitee-release.mjs <安装包目录>");
-  }
-  const assetsDir = resolve(assetsDirArg);
+  const syncAttachments = process.env.GITEE_SYNC_ATTACHMENTS === "true";
   const owner = process.env.GITEE_OWNER?.trim() || "lshaofan";
   const repo = process.env.GITEE_REPO?.trim() || "folder-weave";
   const token = requireEnv("GITEE_TOKEN");
@@ -144,6 +170,20 @@ async function main() {
   const notesPath = process.env.RELEASE_NOTES_FILE?.trim();
   const body = notesPath ? readFileSync(notesPath, "utf8") : (process.env.RELEASE_BODY ?? "");
 
+  const payload = buildGiteeReleasePayload({ tag, title, body, prerelease, targetCommitish });
+  const release = await ensureRelease({ owner, repo, token, payload });
+  const releaseId = release.id;
+  console.log(`Gitee Release 已就绪：https://gitee.com/${owner}/${repo}/releases/tag/${tag} (id=${releaseId})`);
+
+  if (!syncAttachments) {
+    console.log("已按默认策略跳过 Gitee 二进制附件上传（安装包直链托管于 CNB 与 GitHub Releases）。");
+    return;
+  }
+
+  if (!assetsDirArg) {
+    throw new Error("启用 GITEE_SYNC_ATTACHMENTS=true 时需传入安装包目录参数");
+  }
+  const assetsDir = resolve(assetsDirArg);
   const files = readdirSync(assetsDir)
     .filter((name) => !name.startsWith("."))
     .sort()
@@ -151,11 +191,6 @@ async function main() {
   if (files.length === 0) {
     throw new Error(`未在目录 ${assetsDir} 中找到可上传的安装包文件。`);
   }
-
-  const payload = buildGiteeReleasePayload({ tag, title, body, prerelease, targetCommitish });
-  const release = await ensureRelease({ owner, repo, token, payload });
-  const releaseId = release.id;
-  console.log(`Gitee Release 已就绪：https://gitee.com/${owner}/${repo}/releases/tag/${tag} (id=${releaseId})`);
 
   const existingFiles = await listAttachFiles({ owner, repo, token, releaseId });
   const existingByName = new Map(existingFiles.map((item) => [item.name, item.id]));

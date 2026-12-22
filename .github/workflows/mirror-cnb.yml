@@ -1,0 +1,138 @@
+name: Mirror to CNB
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+    tags:
+      - "v*"
+  release:
+    types:
+      - published
+  workflow_dispatch:
+    inputs:
+      sync_release_tag:
+        description: "可选：同步指定 GitHub Release 标签的安装包到 CNB Releases（例如 v0.1.0-alpha.1；留空仅同步代码与标签）"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mirror-cnb-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  mirror-git:
+    name: Mirror Git Branches & Tags to CNB
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check CNB token availability
+        id: check
+        env:
+          HAS_TOKEN: ${{ secrets.CNB_TOKEN != '' }}
+        run: |
+          if [ "$HAS_TOKEN" != "true" ]; then
+            echo "未配置 CNB_TOKEN Secret，跳过 CNB 镜像同步。"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout full Git history
+        if: steps.check.outputs.ready == 'true'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Push main, develop and release tags to CNB
+        if: steps.check.outputs.ready == 'true'
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          CNB_REPO: code-bird/FolderWeave
+        run: |
+          ASKPASS="$(mktemp)"
+          trap 'rm -f "$ASKPASS"' EXIT
+          chmod 700 "$ASKPASS"
+          cat <<'EOF' > "$ASKPASS"
+          #!/usr/bin/env bash
+          case "$1" in
+            *Username*) printf '%s\n' "cnb" ;;
+            *) printf '%s\n' "$CNB_TOKEN" ;;
+          esac
+          EOF
+          export GIT_ASKPASS="$ASKPASS"
+          export GIT_TERMINAL_PROMPT=0
+          REMOTE_URL="https://cnb.cool/${CNB_REPO}.git"
+          git fetch origin main develop --tags
+          for branch in main develop; do
+            if git show-ref --verify --quiet "refs/remotes/origin/${branch}"; then
+              git push "$REMOTE_URL" "refs/remotes/origin/${branch}:refs/heads/${branch}" --force-with-lease \
+                || git push "$REMOTE_URL" "refs/remotes/origin/${branch}:refs/heads/${branch}"
+            fi
+          done
+          git push "$REMOTE_URL" --tags
+
+  mirror-release:
+    name: Mirror Release & Installers to CNB
+    needs: mirror-git
+    if: ${{ github.event_name == 'release' || inputs.sync_release_tag != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check CNB token availability
+        id: check
+        env:
+          HAS_TOKEN: ${{ secrets.CNB_TOKEN != '' }}
+        run: |
+          if [ "$HAS_TOKEN" != "true" ]; then
+            echo "未配置 CNB_TOKEN Secret，跳过 CNB Release 同步。"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        if: steps.check.outputs.ready == 'true'
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        if: steps.check.outputs.ready == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Download GitHub Release metadata and assets
+        if: steps.check.outputs.ready == 'true'
+        id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_TAG: ${{ github.event.release.tag_name || inputs.sync_release_tag }}
+        run: |
+          mkdir -p cnb-assets
+          gh release download "$TARGET_TAG" --dir cnb-assets --clobber
+          gh release view "$TARGET_TAG" --json name,body,isPrerelease,targetCommitish > release-meta.json
+          node -e '
+            const fs = require("fs");
+            const meta = JSON.parse(fs.readFileSync("release-meta.json", "utf8"));
+            fs.writeFileSync("release-notes.md", meta.body || "", "utf8");
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, [
+              `tag=${process.env.TARGET_TAG}`,
+              `title=${meta.name || ""}`,
+              `prerelease=${Boolean(meta.isPrerelease)}`,
+              `target=${meta.targetCommitish || "main"}`,
+            ].join("\n") + "\n");
+          '
+
+      - name: Sync Release and installers to CNB
+        if: steps.check.outputs.ready == 'true'
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          CNB_REPO: code-bird/FolderWeave
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          RELEASE_TITLE: ${{ steps.meta.outputs.title }}
+          RELEASE_PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+          RELEASE_TARGET: ${{ steps.meta.outputs.target }}
+          RELEASE_NOTES_FILE: release-notes.md
+        run: node scripts/sync-cnb-release.mjs cnb-assets
