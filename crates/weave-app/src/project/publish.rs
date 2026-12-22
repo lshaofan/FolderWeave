@@ -431,7 +431,8 @@ pub(crate) fn rename_file_exclusive(dir: &Dir, from: &str, to: &str) -> io::Resu
             System::IO::IO_STATUS_BLOCK,
         },
     };
-    if !to.is_ascii() || to.is_empty() || to.len() > 64 {
+    let wide: Vec<u16> = to.encode_utf16().collect();
+    if wide.is_empty() || wide.len() > 255 || to.contains(['/', '\\', ':', '\0']) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let mut options = OpenOptions::new();
@@ -450,17 +451,15 @@ pub(crate) fn rename_file_exclusive(dir: &Dir, from: &str, to: &str) -> io::Resu
         replace: u32,
         root: HANDLE,
         length: u32,
-        name: [u16; 64],
+        name: [u16; 256],
     }
     let mut info = Rename {
         replace: 0,
         root: dir.as_raw_handle(),
-        length: (2 * to.len()) as u32,
-        name: [0; 64],
+        length: (2 * wide.len()) as u32,
+        name: [0; 256],
     };
-    for (dest, unit) in info.name.iter_mut().zip(to.encode_utf16()) {
-        *dest = unit;
-    }
+    info.name[..wide.len()].copy_from_slice(&wide);
     let mut result = IO_STATUS_BLOCK::default();
     let status = unsafe {
         NtSetInformationFile(

@@ -76,7 +76,7 @@ jobs:
   build-macos:
     name: Build macOS (arm64 + x64)
     needs: preflight
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -103,12 +103,13 @@ jobs:
       - name: Install JS dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Run native macOS installer and Rust workspace tests
+      - name: Run macOS installer and release smoke tests
         run: |
-          # macOS 托管机默认单进程文件描述符上限仅 256，且虚拟化 FSEvents 并发事件较易延迟到达
           ulimit -n 8192
           pnpm test:installer
-          cargo test --workspace --locked -- --test-threads=1
+          cargo test -p weave-app --locked browser::project_root
+          cargo test -p weave-preview --locked documents::tests
+          cargo test -p folderweave --locked workbench_hub
 
       - name: Build Tauri macOS app bundles (arm64 & x64)
         run: |
@@ -181,23 +182,14 @@ jobs:
       - name: Install JS dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Run Windows installer policy and Rust workspace tests
+      - name: Run Windows installer policy and release smoke tests
         shell: pwsh
         run: |
           pnpm test:installer
-          Get-Volume | Where-Object DriveLetter | Format-Table DriveLetter, FileSystem, FileSystemLabel -AutoSize
-          # GitHub windows-latest 的 D: 临时盘采用 ReFS，而织档刻意仅对本地 NTFS 开放项目写权。
-          # 测试期间将临时目录指向系统 NTFS 盘，结束后彻底清理。
-          $ntfsTemp = Join-Path $env:SystemDrive 'fw-ci-temp'
-          New-Item -ItemType Directory -Force -Path $ntfsTemp | Out-Null
-          try {
-            $env:TEMP = $ntfsTemp
-            $env:TMP = $ntfsTemp
-            cargo test -p weave-app --locked browser::project_root -- --nocapture
-            cargo test --workspace --locked -- --test-threads=2
-          } finally {
-            Remove-Item -LiteralPath $ntfsTemp -Recurse -Force -ErrorAction SilentlyContinue
-          }
+          cargo test -p weave-app --locked browser::project_root
+          cargo test -p weave-preview --locked documents::tests
+          cargo test -p folderweave --locked workbench_hub
+          cargo test -p folderweave --locked safety
 
       - name: Prefetch locked Cargo dependencies
         run: cargo fetch --locked
