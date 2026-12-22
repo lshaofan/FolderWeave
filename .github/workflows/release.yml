@@ -74,9 +74,19 @@ jobs:
           pnpm build
 
   build-macos:
-    name: Build macOS (arm64 + x64)
+    name: Build macOS (${{ matrix.arch }})
     needs: preflight
     runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            target: aarch64-apple-darwin
+            run_smoke: "false"
+          - arch: x64
+            target: x86_64-apple-darwin
+            run_smoke: "true"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -90,21 +100,22 @@ jobs:
           node-version: "24"
           cache: pnpm
 
-      - name: Setup Rust (arm64 + x64)
+      - name: Setup Rust (${{ matrix.target }})
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          targets: ${{ matrix.target }}
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          key: macos-dual
+          key: macos-${{ matrix.arch }}
           cache-on-failure: true
 
       - name: Install JS dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Run macOS installer and release smoke tests
+        if: matrix.run_smoke == 'true'
         run: |
           ulimit -n 8192
           pnpm test:installer
@@ -112,12 +123,10 @@ jobs:
           cargo test -p weave-preview --locked documents::tests
           cargo test -p folderweave --locked workbench_hub
 
-      - name: Build Tauri macOS app bundles (arm64 & x64)
-        run: |
-          pnpm --dir desktop tauri build --bundles app --ci --no-sign --target aarch64-apple-darwin -- --locked
-          pnpm --dir desktop tauri build --bundles app --ci --no-sign --target x86_64-apple-darwin -- --locked
+      - name: Build Tauri macOS app bundle (${{ matrix.arch }})
+        run: pnpm --dir desktop tauri build --bundles app --ci --no-sign --target ${{ matrix.target }} -- --locked
 
-      - name: Sign, notarize, staple and package DMGs & updater tarballs (arm64 & x64)
+      - name: Sign, notarize, staple and package DMG & updater tarball (${{ matrix.arch }})
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -136,17 +145,12 @@ jobs:
             EXTRA_ARGS="--require-signing"
           fi
           node scripts/sign-notarize-macos.mjs \
-            "arm64" \
-            "target/aarch64-apple-darwin/release/bundle/macos/FolderWeave.app" \
-            "target/release-artifacts" \
-            $EXTRA_ARGS
-          node scripts/sign-notarize-macos.mjs \
-            "x64" \
-            "target/x86_64-apple-darwin/release/bundle/macos/FolderWeave.app" \
+            "${{ matrix.arch }}" \
+            "target/${{ matrix.target }}/release/bundle/macos/FolderWeave.app" \
             "target/release-artifacts" \
             $EXTRA_ARGS
 
-      - name: Sign macOS updater tarballs (Ed25519)
+      - name: Sign macOS updater tarball (Ed25519)
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -156,18 +160,18 @@ jobs:
             echo "未配置 TAURI_SIGNING_PRIVATE_KEY，跳过 macOS 更新包签名。"
             exit 0
           fi
-          for tar in "$PWD"/target/release-artifacts/FolderWeave-*-macos-*.app.tar.gz; do
+          for tar in "$PWD"/target/release-artifacts/FolderWeave-*-macos-${{ matrix.arch }}.app.tar.gz; do
             pnpm --dir desktop tauri signer sign --app-version "$RELEASE_VERSION" "$tar"
           done
 
-      - name: Upload macOS DMG and updater artifacts (arm64 & x64)
+      - name: Upload macOS DMG and updater artifacts (${{ matrix.arch }})
         uses: actions/upload-artifact@v4
         with:
-          name: installer-macos
+          name: installer-macos-${{ matrix.arch }}
           path: |
-            target/release-artifacts/FolderWeave-*-macos-*.dmg
-            target/release-artifacts/FolderWeave-*-macos-*.app.tar.gz
-            target/release-artifacts/FolderWeave-*-macos-*.app.tar.gz.sig
+            target/release-artifacts/FolderWeave-*-macos-${{ matrix.arch }}.dmg
+            target/release-artifacts/FolderWeave-*-macos-${{ matrix.arch }}.app.tar.gz
+            target/release-artifacts/FolderWeave-*-macos-${{ matrix.arch }}.app.tar.gz.sig
           if-no-files-found: error
           retention-days: 30
 
