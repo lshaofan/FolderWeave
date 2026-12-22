@@ -1,0 +1,19 @@
+织档 (FolderWeave)
+Copyright 2026 Yili Green Bird Network Technology Co. Ltd
+
+This product includes software developed by Yili Green Bird Network Technology Co. Ltd
+(https://github.com/lshaofan/FolderWeave).
+
+Trademarks:
+"织档", "FolderWeave", and the FolderWeave logo icons under desktop/src-tauri/icons/
+are trademarks or original brand assets of Yili Green Bird Network Technology Co. Ltd.
+The Apache License 2.0 does not grant permission to use these trade names, trademarks,
+or brand marks to imply official endorsement or to distribute unofficial builds as
+official FolderWeave releases.
+
+Third-Party Notices:
+This project depends on open-source Rust crates (Cargo.lock) and JavaScript packages
+(pnpm-lock.yaml), including unmodified MPL-2.0 crates (option-ext, cssparser,
+cssparser-macros, dtoa-short, selectors) combined under MPL-2.0 Section 3.3 and
+permissively licensed components (MIT, Apache-2.0, ISC, BSD, Zlib). See
+docs/license-audit.md for the full dependency audit.
