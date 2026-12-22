@@ -295,8 +295,8 @@ impl Desktop {
         inner
             .preview_tokens
             .push((token.clone(), path, mime.to_owned()));
-        if inner.preview_tokens.len() > 64 {
-            let excess = inner.preview_tokens.len() - 64;
+        if inner.preview_tokens.len() > 256 {
+            let excess = inner.preview_tokens.len() - 256;
             inner.preview_tokens.drain(0..excess);
         }
         format_preview_protocol_url(&token)

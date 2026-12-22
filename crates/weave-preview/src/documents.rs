@@ -1934,6 +1934,52 @@ fn decode_xml_entities(input: &str) -> String {
         .replace("&amp;", "&")
 }
 
+fn decode_xml_entities_full(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(&rest[..amp]);
+        let after = &rest[amp + 1..];
+        if let Some(semi) = after.find(';') {
+            let entity = &after[..semi];
+            let decoded = match entity {
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "quot" => Some('"'),
+                "apos" => Some('\''),
+                "amp" => Some('&'),
+                _ if entity.starts_with("#x") || entity.starts_with("#X") => {
+                    u32::from_str_radix(&entity[2..], 16)
+                        .ok()
+                        .and_then(char::from_u32)
+                }
+                _ if entity.starts_with('#') => {
+                    entity[1..].parse::<u32>().ok().and_then(char::from_u32)
+                }
+                _ => None,
+            };
+            if let Some(ch) = decoded {
+                out.push(ch);
+                rest = &after[semi + 1..];
+                continue;
+            }
+        }
+        out.push('&');
+        rest = after;
+    }
+    out.push_str(rest);
+    out.replace("_x000A_", "\n").replace("_x000D_", "")
+}
+
+/// 纯 Rust 离线快速提取 ZIP 容器类 Office/OFD 文档的工作表预览。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OfficeSheetPreview {
+    pub name: String,
+    pub rows: Vec<Vec<String>>,
+    pub total_rows: usize,
+}
+
 /// 纯 Rust 离线快速提取 ZIP 容器类 Office/OFD 文档的文本或表格内容（带防炸弹解压上限）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1942,6 +1988,10 @@ pub struct OfficeQuickPreview {
     pub pages: Vec<DocumentPage>,
     pub rows: Vec<Vec<String>>,
     pub total_rows: usize,
+    #[serde(default)]
+    pub sheets: Vec<OfficeSheetPreview>,
+    #[serde(default)]
+    pub default_sheet_index: usize,
     pub warnings: Vec<String>,
 }
 
@@ -1955,6 +2005,504 @@ fn read_zip_entry_capped(
     let mut buf = Vec::new();
     file.take(cap).read_to_end(&mut buf).ok()?;
     Some(String::from_utf8_lossy(&buf).into_owned())
+}
+
+fn read_zip_entry_ci(
+    archive: &mut zip::ZipArchive<std::io::Cursor<&[u8]>>,
+    target: &str,
+    cap: u64,
+) -> Option<String> {
+    if let Some(exact) = read_zip_entry_capped(archive, target, cap) {
+        return Some(exact);
+    }
+    let normalized = target.trim_start_matches('/').to_ascii_lowercase();
+    let matched = (0..archive.len())
+        .filter_map(|i| archive.by_index(i).ok().map(|f| f.name().to_owned()))
+        .find(|n| n.trim_start_matches('/').to_ascii_lowercase() == normalized)?;
+    read_zip_entry_capped(archive, &matched, cap)
+}
+
+fn xml_attr_value(tag_head: &str, attr_name: &str) -> Option<String> {
+    let bytes = tag_head.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        while i < bytes.len() && !bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        let name_start = i;
+        while i < bytes.len()
+            && !bytes[i].is_ascii_whitespace()
+            && bytes[i] != b'='
+            && bytes[i] != b'/'
+            && bytes[i] != b'>'
+        {
+            i += 1;
+        }
+        let name = &tag_head[name_start..i];
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= bytes.len() || bytes[i] != b'=' {
+            continue;
+        }
+        i += 1;
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= bytes.len() || (bytes[i] != b'"' && bytes[i] != b'\'') {
+            continue;
+        }
+        let quote = bytes[i];
+        i += 1;
+        let val_start = i;
+        while i < bytes.len() && bytes[i] != quote {
+            i += 1;
+        }
+        let raw_val = &tag_head[val_start..i];
+        if i < bytes.len() {
+            i += 1;
+        }
+        let local_name = name.rsplit(':').next().unwrap_or(name);
+        if name == attr_name || local_name == attr_name {
+            return Some(decode_xml_entities_full(raw_val));
+        }
+    }
+    None
+}
+
+/// 按本地标签名（兼容无前缀与任意命名空间前缀如 `x:row`）迭代 XML 元素，返回 `(开标签头, 内部文本)`。
+fn iter_xml_elements_by_local<'a>(xml: &'a str, local_name: &str) -> Vec<(&'a str, &'a str)> {
+    let mut out = Vec::new();
+    let bytes = xml.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let Some(rel_lt) = xml[i..].find('<') else {
+            break;
+        };
+        let lt = i + rel_lt;
+        let after_lt = lt + 1;
+        if after_lt >= bytes.len() {
+            break;
+        }
+        if bytes[after_lt] == b'/' || bytes[after_lt] == b'!' || bytes[after_lt] == b'?' {
+            i = after_lt + 1;
+            continue;
+        }
+        let mut name_end = after_lt;
+        while name_end < bytes.len()
+            && !bytes[name_end].is_ascii_whitespace()
+            && bytes[name_end] != b'>'
+            && bytes[name_end] != b'/'
+        {
+            name_end += 1;
+        }
+        let full_tag = &xml[after_lt..name_end];
+        let matched_local = full_tag.rsplit(':').next().unwrap_or(full_tag);
+        if matched_local != local_name {
+            i = name_end;
+            continue;
+        }
+        let Some(rel_gt) = xml[name_end..].find('>') else {
+            break;
+        };
+        let gt = name_end + rel_gt;
+        let open_head = &xml[after_lt..gt];
+        if open_head.trim_end().ends_with('/') {
+            out.push((open_head, ""));
+            i = gt + 1;
+            continue;
+        }
+        let close_pat = format!("</{full_tag}>");
+        if let Some(rel_close) = xml[gt + 1..].find(&close_pat) {
+            let body_end = gt + 1 + rel_close;
+            out.push((open_head, &xml[gt + 1..body_end]));
+            i = body_end + close_pat.len();
+        } else {
+            i = gt + 1;
+        }
+    }
+    out
+}
+
+fn strip_xml_elements_by_local(xml: &str, local_name: &str) -> String {
+    let mut out = String::with_capacity(xml.len());
+    let bytes = xml.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let Some(rel_lt) = xml[i..].find('<') else {
+            out.push_str(&xml[i..]);
+            break;
+        };
+        let lt = i + rel_lt;
+        out.push_str(&xml[i..lt]);
+        let after_lt = lt + 1;
+        if after_lt >= bytes.len()
+            || bytes[after_lt] == b'/'
+            || bytes[after_lt] == b'!'
+            || bytes[after_lt] == b'?'
+        {
+            out.push('<');
+            i = after_lt;
+            continue;
+        }
+        let mut name_end = after_lt;
+        while name_end < bytes.len()
+            && !bytes[name_end].is_ascii_whitespace()
+            && bytes[name_end] != b'>'
+            && bytes[name_end] != b'/'
+        {
+            name_end += 1;
+        }
+        let full_tag = &xml[after_lt..name_end];
+        let matched_local = full_tag.rsplit(':').next().unwrap_or(full_tag);
+        if matched_local != local_name {
+            out.push('<');
+            i = after_lt;
+            continue;
+        }
+        let Some(rel_gt) = xml[name_end..].find('>') else {
+            break;
+        };
+        let gt = name_end + rel_gt;
+        if xml[after_lt..gt].trim_end().ends_with('/') {
+            i = gt + 1;
+            continue;
+        }
+        let close_pat = format!("</{full_tag}>");
+        if let Some(rel_close) = xml[gt + 1..].find(&close_pat) {
+            i = gt + 1 + rel_close + close_pat.len();
+        } else {
+            i = gt + 1;
+        }
+    }
+    out
+}
+
+fn extract_xlsx_text_runs(xml: &str) -> String {
+    let cleaned = strip_xml_elements_by_local(xml, "rPh");
+    let mut text = String::new();
+    for (_, body) in iter_xml_elements_by_local(&cleaned, "t") {
+        text.push_str(&decode_xml_entities_full(body));
+    }
+    text
+}
+
+fn parse_xlsx_shared_strings(xml: &str) -> Vec<String> {
+    iter_xml_elements_by_local(xml, "si")
+        .into_iter()
+        .map(|(_, body)| extract_xlsx_text_runs(body))
+        .collect()
+}
+
+fn is_excel_date_format_code(code: &str) -> bool {
+    let mut stripped = String::with_capacity(code.len());
+    let mut in_quotes = false;
+    let mut in_bracket = false;
+    let mut escape = false;
+    for ch in code.chars() {
+        if escape {
+            escape = false;
+            continue;
+        }
+        if ch == '\\' {
+            escape = true;
+            continue;
+        }
+        if ch == '"' {
+            in_quotes = !in_quotes;
+            continue;
+        }
+        if in_quotes {
+            continue;
+        }
+        if ch == '[' {
+            in_bracket = true;
+            continue;
+        }
+        if ch == ']' {
+            in_bracket = false;
+            continue;
+        }
+        if !in_bracket {
+            stripped.push(ch.to_ascii_lowercase());
+        }
+    }
+    let has_date_token = stripped.contains("yy")
+        || stripped.contains('d')
+        || stripped.contains("年")
+        || stripped.contains("月");
+    let has_time_token = stripped.contains('h') || stripped.contains('s');
+    has_date_token || has_time_token
+}
+
+fn parse_xlsx_date_style_flags(styles_xml: &str) -> Vec<bool> {
+    let mut custom_date_ids = std::collections::HashSet::<u32>::new();
+    for (head, _) in iter_xml_elements_by_local(styles_xml, "numFmt") {
+        if let (Some(id_str), Some(code)) = (
+            xml_attr_value(head, "numFmtId"),
+            xml_attr_value(head, "formatCode"),
+        ) {
+            if let Ok(id) = id_str.parse::<u32>() {
+                if is_excel_date_format_code(&code) {
+                    custom_date_ids.insert(id);
+                }
+            }
+        }
+    }
+    let mut flags = Vec::new();
+    if let Some((_, cell_xfs_body)) = iter_xml_elements_by_local(styles_xml, "cellXfs")
+        .into_iter()
+        .next()
+    {
+        for (head, _) in iter_xml_elements_by_local(cell_xfs_body, "xf") {
+            let num_fmt_id = xml_attr_value(head, "numFmtId")
+                .and_then(|v| v.parse::<u32>().ok())
+                .unwrap_or(0);
+            let is_builtin_date = matches!(num_fmt_id, 14..=22 | 27..=36 | 45..=47 | 50..=58);
+            flags.push(is_builtin_date || custom_date_ids.contains(&num_fmt_id));
+        }
+    }
+    flags
+}
+
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = y + if m <= 2 { 1 } else { 0 };
+    (year, m as u32, d as u32)
+}
+
+fn format_excel_serial_date(raw: &str) -> Option<String> {
+    let serial: f64 = raw.trim().parse().ok()?;
+    if !serial.is_finite() || serial < 1.0 || serial > 2_958_465.0 {
+        return None;
+    }
+    let whole_days = serial.floor() as i64;
+    // Excel 1900 日期系统：序列 1 = 1900-01-01，且兼容 Lotus 1-2-3 把 1900 视作闰年的偏差（>60 需减 2，否则减 1）。
+    // 1900-01-01 距 Unix epoch (1970-01-01) 为 -25567 天。
+    let adjusted = if whole_days > 60 {
+        whole_days - 2
+    } else {
+        whole_days - 1
+    };
+    let unix_days = -25_567 + adjusted;
+    let (year, month, day) = civil_from_days(unix_days);
+    let frac = serial - serial.floor();
+    if frac > 1e-6 {
+        let total_secs = (frac * 86_400.0).round() as u32;
+        let hours = (total_secs / 3600) % 24;
+        let minutes = (total_secs % 3600) / 60;
+        Some(format!(
+            "{year:04}-{month:02}-{day:02} {hours:02}:{minutes:02}"
+        ))
+    } else {
+        Some(format!("{year:04}-{month:02}-{day:02}"))
+    }
+}
+
+fn parse_xlsx_col_index(cell_ref: &str) -> Option<usize> {
+    let mut col: usize = 0;
+    let mut seen = false;
+    for b in cell_ref.bytes() {
+        if b.is_ascii_alphabetic() {
+            seen = true;
+            col = col
+                .checked_mul(26)?
+                .checked_add((b.to_ascii_uppercase() - b'A') as usize + 1)?;
+        } else {
+            break;
+        }
+    }
+    if seen && col > 0 {
+        Some(col - 1)
+    } else {
+        None
+    }
+}
+
+fn normalize_xlsx_sheet_target(target: &str) -> String {
+    let cleaned = target.trim().replace('\\', "/");
+    if let Some(stripped) = cleaned.strip_prefix('/') {
+        stripped.to_owned()
+    } else if let Some(stripped) = cleaned.strip_prefix("../") {
+        stripped.to_owned()
+    } else if cleaned.starts_with("xl/") {
+        cleaned
+    } else {
+        format!("xl/{cleaned}")
+    }
+}
+
+fn resolve_xlsx_sheet_entries(
+    archive: &mut zip::ZipArchive<std::io::Cursor<&[u8]>>,
+    max_xml_bytes: u64,
+) -> Vec<(String, String)> {
+    let mut rel_targets = std::collections::HashMap::<String, String>::new();
+    if let Some(rels_xml) = read_zip_entry_ci(archive, "xl/_rels/workbook.xml.rels", max_xml_bytes)
+    {
+        for (head, _) in iter_xml_elements_by_local(&rels_xml, "Relationship") {
+            if let (Some(id), Some(target)) =
+                (xml_attr_value(head, "Id"), xml_attr_value(head, "Target"))
+            {
+                rel_targets.insert(id, normalize_xlsx_sheet_target(&target));
+            }
+        }
+    }
+
+    let mut ordered = Vec::new();
+    if let Some(wb_xml) = read_zip_entry_ci(archive, "xl/workbook.xml", max_xml_bytes) {
+        for (idx, (head, _)) in iter_xml_elements_by_local(&wb_xml, "sheet")
+            .into_iter()
+            .enumerate()
+        {
+            let name = xml_attr_value(head, "name").unwrap_or_else(|| format!("Sheet{}", idx + 1));
+            let rid = xml_attr_value(head, "id");
+            let path = rid
+                .and_then(|id| rel_targets.get(&id).cloned())
+                .unwrap_or_else(|| format!("xl/worksheets/sheet{}.xml", idx + 1));
+            ordered.push((name, path));
+        }
+    }
+
+    if !ordered.is_empty() {
+        return ordered;
+    }
+
+    let mut fallback: Vec<(usize, String)> = (0..archive.len())
+        .filter_map(|i| archive.by_index(i).ok().map(|f| f.name().to_owned()))
+        .filter(|n| {
+            let lower = n.to_ascii_lowercase();
+            lower.starts_with("xl/worksheets/sheet") && lower.ends_with(".xml")
+        })
+        .map(|n| {
+            let stem = n
+                .rsplit('/')
+                .next()
+                .unwrap_or("")
+                .trim_end_matches(".xml")
+                .trim_end_matches(".XML");
+            let num = stem
+                .trim_start_matches(|c: char| !c.is_ascii_digit())
+                .parse::<usize>()
+                .unwrap_or(usize::MAX);
+            (num, n)
+        })
+        .collect();
+    fallback.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    fallback
+        .into_iter()
+        .enumerate()
+        .map(|(idx, (_, path))| (format!("Sheet{}", idx + 1), path))
+        .collect()
+}
+
+fn parse_xlsx_sheet_rows(
+    sheet_xml: &str,
+    shared: &[String],
+    date_styles: &[bool],
+) -> (Vec<Vec<String>>, usize) {
+    const MAX_PREVIEW_ROWS: usize = 300;
+    const MAX_PREVIEW_COLS: usize = 60;
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    let mut total_rows = 0usize;
+
+    for (_, row_body) in iter_xml_elements_by_local(sheet_xml, "row") {
+        let mut cells: Vec<String> = Vec::new();
+        let mut next_col = 0usize;
+
+        for (cell_head, cell_body) in iter_xml_elements_by_local(row_body, "c") {
+            let col_idx = xml_attr_value(cell_head, "r")
+                .and_then(|r| parse_xlsx_col_index(&r))
+                .unwrap_or(next_col);
+            next_col = col_idx.saturating_add(1);
+            if col_idx >= MAX_PREVIEW_COLS {
+                continue;
+            }
+
+            let cell_type = xml_attr_value(cell_head, "t");
+            let style_idx = xml_attr_value(cell_head, "s").and_then(|v| v.parse::<usize>().ok());
+
+            let val = match cell_type.as_deref() {
+                Some("inlineStr") => {
+                    let is_body = iter_xml_elements_by_local(cell_body, "is")
+                        .into_iter()
+                        .next()
+                        .map(|(_, b)| b)
+                        .unwrap_or(cell_body);
+                    extract_xlsx_text_runs(is_body)
+                }
+                Some("s") => {
+                    let raw = iter_xml_elements_by_local(cell_body, "v")
+                        .into_iter()
+                        .map(|(_, b)| decode_xml_entities_full(b))
+                        .collect::<String>();
+                    raw.trim()
+                        .parse::<usize>()
+                        .ok()
+                        .and_then(|idx| shared.get(idx))
+                        .cloned()
+                        .unwrap_or(raw)
+                }
+                Some("b") => {
+                    let raw = iter_xml_elements_by_local(cell_body, "v")
+                        .into_iter()
+                        .map(|(_, b)| b.trim())
+                        .collect::<String>();
+                    match raw.as_str() {
+                        "1" => "TRUE".to_owned(),
+                        "0" => "FALSE".to_owned(),
+                        _ => raw,
+                    }
+                }
+                Some("str") | Some("e") => iter_xml_elements_by_local(cell_body, "v")
+                    .into_iter()
+                    .map(|(_, b)| decode_xml_entities_full(b))
+                    .collect::<String>(),
+                _ => {
+                    let raw = iter_xml_elements_by_local(cell_body, "v")
+                        .into_iter()
+                        .map(|(_, b)| decode_xml_entities_full(b))
+                        .collect::<String>();
+                    let is_date = style_idx
+                        .and_then(|idx| date_styles.get(idx))
+                        .copied()
+                        .unwrap_or(false);
+                    if is_date {
+                        format_excel_serial_date(&raw).unwrap_or(raw)
+                    } else {
+                        raw
+                    }
+                }
+            };
+
+            if cells.len() <= col_idx {
+                cells.resize(col_idx + 1, String::new());
+            }
+            cells[col_idx] = val;
+        }
+
+        while cells.last().is_some_and(|c| c.is_empty()) {
+            cells.pop();
+        }
+        if cells.iter().any(|c| !c.trim().is_empty()) {
+            total_rows += 1;
+            if rows.len() < MAX_PREVIEW_ROWS {
+                rows.push(cells);
+            }
+        }
+    }
+
+    (rows, total_rows)
 }
 
 fn extract_xml_tag_texts(xml: &str, open_tag: &str, close_tag: &str) -> Vec<String> {
@@ -1980,12 +2528,12 @@ fn extract_xml_tag_texts(xml: &str, open_tag: &str, close_tag: &str) -> Vec<Stri
 }
 
 pub fn extract_office_zip_preview(ext: &str, bytes: &[u8]) -> Option<OfficeQuickPreview> {
-    const MAX_XML_BYTES: u64 = 4 * 1024 * 1024;
+    const MAX_XML_BYTES: u64 = 16 * 1024 * 1024;
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
     let lower = ext.to_ascii_lowercase();
     match lower.as_str() {
         "docx" => {
-            let xml = read_zip_entry_capped(&mut archive, "word/document.xml", MAX_XML_BYTES)?;
+            let xml = read_zip_entry_ci(&mut archive, "word/document.xml", MAX_XML_BYTES)?;
             if let Ok(doc) = parse_word_xml(&xml) {
                 if !doc.pages.is_empty() && doc.pages.iter().any(|p| !p.text.trim().is_empty()) {
                     return Some(OfficeQuickPreview {
@@ -1993,6 +2541,8 @@ pub fn extract_office_zip_preview(ext: &str, bytes: &[u8]) -> Option<OfficeQuick
                         pages: doc.pages,
                         rows: Vec::new(),
                         total_rows: 0,
+                        sheets: Vec::new(),
+                        default_sheet_index: 0,
                         warnings: doc.warnings,
                     });
                 }
@@ -2024,62 +2574,49 @@ pub fn extract_office_zip_preview(ext: &str, bytes: &[u8]) -> Option<OfficeQuick
                 }],
                 rows: Vec::new(),
                 total_rows: 0,
+                sheets: Vec::new(),
+                default_sheet_index: 0,
                 warnings: vec![OFFICE_LAYOUT_DIFF_WARNING.to_owned()],
             })
         }
-        "xlsx" => {
+        "xlsx" | "xlsm" => {
             let shared: Vec<String> =
-                read_zip_entry_capped(&mut archive, "xl/sharedStrings.xml", MAX_XML_BYTES)
-                    .map(|xml| {
-                        xml.split("</si>")
-                            .map(|si| extract_xml_tag_texts(si, "<t", "</t>").join(""))
-                            .collect()
-                    })
+                read_zip_entry_ci(&mut archive, "xl/sharedStrings.xml", MAX_XML_BYTES)
+                    .map(|xml| parse_xlsx_shared_strings(&xml))
                     .unwrap_or_default();
-            let sheet_name = (0..archive.len())
-                .filter_map(|i| archive.by_index(i).ok().map(|f| f.name().to_owned()))
-                .find(|n| n.starts_with("xl/worksheets/sheet") && n.ends_with(".xml"))?;
-            let xml = read_zip_entry_capped(&mut archive, &sheet_name, MAX_XML_BYTES)?;
-            let mut rows: Vec<Vec<String>> = Vec::new();
-            let mut total_rows = 0usize;
-            for row_chunk in xml.split("<row ").skip(1) {
-                let row_body = row_chunk.split("</row>").next().unwrap_or(row_chunk);
-                let mut cells: Vec<String> = Vec::new();
-                for cell in row_body.split("<c ").skip(1).take(40) {
-                    let is_shared = cell.contains("t=\"s\"");
-                    let is_inline = cell.contains("t=\"inlineStr\"");
-                    let val = if is_inline {
-                        extract_xml_tag_texts(cell, "<t", "</t>").join("")
-                    } else {
-                        let raw = extract_xml_tag_texts(cell, "<v", "</v>").join("");
-                        if is_shared {
-                            raw.trim()
-                                .parse::<usize>()
-                                .ok()
-                                .and_then(|idx| shared.get(idx))
-                                .cloned()
-                                .unwrap_or(raw)
-                        } else {
-                            raw
-                        }
-                    };
-                    cells.push(val);
-                }
-                if cells.iter().any(|c| !c.trim().is_empty()) {
-                    total_rows += 1;
-                    if rows.len() < 200 {
-                        rows.push(cells);
-                    }
+            let date_styles: Vec<bool> =
+                read_zip_entry_ci(&mut archive, "xl/styles.xml", MAX_XML_BYTES)
+                    .map(|xml| parse_xlsx_date_style_flags(&xml))
+                    .unwrap_or_default();
+            let sheet_entries = resolve_xlsx_sheet_entries(&mut archive, MAX_XML_BYTES);
+            let mut sheets = Vec::new();
+            for (name, path) in sheet_entries.into_iter().take(32) {
+                if let Some(xml) = read_zip_entry_ci(&mut archive, &path, MAX_XML_BYTES) {
+                    let (rows, total_rows) = parse_xlsx_sheet_rows(&xml, &shared, &date_styles);
+                    sheets.push(OfficeSheetPreview {
+                        name,
+                        rows,
+                        total_rows,
+                    });
                 }
             }
-            if rows.is_empty() {
+            if sheets.is_empty() || sheets.iter().all(|s| s.rows.is_empty()) {
                 return None;
             }
+            // 优先自动聚焦到第一个包含数据行（> 1 行）的工作表，避免飞书/WPS 首个空模板表遮挡真实数据。
+            let default_sheet_index = sheets
+                .iter()
+                .position(|s| s.rows.len() > 1)
+                .or_else(|| sheets.iter().position(|s| !s.rows.is_empty()))
+                .unwrap_or(0);
+            let default_sheet = &sheets[default_sheet_index];
             Some(OfficeQuickPreview {
-                format: "xlsx".to_owned(),
+                format: lower,
                 pages: Vec::new(),
-                rows,
-                total_rows,
+                rows: default_sheet.rows.clone(),
+                total_rows: default_sheet.total_rows,
+                sheets,
+                default_sheet_index,
                 warnings: vec![OFFICE_LAYOUT_DIFF_WARNING.to_owned()],
             })
         }
@@ -2114,6 +2651,8 @@ pub fn extract_office_zip_preview(ext: &str, bytes: &[u8]) -> Option<OfficeQuick
                 pages,
                 rows: Vec::new(),
                 total_rows: 0,
+                sheets: Vec::new(),
+                default_sheet_index: 0,
                 warnings: vec![OFFICE_LAYOUT_DIFF_WARNING.to_owned()],
             })
         }
@@ -2143,11 +2682,289 @@ pub fn extract_office_zip_preview(ext: &str, bytes: &[u8]) -> Option<OfficeQuick
                 pages,
                 rows: Vec::new(),
                 total_rows: 0,
+                sheets: Vec::new(),
+                default_sheet_index: 0,
                 warnings: vec![SEAL_UNVERIFIED_WARNING.to_owned()],
             })
         }
         _ => None,
     }
+}
+
+fn extract_rtf_plain_text(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = String::new();
+    let mut i = 0usize;
+    let mut skip_depth: usize = 0;
+    let mut depth: usize = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'{' => {
+                depth += 1;
+                let ahead = &raw[i + 1..raw.len().min(i + 24)];
+                if skip_depth == 0
+                    && (ahead.starts_with("\\*")
+                        || ahead.starts_with("\\fonttbl")
+                        || ahead.starts_with("\\colortbl")
+                        || ahead.starts_with("\\stylesheet")
+                        || ahead.starts_with("\\info")
+                        || ahead.starts_with("\\pict"))
+                {
+                    skip_depth = depth;
+                }
+                i += 1;
+            }
+            b'}' => {
+                if skip_depth == depth {
+                    skip_depth = 0;
+                }
+                depth = depth.saturating_sub(1);
+                i += 1;
+            }
+            b'\\' => {
+                i += 1;
+                if i >= bytes.len() {
+                    break;
+                }
+                if skip_depth > 0 {
+                    i += 1;
+                    continue;
+                }
+                let next = bytes[i];
+                if matches!(next, b'\\' | b'{' | b'}') {
+                    out.push(next as char);
+                    i += 1;
+                } else if next == b'\'' && i + 2 < bytes.len() {
+                    if let Ok(code) = u8::from_str_radix(&raw[i + 1..i + 3], 16) {
+                        if (0x20..=0x7e).contains(&code) {
+                            out.push(code as char);
+                        }
+                    }
+                    i += 3;
+                } else if next.is_ascii_alphabetic() {
+                    let word_start = i;
+                    while i < bytes.len() && bytes[i].is_ascii_alphabetic() {
+                        i += 1;
+                    }
+                    let word = &raw[word_start..i];
+                    let sign_start = i;
+                    if i < bytes.len() && bytes[i] == b'-' {
+                        i += 1;
+                    }
+                    let num_start = i;
+                    while i < bytes.len() && bytes[i].is_ascii_digit() {
+                        i += 1;
+                    }
+                    let param = if i > num_start {
+                        raw[sign_start..i].parse::<i32>().ok()
+                    } else {
+                        None
+                    };
+                    if i < bytes.len() && bytes[i] == b' ' {
+                        i += 1;
+                    }
+                    match word {
+                        "par" | "line" => out.push('\n'),
+                        "tab" => out.push('\t'),
+                        "u" => {
+                            if let Some(n) = param {
+                                let code = if n < 0 { (n + 65536) as u32 } else { n as u32 };
+                                if let Some(ch) = char::from_u32(code) {
+                                    out.push(ch);
+                                }
+                                // 跳过 RTF \uN 后的 1 个占位替代字符（如 ?）
+                                if i < bytes.len()
+                                    && bytes[i] != b'\\'
+                                    && bytes[i] != b'{'
+                                    && bytes[i] != b'}'
+                                {
+                                    i += 1;
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                } else {
+                    i += 1;
+                }
+            }
+            b'\r' | b'\n' => i += 1,
+            _ => {
+                if skip_depth == 0 {
+                    if let Some(ch) = raw[i..].chars().next() {
+                        out.push(ch);
+                        i += ch.len_utf8();
+                        continue;
+                    }
+                }
+                i += 1;
+            }
+        }
+    }
+    out.lines()
+        .map(str::trim_end)
+        .filter(|l| !l.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn extract_html_like_text(raw: &str) -> String {
+    let mut cleaned = strip_xml_elements_by_local(raw, "style");
+    cleaned = strip_xml_elements_by_local(&cleaned, "script");
+    let mut out = String::with_capacity(cleaned.len().min(256 * 1024));
+    let mut in_tag = false;
+    let mut tag_buf = String::new();
+    for ch in cleaned.chars() {
+        if ch == '<' {
+            in_tag = true;
+            tag_buf.clear();
+            continue;
+        }
+        if ch == '>' && in_tag {
+            in_tag = false;
+            let lower = tag_buf.trim().to_ascii_lowercase();
+            if lower.starts_with("/p")
+                || lower.starts_with("/div")
+                || lower.starts_with("/tr")
+                || lower.starts_with("/li")
+                || lower.starts_with("br")
+                || lower.starts_with("/h")
+            {
+                out.push('\n');
+            }
+            continue;
+        }
+        if in_tag {
+            if tag_buf.len() < 16 {
+                tag_buf.push(ch);
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    decode_xml_entities_full(&out)
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn is_readable_doc_char(ch: char) -> bool {
+    matches!(ch, '\n' | '\r' | '\t' | ' '..='~')
+        || ('\u{3000}'..='\u{303F}').contains(&ch)
+        || ('\u{4E00}'..='\u{9FFF}').contains(&ch)
+        || ('\u{FF00}'..='\u{FFEF}').contains(&ch)
+        || ('\u{2010}'..='\u{203F}').contains(&ch)
+}
+
+fn extract_ole2_utf16_text(bytes: &[u8]) -> String {
+    let mut paragraphs: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut cjk_count = 0usize;
+    let mut alnum_count = 0usize;
+
+    let flush =
+        |current: &mut String, cjk: &mut usize, alnum: &mut usize, paragraphs: &mut Vec<String>| {
+            let trimmed = current.trim();
+            let meaningful = *cjk >= 2 || (*alnum >= 6 && trimmed.len() >= 8);
+            let is_ole_noise = trimmed.starts_with("Root Entry")
+                || trimmed.starts_with("WordDocument")
+                || trimmed.starts_with("1Table")
+                || trimmed.starts_with("0Table")
+                || trimmed.starts_with("CompObj")
+                || trimmed.starts_with("SummaryInformation")
+                || trimmed.starts_with("DocumentSummaryInformation")
+                || trimmed.starts_with("Microsoft Word")
+                || trimmed.starts_with("Normal");
+            if meaningful && !is_ole_noise && paragraphs.len() < 600 {
+                paragraphs.push(trimmed.to_owned());
+            }
+            current.clear();
+            *cjk = 0;
+            *alnum = 0;
+        };
+
+    // 扫描 UTF-16LE 连续可读正文段（Word 97-2003 中文文档正文以 UTF-16LE 存储）
+    for &chunk in bytes.as_chunks::<2>().0 {
+        let code = u16::from_le_bytes(chunk);
+        if code == 0x000D || code == 0x000B || code == 0x0007 {
+            flush(
+                &mut current,
+                &mut cjk_count,
+                &mut alnum_count,
+                &mut paragraphs,
+            );
+            continue;
+        }
+        if let Some(ch) = char::from_u32(code as u32) {
+            if is_readable_doc_char(ch) {
+                if ('\u{4E00}'..='\u{9FFF}').contains(&ch) {
+                    cjk_count += 1;
+                } else if ch.is_ascii_alphanumeric() {
+                    alnum_count += 1;
+                }
+                current.push(ch);
+                continue;
+            }
+        }
+        flush(
+            &mut current,
+            &mut cjk_count,
+            &mut alnum_count,
+            &mut paragraphs,
+        );
+    }
+    flush(
+        &mut current,
+        &mut cjk_count,
+        &mut alnum_count,
+        &mut paragraphs,
+    );
+    paragraphs.join("\n")
+}
+
+/// 纯 Rust 离线跨平台提取旧版 `.doc` / `.rtf`（含伪装为 `.doc` 的 DOCX/HTML/RTF 与 OLE2 二进制 Word 97-2003）。
+pub fn extract_legacy_doc_preview(bytes: &[u8]) -> Option<OfficeQuickPreview> {
+    if bytes.len() >= 4 && &bytes[..4] == b"PK\x03\x04" {
+        return extract_office_zip_preview("docx", bytes);
+    }
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(512)]);
+    let head_trimmed = head.trim_start();
+    let text = if head_trimmed.starts_with("{\\rtf") {
+        let raw = String::from_utf8_lossy(bytes);
+        extract_rtf_plain_text(&raw)
+    } else if head_trimmed.starts_with('<')
+        || head_trimmed
+            .to_ascii_lowercase()
+            .starts_with("mime-version:")
+    {
+        let raw = String::from_utf8_lossy(bytes);
+        extract_html_like_text(&raw)
+    } else if bytes.len() >= 8 && bytes[..8] == [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1] {
+        extract_ole2_utf16_text(bytes)
+    } else {
+        return None;
+    };
+
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(OfficeQuickPreview {
+        format: "doc".to_owned(),
+        pages: vec![DocumentPage {
+            page: 1,
+            text: trimmed.to_owned(),
+            width: DEFAULT_PAGE_WIDTH,
+            height: DEFAULT_PAGE_HEIGHT,
+        }],
+        rows: Vec::new(),
+        total_rows: 0,
+        sheets: Vec::new(),
+        default_sheet_index: 0,
+        warnings: vec![OFFICE_LAYOUT_DIFF_WARNING.to_owned()],
+    })
 }
 
 /// ZIP 中央目录条目清单与总条目数。
@@ -2473,5 +3290,154 @@ mod tests {
             format_xml("<root><child></root>").unwrap_err(),
             PreviewFormatError::InvalidSyntax { .. }
         ));
+    }
+
+    #[test]
+    fn xlsx_extracts_all_sheets_focuses_non_empty_data_sheet_and_handles_sparse_namespace_dates() {
+        use std::io::Write;
+        let mut cursor = std::io::Cursor::new(Vec::<u8>::new());
+        {
+            let mut writer = zip::ZipWriter::new(&mut cursor);
+            let opts = zip::write::SimpleFileOptions::default();
+
+            writer.start_file("xl/workbook.xml", opts).unwrap();
+            writer
+                .write_all(
+                    r#"<?xml version="1.0" encoding="UTF-8"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets>
+    <sheet name="数据表" sheetId="1" r:id="rId1"/>
+    <sheet name="客户服务明细" sheetId="2" r:id="rId2"/>
+  </sheets>
+</workbook>"#
+                        .as_bytes(),
+                )
+                .unwrap();
+
+            writer
+                .start_file("xl/_rels/workbook.xml.rels", opts)
+                .unwrap();
+            writer
+                .write_all(
+                    r#"<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="worksheets/sheet1.xml"/>
+  <Relationship Id="rId2" Target="/xl/worksheets/sheet2.xml"/>
+</Relationships>"#
+                        .as_bytes(),
+                )
+                .unwrap();
+
+            writer.start_file("xl/styles.xml", opts).unwrap();
+            writer
+                .write_all(
+                    r#"<?xml version="1.0" encoding="UTF-8"?>
+<styleSheet>
+  <numFmts count="1">
+    <numFmt numFmtId="164" formatCode="yyyy-mm-dd"/>
+  </numFmts>
+  <cellXfs count="2">
+    <xf numFmtId="0"/>
+    <xf numFmtId="164"/>
+  </cellXfs>
+</styleSheet>"#
+                        .as_bytes(),
+                )
+                .unwrap();
+
+            // 含空 <si/>、富文本与注音 <rPh>（注音不得拼进正文）
+            writer.start_file("xl/sharedStrings.xml", opts).unwrap();
+            writer
+                .write_all(
+                    r#"<?xml version="1.0" encoding="UTF-8"?>
+<sst>
+  <si><t>文本</t></si>
+  <si/>
+  <si><r><t>码鸟</t></r><r><t>客户 &amp; 服务</t></r><rPh sb="0" eb="1"><t>ignore</t></rPh></si>
+  <si><t>进行中</t></si>
+</sst>"#
+                        .as_bytes(),
+                )
+                .unwrap();
+
+            // Sheet1: 仅表头无数据（模拟飞书多维表首个空模板页）
+            writer.start_file("xl/worksheets/sheet1.xml", opts).unwrap();
+            writer
+                .write_all(
+                    r#"<?xml version="1.0" encoding="UTF-8"?>
+<worksheet><sheetData>
+  <row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="inlineStr"><is><t>单选</t></is></c></row>
+</sheetData></worksheet>"#
+                        .as_bytes(),
+                )
+                .unwrap();
+
+            // Sheet2: 含命名空间前缀 <x:row>/<x:c>、稀疏列跳列、公式字符串、布尔、日期序列号
+            writer.start_file("xl/worksheets/sheet2.xml", opts).unwrap();
+            writer
+                .write_all(
+                    r#"<?xml version="1.0" encoding="UTF-8"?>
+<x:worksheet xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><x:sheetData>
+  <x:row r="1">
+    <x:c r="A1" t="inlineStr"><x:is><x:t>客户名称</x:t></x:is></x:c>
+    <x:c r="B1" t="inlineStr"><x:is><x:t>状态</x:t></x:is></x:c>
+    <x:c r="C1" t="inlineStr"><x:is><x:t>备注</x:t></x:is></x:c>
+    <x:c r="D1" t="inlineStr"><x:is><x:t>有效</x:t></x:is></x:c>
+    <x:c r="E1" t="inlineStr"><x:is><x:t>签约日期</x:t></x:is></x:c>
+  </x:row>
+  <x:row r="2">
+    <x:c r="A2" t='s'><x:v>2</x:v></x:c>
+    <x:c r="B2" t="s"><x:v>3</x:v></x:c>
+    <x:c r="D2" t="b"><x:v>1</x:v></x:c>
+    <x:c r="E2" s="1"><x:v>46100</x:v></x:c>
+  </x:row>
+  <x:row>
+    <x:c r="A3" t="str"><x:v>季度续费</x:v></x:c>
+    <x:c r="C3" t="inlineStr"><x:is><x:t>跳过B列对齐C列</x:t></x:is></x:c>
+  </x:row>
+</x:sheetData></x:worksheet>"#
+                        .as_bytes(),
+                )
+                .unwrap();
+
+            writer.finish().unwrap();
+        }
+
+        let parsed = extract_office_zip_preview("xlsx", cursor.get_ref()).expect("parse xlsx");
+        assert_eq!(parsed.sheets.len(), 2);
+        assert_eq!(parsed.sheets[0].name, "数据表");
+        assert_eq!(parsed.sheets[0].rows.len(), 1);
+        assert_eq!(parsed.sheets[1].name, "客户服务明细");
+        assert_eq!(parsed.default_sheet_index, 1);
+        assert_eq!(parsed.rows.len(), 3);
+        assert_eq!(parsed.rows[1][0], "码鸟客户 & 服务");
+        assert_eq!(parsed.rows[1][1], "进行中");
+        assert_eq!(parsed.rows[1][2], "");
+        assert_eq!(parsed.rows[1][3], "TRUE");
+        assert_eq!(parsed.rows[1][4], "2026-03-19");
+        assert_eq!(parsed.rows[2][0], "季度续费");
+        assert_eq!(parsed.rows[2][1], "");
+        assert_eq!(parsed.rows[2][2], "跳过B列对齐C列");
+    }
+
+    #[test]
+    fn legacy_doc_extracts_rtf_html_and_ole2_utf16_text() {
+        let rtf = br#"{\rtf1\ansi {\fonttbl\f0 SimSun;} \u23567?\u31243?\u24207?\u32493?\u36153?\u21512?\u21516?\par 2025-01-20 }"#;
+        let parsed_rtf = extract_legacy_doc_preview(rtf).expect("parse rtf doc");
+        assert!(parsed_rtf.pages[0].text.contains("小程序续费合同"));
+        assert!(parsed_rtf.pages[0].text.contains("2025-01-20"));
+
+        let html_doc = "<html><head><style>body{color:red}</style></head><body><p>甲方：码鸟科技</p><p>服务期：一年</p></body></html>".as_bytes();
+        let parsed_html = extract_legacy_doc_preview(html_doc).expect("parse html doc");
+        assert!(parsed_html.pages[0].text.contains("甲方：码鸟科技"));
+        assert!(parsed_html.pages[0].text.contains("服务期：一年"));
+
+        let mut ole2 = vec![0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, 0x00, 0x00];
+        for ch in "小程序续费合同正文条款\r第二条：服务费用".encode_utf16() {
+            ole2.extend_from_slice(&ch.to_le_bytes());
+        }
+        let parsed_ole2 = extract_legacy_doc_preview(&ole2).expect("parse ole2 doc");
+        assert!(parsed_ole2.pages[0].text.contains("小程序续费合同正文条款"));
+        assert!(parsed_ole2.pages[0].text.contains("第二条：服务费用"));
     }
 }

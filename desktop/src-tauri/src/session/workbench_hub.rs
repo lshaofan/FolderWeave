@@ -3883,6 +3883,8 @@ impl Desktop {
             pages: Vec::new(),
             rows: Vec::new(),
             total_rows: None,
+            sheets: Vec::new(),
+            default_sheet_index: 0,
             archive_entries: Vec::new(),
             truncated: false,
             warnings: Vec::new(),
@@ -3920,16 +3922,10 @@ impl Desktop {
         }
 
         if ext == "pdf" {
+            // 直接签发流式预览地址交给系统原生 PDF 引擎渲染（零整文件读盘与全字节扫描，避免大扫描件卡顿数十秒）。
             let mut reply = base("pdf");
             reply.mime_type = Some("application/pdf".to_owned());
             reply.stream_url = Some(self.mint_preview_url(target.clone(), "application/pdf"));
-            if size_bytes <= 30 * 1024 * 1024 {
-                if let Ok(bytes) = fs::read(&target) {
-                    reply.page_count = weave_preview::documents::inspect_pdf_bytes(&bytes, None)
-                        .ok()
-                        .map(|doc| doc.page_count);
-                }
-            }
             return Ok(reply);
         }
 
@@ -4002,17 +3998,83 @@ impl Desktop {
             }
         }
 
-        if matches!(ext.as_str(), "docx" | "xlsx" | "pptx" | "ofd") {
+        if matches!(ext.as_str(), "doc" | "rtf") {
+            if size_bytes <= MAX_OFFICE_BYTES {
+                #[cfg(target_os = "macos")]
+                {
+                    if let Ok(output) = std::process::Command::new("/usr/bin/textutil")
+                        .args(["-convert", "txt", "-stdout", "--"])
+                        .arg(&target)
+                        .output()
+                    {
+                        if output.status.success() {
+                            let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+                            if !text.is_empty() {
+                                let mut reply = base("document");
+                                reply.page_count = Some(1);
+                                reply.pages = vec![HubPreviewDocPage { page: 1, text }];
+                                reply.warnings =
+                                    vec![weave_preview::documents::OFFICE_LAYOUT_DIFF_WARNING
+                                        .to_owned()];
+                                return Ok(reply);
+                            }
+                        }
+                    }
+                }
+                if let Ok(bytes) = fs::read(&target) {
+                    if let Some(parsed) =
+                        weave_preview::documents::extract_legacy_doc_preview(&bytes)
+                    {
+                        if !parsed.pages.is_empty() {
+                            let mut reply = base("document");
+                            reply.page_count = Some(parsed.pages.len());
+                            reply.pages = parsed
+                                .pages
+                                .into_iter()
+                                .map(|p| HubPreviewDocPage {
+                                    page: p.page,
+                                    text: p.text,
+                                })
+                                .collect();
+                            reply.warnings = parsed.warnings;
+                            return Ok(reply);
+                        }
+                    }
+                }
+            }
+            let mut reply = base("unsupported");
+            reply.summary = Some(
+                "当前旧版文档无法提取静态文本或体积较大，请点击上方「打开」使用桌面办公软件查看。"
+                    .to_owned(),
+            );
+            return Ok(reply);
+        }
+
+        if matches!(ext.as_str(), "docx" | "xlsx" | "xlsm" | "pptx" | "ofd") {
             if size_bytes <= MAX_OFFICE_BYTES {
                 if let Ok(bytes) = fs::read(&target) {
                     if let Some(parsed) =
                         weave_preview::documents::extract_office_zip_preview(&ext, &bytes)
                     {
-                        if !parsed.rows.is_empty() {
+                        if !parsed.rows.is_empty() || !parsed.sheets.is_empty() {
                             let mut reply = base("table");
                             reply.total_rows = Some(parsed.total_rows);
                             reply.truncated = parsed.total_rows > parsed.rows.len();
                             reply.rows = parsed.rows;
+                            reply.default_sheet_index = parsed.default_sheet_index;
+                            reply.sheets = parsed
+                                .sheets
+                                .into_iter()
+                                .map(|sheet| {
+                                    let truncated = sheet.total_rows > sheet.rows.len();
+                                    HubPreviewSheet {
+                                        name: sheet.name,
+                                        rows: sheet.rows,
+                                        total_rows: sheet.total_rows,
+                                        truncated,
+                                    }
+                                })
+                                .collect();
                             reply.warnings = parsed.warnings;
                             return Ok(reply);
                         }
@@ -4873,6 +4935,15 @@ pub struct HubPreviewDocPage {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct HubPreviewSheet {
+    pub name: String,
+    pub rows: Vec<Vec<String>>,
+    pub total_rows: usize,
+    pub truncated: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HubFilePreviewReply {
     pub folder_id: String,
     pub rel_path: Vec<String>,
@@ -4892,6 +4963,8 @@ pub struct HubFilePreviewReply {
     pub pages: Vec<HubPreviewDocPage>,
     pub rows: Vec<Vec<String>>,
     pub total_rows: Option<usize>,
+    pub sheets: Vec<HubPreviewSheet>,
+    pub default_sheet_index: usize,
     pub archive_entries: Vec<HubArchiveEntry>,
     pub truncated: bool,
     pub warnings: Vec<String>,

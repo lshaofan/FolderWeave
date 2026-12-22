@@ -199,6 +199,43 @@ export function ProjectDetailView({
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const [panning, setPanning] = useState(false)
   const panOriginRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null)
+  const viewportRef = useRef<HTMLDivElement | null>(null)
+  const livePanRef = useRef(pan)
+  const liveZoomRef = useRef(zoom)
+  const transformRafRef = useRef<number | null>(null)
+  const wheelCommitTimerRef = useRef<number | null>(null)
+
+  // Keep imperative GPU transform refs synced whenever React state updates (e.g. zoom bar / focus node / reset)
+  useEffect(() => {
+    livePanRef.current = pan
+    liveZoomRef.current = zoom
+    if (viewportRef.current) {
+      viewportRef.current.style.transform = `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`
+    }
+  }, [pan, zoom])
+
+  const scheduleViewportTransform = () => {
+    if (transformRafRef.current !== null) return
+    transformRafRef.current = window.requestAnimationFrame(() => {
+      transformRafRef.current = null
+      const el = viewportRef.current
+      if (!el) return
+      const p = livePanRef.current
+      const z = liveZoomRef.current
+      el.style.transform = `translate3d(${p.x}px, ${p.y}px, 0) scale(${z})`
+    })
+  }
+
+  useEffect(() => {
+    return () => {
+      if (transformRafRef.current !== null) {
+        window.cancelAnimationFrame(transformRafRef.current)
+      }
+      if (wheelCommitTimerRef.current !== null) {
+        window.clearTimeout(wheelCommitTimerRef.current)
+      }
+    }
+  }, [])
 
   // Built-in collapsible right-side File & Folder Preview Drawer state
   const stageRef = useRef<HTMLDivElement | null>(null)
@@ -1562,14 +1599,23 @@ export function ProjectDetailView({
     e.preventDefault()
     e.currentTarget.setPointerCapture?.(e.pointerId)
     setPanning(true)
-    panOriginRef.current = { x: e.clientX, y: e.clientY, panX: pan.x, panY: pan.y }
+    panOriginRef.current = {
+      x: e.clientX,
+      y: e.clientY,
+      panX: livePanRef.current.x,
+      panY: livePanRef.current.y,
+    }
   }
 
   const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!panning || !panOriginRef.current) return
     const dx = e.clientX - panOriginRef.current.x
     const dy = e.clientY - panOriginRef.current.y
-    setPan({ x: panOriginRef.current.panX + dx, y: panOriginRef.current.panY + dy })
+    livePanRef.current = {
+      x: panOriginRef.current.panX + dx,
+      y: panOriginRef.current.panY + dy,
+    }
+    scheduleViewportTransform()
   }
 
   const handleStagePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1579,28 +1625,75 @@ export function ProjectDetailView({
       } catch {
         // ignore if not captured
       }
+      setPan({ ...livePanRef.current })
     }
     setPanning(false)
     panOriginRef.current = null
   }
 
-  const handleStageWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    const target = e.target as HTMLElement
-    // Allow normal scrolling inside card bodies or outline lists
-    if (target.closest('.hub-pcanvas-card-body, .hub-pcanvas-outline, .hub-pcanvas-file-bar')) {
-      return
+  // 非 passive 原生 wheel 监听：双指滑动/滚轮平移与捏合缩放直接写 GPU translate3d（零 React 重渲染，120fps 丝滑）
+  useEffect(() => {
+    if (viewMode !== 'canvas') return
+    const stage = stageRef.current
+    if (!stage) return
+
+    const canInnerScroll = (el: HTMLElement | null, dx: number, dy: number): boolean => {
+      if (!el) return false
+      const scrollY = Math.abs(dy) >= Math.abs(dx)
+      if (scrollY) {
+        if (el.scrollHeight <= el.clientHeight + 1) return false
+        if (dy < 0 && el.scrollTop <= 0) return false
+        if (dy > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1) return false
+        return true
+      }
+      if (el.scrollWidth <= el.clientWidth + 1) return false
+      if (dx < 0 && el.scrollLeft <= 0) return false
+      if (dx > 0 && el.scrollLeft + el.clientWidth >= el.scrollWidth - 1) return false
+      return true
     }
-    e.preventDefault()
-    if (e.ctrlKey || e.metaKey) {
-      const delta = e.deltaY < 0 ? 0.08 : -0.08
-      setZoom(z => Math.max(0.45, Math.min(1.6, Number((z + delta).toFixed(2)))))
-    } else {
-      setPan(prev => ({
-        x: prev.x - e.deltaX,
-        y: prev.y - e.deltaY,
-      }))
+
+    const onWheel = (e: WheelEvent) => {
+      const target = e.target as HTMLElement | null
+      const scrollable = target?.closest('.hub-pcanvas-card-body, .hub-pcanvas-outline, .hub-pcanvas-file-bar') as HTMLElement | null
+      if (!e.ctrlKey && !e.metaKey && canInnerScroll(scrollable, e.deltaX, e.deltaY)) {
+        return
+      }
+      e.preventDefault()
+
+      // 规范化不同设备/滚轮行模式下的 delta 像素值
+      const scaleFactor = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? stage.clientHeight : 1
+      const dx = e.deltaX * scaleFactor
+      const dy = e.deltaY * scaleFactor
+
+      if (e.ctrlKey || e.metaKey) {
+        // Mac 触控板捏合缩放 / Ctrl+滚轮：指数平滑连续缩放
+        const factor = Math.exp(-dy * 0.008)
+        const nextZoom = Math.max(0.45, Math.min(1.6, liveZoomRef.current * factor))
+        liveZoomRef.current = Number(nextZoom.toFixed(3))
+      } else {
+        livePanRef.current = {
+          x: livePanRef.current.x - dx,
+          y: livePanRef.current.y - dy,
+        }
+      }
+
+      scheduleViewportTransform()
+
+      if (wheelCommitTimerRef.current !== null) {
+        window.clearTimeout(wheelCommitTimerRef.current)
+      }
+      wheelCommitTimerRef.current = window.setTimeout(() => {
+        wheelCommitTimerRef.current = null
+        setPan({ ...livePanRef.current })
+        setZoom(Number(liveZoomRef.current.toFixed(2)))
+      }, 140)
     }
-  }
+
+    stage.addEventListener('wheel', onWheel, { passive: false })
+    return () => {
+      stage.removeEventListener('wheel', onWheel)
+    }
+  }, [viewMode])
 
   const handleInboxDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault()
@@ -1779,7 +1872,6 @@ export function ProjectDetailView({
           onPointerMove={handleStagePointerMove}
           onPointerUp={handleStagePointerUp}
           onPointerCancel={handleStagePointerUp}
-          onWheel={handleStageWheel}
           onDoubleClick={e => {
             const target = e.target as HTMLElement
             if (
@@ -1791,8 +1883,8 @@ export function ProjectDetailView({
               return
             }
             const rect = e.currentTarget.getBoundingClientRect()
-            const cx = Math.round((e.clientX - rect.left - pan.x) / zoom)
-            const cy = Math.round((e.clientY - rect.top - pan.y) / zoom)
+            const cx = Math.round((e.clientX - rect.left - livePanRef.current.x) / liveZoomRef.current)
+            const cy = Math.round((e.clientY - rect.top - livePanRef.current.y) / liveZoomRef.current)
             ctxHandlers.onCreateStickyNote(cx, cy)
           }}
           onContextMenu={e => {
@@ -1806,8 +1898,8 @@ export function ProjectDetailView({
             }
             e.preventDefault()
             const rect = e.currentTarget.getBoundingClientRect()
-            const cx = Math.round((e.clientX - rect.left - pan.x) / zoom)
-            const cy = Math.round((e.clientY - rect.top - pan.y) / zoom)
+            const cx = Math.round((e.clientX - rect.left - livePanRef.current.x) / liveZoomRef.current)
+            const cy = Math.round((e.clientY - rect.top - livePanRef.current.y) / liveZoomRef.current)
             setCtxMenu({
               x: e.clientX,
               y: e.clientY,
@@ -2020,10 +2112,11 @@ export function ProjectDetailView({
             )}
           </aside>
 
-          {/* 画布主视口（支持平移与缩放） */}
+          {/* 画布主视口（GPU translate3d 平移与缩放） */}
           <div
+            ref={viewportRef}
             className={`hub-pcanvas-viewport ${outlineOpen ? 'hub-pcanvas-viewport--with-outline' : ''}`}
-            style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
+            style={{ transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})` }}
           >
             <div className="hub-pcanvas-graph">
               {/* 左侧三张必在卡片：待办、项目信息、人员 */}

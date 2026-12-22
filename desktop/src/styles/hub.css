@@ -3003,6 +3003,8 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  overscroll-behavior: contain;
+  touch-action: none;
   background:
     radial-gradient(color-mix(in srgb, var(--dot), var(--muted) 26%) 1.25px, transparent 1.25px)
       0 0 / 24px 24px,
@@ -3031,7 +3033,9 @@
   align-items: center;
   justify-content: flex-start;
   transform-origin: center center;
-  transition: transform 0.08s ease-out, padding-left 0.15s ease;
+  will-change: transform;
+  backface-visibility: hidden;
+  transition: padding-left 0.15s ease;
   pointer-events: none;
 }
 
@@ -4098,8 +4102,59 @@
   word-break: break-word;
 }
 
+.hub-preview-table-shell {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+}
+
+.hub-preview-sheet-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--shell);
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+
+.hub-preview-sheet-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.hub-preview-sheet-tab:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--surface), transparent 35%);
+}
+
+.hub-preview-sheet-tab.is-active {
+  color: var(--accent);
+  background: var(--selected);
+  border-color: color-mix(in srgb, var(--accent), transparent 65%);
+  font-weight: 600;
+}
+
+.hub-preview-sheet-count {
+  font-size: 11px;
+  opacity: 0.75;
+}
+
 .hub-preview-table-wrap {
   flex: 1;
+  min-height: 0;
   overflow: auto;
   background: var(--surface);
 }
