@@ -171,7 +171,7 @@ function notarizeArtifact(artifactPath, notary, workDir, label) {
   console.log(`正在提交苹果公证（${label}）...`);
   const result = run(
     "/usr/bin/xcrun",
-    ["notarytool", "submit", artifactPath, ...authArgs, "--wait", "--output-format", "json"],
+    ["notarytool", "submit", artifactPath, ...authArgs, "--wait", "--timeout", "20m", "--output-format", "json"],
     { label: `苹果公证(${label})`, allowFailure: true },
   );
   let parsed = null;
