@@ -489,7 +489,7 @@ export function createDefaultHubState(spaceId = 'default'): HubState {
       sidebarShowKnowledge: true,
       sidebarShowLibrary: true,
       showHolidayCountdown: true,
-      closeBehavior: 'quit',
+      closeBehavior: 'hide',
       autoStageProgress: true,
       stages: [
         { id: 'stage-plan', name: '计划', color: '#6366f1', defaultProgress: 25 },

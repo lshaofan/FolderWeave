@@ -32,7 +32,15 @@ mod task_commands;
 mod updater_commands;
 mod work_commands;
 use session::{Change, Desktop, FileTab, InitialPage, Page, Result as DesktopResult};
-use tauri::{Manager, WebviewWindow};
+use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(not(target_os = "macos"))]
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
+use tauri::{
+    image::Image,
+    menu::{MenuBuilder, MenuItemBuilder},
+    tray::TrayIconBuilder,
+    AppHandle, Manager, State, WebviewWindow,
+};
 use weave_app::{
     browser::{IgnoreEdit, IgnoreView, StorageHint},
     first_save::{MigrationPreview, ProjectView},
@@ -64,15 +72,117 @@ fn search_and_overview_reject_unknown_protocol_before_dispatch() {
     }
 }
 
+struct TrayAppState {
+    allow_exit: AtomicBool,
+}
+
+impl Default for TrayAppState {
+    fn default() -> Self {
+        Self {
+            allow_exit: AtomicBool::new(false),
+        }
+    }
+}
+
+fn show_main_window(app: &AppHandle) -> Option<WebviewWindow> {
+    let window = app
+        .get_webview_window("main")
+        .or_else(|| app.webview_windows().into_values().next())?;
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+    Some(window)
+}
+
+fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
+    let show_item = MenuItemBuilder::with_id("tray-show", "显示主窗口").build(app)?;
+    let update_item = MenuItemBuilder::with_id("tray-check-update", "检查更新").build(app)?;
+    let quit_item = MenuItemBuilder::with_id("tray-quit", "退出织档").build(app)?;
+    let menu = MenuBuilder::new(app)
+        .items(&[&show_item, &update_item])
+        .separator()
+        .item(&quit_item)
+        .build()?;
+
+    #[cfg(target_os = "macos")]
+    let icon = Image::from_bytes(include_bytes!("../icons/tray-macos.png"))?;
+    #[cfg(not(target_os = "macos"))]
+    let icon = Image::from_bytes(include_bytes!("../icons/32x32.png"))?;
+
+    let mut tray_builder = TrayIconBuilder::with_id("main-tray")
+        .tooltip("织档 · FolderWeave")
+        .menu(&menu)
+        .show_menu_on_left_click(cfg!(target_os = "macos"))
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "tray-show" => {
+                let _ = show_main_window(app);
+            }
+            "tray-check-update" => {
+                if let Some(window) = show_main_window(app) {
+                    let _ =
+                        window.eval("window.dispatchEvent(new Event('folderweave-open-updater'))");
+                }
+            }
+            "tray-quit" => {
+                app.state::<TrayAppState>()
+                    .allow_exit
+                    .store(true, Ordering::SeqCst);
+                app.exit(0);
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            #[cfg(not(target_os = "macos"))]
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                let _ = show_main_window(tray.app_handle());
+            }
+            #[cfg(target_os = "macos")]
+            let _ = (tray, event);
+        });
+
+    #[cfg(target_os = "macos")]
+    {
+        tray_builder = tray_builder.icon_templated(icon);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        tray_builder = tray_builder.icon(icon);
+    }
+
+    tray_builder.build(app)?;
+    Ok(())
+}
+
+#[tauri::command]
+fn window_hide_to_tray(window: WebviewWindow) -> DesktopResult<()> {
+    window.hide().map_err(|_| session::Error::Query {
+        code: "WINDOW_HIDE_FAILED",
+    })
+}
+
+#[tauri::command]
+fn app_quit_now(app: AppHandle, tray: State<'_, TrayAppState>) -> DesktopResult<()> {
+    tray.allow_exit.store(true, Ordering::SeqCst);
+    app.exit(0);
+    Ok(())
+}
+
 #[tauri::command]
 fn tasks_request_quit(
     window: WebviewWindow,
+    tray: State<'_, TrayAppState>,
     version: u32,
     session: String,
     token: uuid::Uuid,
 ) -> DesktopResult<()> {
     require_v1(version)?;
     authorized(&window)?.confirm_quit(&session, token)?;
+    tray.allow_exit.store(true, Ordering::SeqCst);
     window.app_handle().exit(0);
     Ok(())
 }
@@ -587,6 +697,8 @@ fn main() {
                 space_commands::enqueue(app.handle(), path.into());
             }
             app.manage(Desktop::new(app.path().app_local_data_dir()?));
+            app.manage(TrayAppState::default());
+            setup_tray(app)?;
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -602,6 +714,18 @@ fn main() {
                             "folderweave-close-blocked"
                         };
                         let _ = view.eval(format!("window.dispatchEvent(new Event('{event}'))"));
+                    }
+                } else if window.label() == "main"
+                    && !window
+                        .state::<TrayAppState>()
+                        .allow_exit
+                        .load(Ordering::SeqCst)
+                {
+                    api.prevent_close();
+                    if let Some(view) = window.get_webview_window(window.label()) {
+                        let _ = view.eval(
+                            "window.dispatchEvent(new Event('folderweave-window-close-requested'))",
+                        );
                     }
                 }
             }
@@ -620,6 +744,8 @@ fn main() {
             task_commands::tasks_exit,
             tasks_request_close,
             tasks_request_quit,
+            window_hide_to_tray,
+            app_quit_now,
             inbox_commands::inbox_current,
             inbox_commands::inbox_sources,
             inbox_commands::inbox_apply,
@@ -787,13 +913,23 @@ fn main() {
             if let tauri::RunEvent::ExitRequested { api, .. } = &_event {
                 let host = _app.state::<Desktop>();
                 let views = _app.webview_windows();
-                if let Some(view) = views.values().find(|view|host.is_dirty(view.label())) {
+                if let Some(view) = views.values().find(|view| host.is_dirty(view.label())) {
+                    _app.state::<TrayAppState>()
+                        .allow_exit
+                        .store(false, Ordering::SeqCst);
                     api.prevent_exit();
+                    let _ = view.show();
                     let _ = view.set_focus();
                     let _ = view.eval("window.dispatchEvent(new Event('folderweave-close-blocked'))");
-                } else if let Some(view) = views.values().find(|view|host.has_active_tasks(view.label())) {
+                } else if let Some(view) =
+                    views.values().find(|view| host.has_active_tasks(view.label()))
+                {
+                    _app.state::<TrayAppState>()
+                        .allow_exit
+                        .store(false, Ordering::SeqCst);
                     api.prevent_exit();
                     if let Ok(token) = host.prompt_quit(view.label()) {
+                        let _ = view.show();
                         let _ = view.set_focus();
                         let _ = view.eval(format!(
                             "window.dispatchEvent(new CustomEvent('folderweave-tasks-quit-blocked',{{detail:'{token}'}}))"
@@ -803,6 +939,14 @@ fn main() {
             }
             if matches!(_event, tauri::RunEvent::Exit) {
                 _app.state::<Desktop>().stop_tasks();
+            }
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } = _event
+            {
+                let _ = show_main_window(_app);
             }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Opened { urls } = _event {

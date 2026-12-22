@@ -16,6 +16,7 @@ import {
   Lock,
   Palette,
   Plus,
+  RefreshCw,
   RotateCcw,
   Shield,
   Sliders,
@@ -40,6 +41,11 @@ import {
   type ThemeId,
   type ThemePreferencesState,
 } from '../bridge/platform'
+import type { UpdateCheckResult } from '../bridge/updater'
+import {
+  loadClosePromptRemembered,
+  saveClosePromptRemembered,
+} from '../bridge/windowControl'
 import { UpdaterPanel } from './UpdaterPanel'
 
 export type SettingsSection =
@@ -57,6 +63,7 @@ export type SettingsSection =
   | 'dataBackup'
   | 'importExport'
   | 'safetyPreview'
+  | 'softwareUpdate'
   | 'diagnosticsAbout'
 
 export type SettingsViewProps = {
@@ -64,8 +71,11 @@ export type SettingsViewProps = {
   session: string
   readOnly: boolean
   initialSection?: SettingsSection
+  onSectionChange?: (section: SettingsSection) => void
   language: 'zh' | 'en'
   currentVersion: string
+  availableUpdate?: UpdateCheckResult | null
+  onUpdateResult?: (result: UpdateCheckResult | null) => void
   themePrefs: ThemePreferencesState
   onThemeChange: (next: ThemePreferencesState) => void
   onSavePrefs: (prefs: HubPrefs) => Promise<void>
@@ -115,6 +125,7 @@ const NAV_GROUPS: readonly NavGroup[] = [
       { id: 'dataBackup', zh: '数据与备份', en: 'Data & Backup' },
       { id: 'importExport', zh: '导入 / 导出', en: 'Import / Export' },
       { id: 'safetyPreview', zh: '安全与预览', en: 'Safety & Preview' },
+      { id: 'softwareUpdate', zh: '软件更新', en: 'Software Updates' },
       { id: 'diagnosticsAbout', zh: '脱敏诊断与关于', en: 'Diagnostics & About' },
     ],
   },
@@ -190,8 +201,11 @@ export function SettingsView({
   session: _session,
   readOnly,
   initialSection = 'projectTypes',
+  onSectionChange,
   language,
   currentVersion,
+  availableUpdate = null,
+  onUpdateResult,
   themePrefs,
   onThemeChange,
   onSavePrefs,
@@ -207,6 +221,22 @@ export function SettingsView({
   const prefs = state.prefs
 
   const [section, setSection] = useState<SettingsSection>(initialSection)
+  const [askOnClose, setAskOnClose] = useState<boolean>(() => !loadClosePromptRemembered())
+
+  useEffect(() => {
+    setSection(initialSection)
+  }, [initialSection])
+
+  useEffect(() => {
+    const syncClosePref = () => setAskOnClose(!loadClosePromptRemembered())
+    window.addEventListener('folderweave-close-pref-changed', syncClosePref)
+    return () => window.removeEventListener('folderweave-close-pref-changed', syncClosePref)
+  }, [])
+
+  const selectSection = (next: SettingsSection) => {
+    setSection(next)
+    onSectionChange?.(next)
+  }
 
   // Local input drafts for lists
   const [newProjectType, setNewProjectType] = useState('')
@@ -1157,20 +1187,32 @@ export function SettingsView({
                   type="radio"
                   name="closeBehavior"
                   disabled={readOnly}
-                  checked={prefs.closeBehavior === 'quit'}
-                  onChange={() => void patchPrefs(p => ({ ...p, closeBehavior: 'quit' }))}
+                  checked={prefs.closeBehavior !== 'quit'}
+                  onChange={() => void patchPrefs(p => ({ ...p, closeBehavior: 'hide' }))}
                 />
-                <span>{zh ? '直接退出织档' : 'Quit application'}</span>
+                <span>{zh ? '最小化到系统托盘（推荐，后台运行）' : 'Minimize to system tray (Recommended)'}</span>
               </label>
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: readOnly ? 'default' : 'pointer' }}>
                 <input
                   type="radio"
                   name="closeBehavior"
                   disabled={readOnly}
-                  checked={prefs.closeBehavior === 'hide'}
-                  onChange={() => void patchPrefs(p => ({ ...p, closeBehavior: 'hide' }))}
+                  checked={prefs.closeBehavior === 'quit'}
+                  onChange={() => void patchPrefs(p => ({ ...p, closeBehavior: 'quit' }))}
                 />
-                <span>{zh ? '隐藏窗口保持后台待命' : 'Hide window in background'}</span>
+                <span>{zh ? '直接退出织档' : 'Quit application'}</span>
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
+                <span>{zh ? '每次关闭主窗口时询问' : 'Ask every time when closing main window'}</span>
+                <input
+                  type="checkbox"
+                  checked={askOnClose}
+                  onChange={e => {
+                    const ask = e.target.checked
+                    setAskOnClose(ask)
+                    saveClosePromptRemembered(!ask)
+                  }}
+                />
               </label>
               <hr style={{ border: 'none', borderTop: '1px solid var(--line)', margin: '2px 0' }} />
               <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: readOnly ? 'default' : 'pointer' }}>
@@ -1788,7 +1830,7 @@ export function SettingsView({
                 [
                   {
                     icon: <Shield size={18} />,
-                    title: zh ? '安全中心 · C04 快照 / C06 方案 B 改名 / 体检 / 回收站 / 防泄' : 'Safety Center',
+                    title: zh ? '安全中心 · 快照 / 批量改名 / 体检 / 回收站 / 防泄' : 'Safety Center',
                     desc: zh ? '执行本地快照回滚、前置安全门禁改名、项目体检与防泄检查。' : 'Snapshots, guarded rename, health checks, and leak guard.',
                     action: () => onOpenLegacySuite('safety'),
                   },
@@ -1844,6 +1886,25 @@ export function SettingsView({
           </div>
         )
 
+      case 'softwareUpdate':
+        return (
+          <div className="hub-settings-section" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div>
+              <h2 style={{ margin: '0 0 4px', fontSize: 18, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <RefreshCw size={18} />
+                {zh ? '软件更新' : 'Software Updates'}
+              </h2>
+            </div>
+
+            <UpdaterPanel
+              language={language}
+              currentVersion={currentVersion}
+              detectedUpdate={availableUpdate}
+              onUpdateResult={onUpdateResult}
+            />
+          </div>
+        )
+
       case 'diagnosticsAbout':
         return (
           <div className="hub-settings-section" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -1854,12 +1915,27 @@ export function SettingsView({
               </h2>
             </div>
 
-            <UpdaterPanel language={language} currentVersion={currentVersion} />
-
             <div className="hub-card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
-                <strong style={{ fontSize: 18 }}>{zh ? '织档 FolderWeave' : 'FolderWeave'}</strong>
-                <span className="hub-badge">v{currentVersion}</span>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
+                  <strong style={{ fontSize: 18 }}>{zh ? '织档 FolderWeave' : 'FolderWeave'}</strong>
+                  <span className="hub-badge">v{currentVersion}</span>
+                </div>
+                <button
+                  type="button"
+                  className="hub-btn"
+                  onClick={() => selectSection('softwareUpdate')}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 }}
+                >
+                  <RefreshCw size={13} aria-hidden="true" />
+                  {availableUpdate?.latestVersion
+                    ? zh
+                      ? `有新版本 v${availableUpdate.latestVersion}`
+                      : `Update v${availableUpdate.latestVersion}`
+                    : zh
+                      ? '检查软件更新'
+                      : 'Check for Updates'}
+                </button>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 8, fontSize: 12 }}>
@@ -1940,14 +2016,15 @@ export function SettingsView({
             </div>
             {group.items.map(item => {
               const active = section === item.id
+              const showUpdateBadge = item.id === 'softwareUpdate' && Boolean(availableUpdate?.latestVersion)
               return (
                 <button
                   key={item.id}
                   type="button"
                   className="hub-btn"
-                  onClick={() => setSection(item.id)}
+                  onClick={() => selectSection(item.id)}
                   style={{
-                    justifyContent: 'flex-start',
+                    justifyContent: 'space-between',
                     textAlign: 'left',
                     padding: '6px 10px',
                     fontSize: 13,
@@ -1957,7 +2034,12 @@ export function SettingsView({
                     fontWeight: active ? 600 : 400,
                   }}
                 >
-                  {zh ? item.zh : item.en}
+                  <span>{zh ? item.zh : item.en}</span>
+                  {showUpdateBadge && (
+                    <span className="hub-badge hub-badge--accent" style={{ fontSize: 10, padding: '1px 6px' }}>
+                      v{availableUpdate?.latestVersion}
+                    </span>
+                  )}
                 </button>
               )
             })}

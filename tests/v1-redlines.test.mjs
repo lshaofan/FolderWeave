@@ -97,3 +97,20 @@ test("J02 & J05 红线：公开文档、Apache-2.0 许可、NOTICE 与独立 AI 
     assert.equal(/\/Users\/|C:\\Users\\/.test(content), false, `${rel} must not contain personal local paths`);
   }
 });
+
+test("生产 UI 红线：面向用户的界面文案不得暴露内部开发任务或方案代号", () => {
+  const uiFiles = [
+    "desktop/src/workbench/SettingsView.tsx",
+    "desktop/src/workbench/FilePreviewDrawer.tsx",
+    "desktop/src/workbench/ProjectDetailView.tsx",
+    "desktop/src/Start.tsx",
+    "desktop/src/RenamePage.tsx",
+    "desktop/src/DeliveryCopy.ts",
+    "desktop/src/PlatformCopy.ts",
+  ];
+  const forbidden = /\b(C04|C06)\b|方案\s*B|[（(](?:H\d{2}|I\d{2}|J03)\b/;
+  for (const rel of uiFiles) {
+    const content = readFileSync(join(root, rel), "utf8");
+    assert.equal(forbidden.test(content), false, `${rel} 不得向最终用户暴露内部开发代号`);
+  }
+});

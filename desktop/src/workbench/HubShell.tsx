@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Archive,
+  ArrowUpCircle,
   BookOpen,
   CheckSquare,
   FolderKanban,
@@ -77,6 +78,19 @@ import {
 } from '../bridge/hub'
 import type { Host } from '../bridge/host'
 import { THEME_IDS, type ThemeId, type ThemePreferencesState } from '../bridge/platform'
+import {
+  autoCheckIntervalMs,
+  loadSavedAutoCheckInterval,
+  loadSavedUpdateSourceMode,
+  updaterCheck,
+  type UpdateCheckResult,
+} from '../bridge/updater'
+import {
+  appQuitNow,
+  loadClosePromptRemembered,
+  saveClosePromptRemembered,
+  windowHideToTray,
+} from '../bridge/windowControl'
 import type { Workspace } from '../bridge/workspace'
 import mark from '../mark.svg'
 import type { SuiteId } from '../SuiteDrawer'
@@ -166,6 +180,16 @@ export function HubShell({
   const [createFolderProjectId, setCreateFolderProjectId] = useState<string | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [themeMenuOpen, setThemeMenuOpen] = useState(false)
+
+  const [availableUpdate, setAvailableUpdate] = useState<UpdateCheckResult | null>(null)
+  const [updaterSettingsTick, setUpdaterSettingsTick] = useState(0)
+  const notifiedVersionRef = useRef<string | null>(null)
+
+  const [closePromptOpen, setClosePromptOpen] = useState(false)
+  const [closePromptChoice, setClosePromptChoice] = useState<'hide' | 'quit'>('hide')
+  const [closePromptRemember, setClosePromptRemember] = useState(true)
+  const closeBehaviorRef = useRef<'hide' | 'quit'>('hide')
+  closeBehaviorRef.current = state.prefs.closeBehavior === 'quit' ? 'quit' : 'hide'
 
   const showToast = useCallback((text: string, kind: 'info' | 'error' = 'info') => {
     setToast({ text, kind })
@@ -320,6 +344,108 @@ export function HubShell({
     },
     [runMutation, session, showToast, zh],
   )
+
+  const openSoftwareUpdates = useCallback(() => {
+    setSettingsSection('softwareUpdate')
+    setRoute('settings')
+  }, [])
+
+  // 系统托盘「检查更新」与后台定时自动检查（仅提示，绝不静默下载安装）
+  useEffect(() => {
+    const onOpenUpdater = () => {
+      openSoftwareUpdates()
+    }
+    const onSettingsChanged = () => {
+      setUpdaterSettingsTick((n) => n + 1)
+    }
+    window.addEventListener('folderweave-open-updater', onOpenUpdater)
+    window.addEventListener('folderweave-updater-settings-changed', onSettingsChanged)
+    return () => {
+      window.removeEventListener('folderweave-open-updater', onOpenUpdater)
+      window.removeEventListener('folderweave-updater-settings-changed', onSettingsChanged)
+    }
+  }, [openSoftwareUpdates])
+
+  useEffect(() => {
+    const hasTauriRuntime = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+    if (!hasTauriRuntime) return
+    const mode = loadSavedUpdateSourceMode()
+    const interval = loadSavedAutoCheckInterval()
+    if (mode === 'offline' || interval === 'off') {
+      if (mode === 'offline') setAvailableUpdate(null)
+      return
+    }
+    let cancelled = false
+    const runSilentCheck = async () => {
+      try {
+        const res = await updaterCheck(mode)
+        if (cancelled) return
+        if (res.status === 'update_available' && res.latestVersion) {
+          setAvailableUpdate(res)
+          if (notifiedVersionRef.current !== res.latestVersion) {
+            notifiedVersionRef.current = res.latestVersion
+            showToast(
+              zh
+                ? `发现新版本 v${res.latestVersion}，可在设置 → 软件更新中升级`
+                : `Update v${res.latestVersion} available in Settings → Software Updates`,
+            )
+          }
+        } else {
+          setAvailableUpdate(null)
+        }
+      } catch {
+        // 定时后台检查失败时静默忽略，不打扰用户工作
+      }
+    }
+    const startupTimer = window.setTimeout(() => {
+      void runSilentCheck()
+    }, 5000)
+    const periodMs = autoCheckIntervalMs(interval)
+    const periodicTimer = periodMs ? window.setInterval(() => void runSilentCheck(), periodMs) : null
+    return () => {
+      cancelled = true
+      window.clearTimeout(startupTimer)
+      if (periodicTimer !== null) window.clearInterval(periodicTimer)
+    }
+  }, [updaterSettingsTick, showToast, zh])
+
+  // 主窗口关闭请求：首次关闭弹出询问框并可记住选择，后续直接执行最小化托盘或退出
+  useEffect(() => {
+    const onWindowCloseRequested = () => {
+      if (loadClosePromptRemembered()) {
+        if (closeBehaviorRef.current === 'quit') {
+          void appQuitNow()
+        } else {
+          void windowHideToTray()
+        }
+        return
+      }
+      setClosePromptChoice(closeBehaviorRef.current)
+      setClosePromptRemember(true)
+      setClosePromptOpen(true)
+    }
+    window.addEventListener('folderweave-window-close-requested', onWindowCloseRequested)
+    return () => window.removeEventListener('folderweave-window-close-requested', onWindowCloseRequested)
+  }, [])
+
+  const handleConfirmClosePrompt = useCallback(async () => {
+    setClosePromptOpen(false)
+    saveClosePromptRemembered(closePromptRemember)
+    if (!readOnly && state.prefs.closeBehavior !== closePromptChoice) {
+      const nextPrefs: HubPrefs = { ...state.prefs, closeBehavior: closePromptChoice }
+      setState((prev) => ({ ...prev, prefs: nextPrefs }))
+      try {
+        await hubPrefsSave(session, nextPrefs)
+      } catch {
+        // 不阻塞用户关闭/最小化动作
+      }
+    }
+    if (closePromptChoice === 'quit') {
+      await appQuitNow()
+    } else {
+      await windowHideToTray()
+    }
+  }, [closePromptChoice, closePromptRemember, readOnly, session, state.prefs])
 
   // Global keyboard shortcuts (T01)
   useEffect(() => {
@@ -902,17 +1028,51 @@ export function HubShell({
           </div>
         )}
 
-        <div className="hub-sidebar-footer">
-          <button
-            type="button"
-            className={`hub-footer-btn ${route === 'settings' ? 'hub-footer-btn-active' : ''}`}
-            title={zh ? '设置 (⌘,)' : 'Settings (⌘,)'}
-            aria-label={zh ? '设置' : 'Settings'}
-            onClick={() => setRoute('settings')}
-          >
-            <Settings size={15} />
-            {!collapsed && <span>{zh ? '设置' : 'Settings'}</span>}
-          </button>
+        <div className="hub-sidebar-footer-wrap">
+          {availableUpdate?.latestVersion ? (
+            <button
+              type="button"
+              className={`hub-update-pill ${collapsed ? 'hub-update-pill-collapsed' : ''}`}
+              title={
+                zh
+                  ? `发现新版本 v${availableUpdate.latestVersion}，点击前往更新`
+                  : `Update v${availableUpdate.latestVersion} available`
+              }
+              aria-label={
+                zh
+                  ? `发现新版本 v${availableUpdate.latestVersion}`
+                  : `Update v${availableUpdate.latestVersion} available`
+              }
+              onClick={openSoftwareUpdates}
+            >
+              <ArrowUpCircle size={14} aria-hidden="true" />
+              {!collapsed && <span>{zh ? `发现 v${availableUpdate.latestVersion}` : `Update v${availableUpdate.latestVersion}`}</span>}
+            </button>
+          ) : (
+            !collapsed && (
+              <button
+                type="button"
+                className="hub-version-link"
+                title={zh ? '查看软件更新与自动检查设置' : 'Software updates'}
+                onClick={openSoftwareUpdates}
+              >
+                <span>v{host.version}</span>
+                <span>{zh ? '检查更新' : 'Updates'}</span>
+              </button>
+            )
+          )}
+
+          <div className="hub-sidebar-footer">
+            <button
+              type="button"
+              className={`hub-footer-btn ${route === 'settings' ? 'hub-footer-btn-active' : ''}`}
+              title={zh ? '设置 (⌘,)' : 'Settings (⌘,)'}
+              aria-label={zh ? '设置' : 'Settings'}
+              onClick={() => setRoute('settings')}
+            >
+              <Settings size={15} />
+              {!collapsed && <span>{zh ? '设置' : 'Settings'}</span>}
+            </button>
 
           {!collapsed && (
             <div className="hub-footer-controls">
@@ -995,6 +1155,7 @@ export function HubShell({
               </div>
             </div>
           )}
+          </div>
         </div>
       </aside>
 
@@ -1161,8 +1322,11 @@ export function HubShell({
             session={session}
             readOnly={readOnly}
             initialSection={settingsSection}
+            onSectionChange={setSettingsSection}
             language={language}
             currentVersion={host.version}
+            availableUpdate={availableUpdate}
+            onUpdateResult={setAvailableUpdate}
             themePrefs={themePrefs}
             onThemeChange={onThemeChange}
             onSavePrefs={handleSavePrefs}
@@ -1289,6 +1453,73 @@ export function HubShell({
           openProject(pid)
         }}
       />
+
+      {closePromptOpen && (
+        <div className="hub-modal-backdrop" role="presentation" onClick={() => setClosePromptOpen(false)}>
+          <div
+            className="hub-modal hub-close-prompt-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="fw-close-prompt-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="hub-modal-header">
+              <strong id="fw-close-prompt-title" style={{ fontSize: 15 }}>
+                {zh ? '关闭主窗口' : 'Close Main Window'}
+              </strong>
+            </div>
+            <div className="hub-modal-body" style={{ gap: 12 }}>
+              <label className="hub-close-choice">
+                <input
+                  type="radio"
+                  name="fw-close-prompt"
+                  checked={closePromptChoice === 'hide'}
+                  onChange={() => setClosePromptChoice('hide')}
+                />
+                <span>
+                  <strong>{zh ? '最小化到系统托盘（推荐）' : 'Minimize to system tray (Recommended)'}</strong>
+                  <small>{zh ? '在顶部菜单栏 / 系统托盘保持后台待命，可随时一键恢复窗口' : 'Stay ready in menu bar / system tray for instant restore'}</small>
+                </span>
+              </label>
+
+              <label className="hub-close-choice">
+                <input
+                  type="radio"
+                  name="fw-close-prompt"
+                  checked={closePromptChoice === 'quit'}
+                  onChange={() => setClosePromptChoice('quit')}
+                />
+                <span>
+                  <strong>{zh ? '直接退出织档' : 'Quit FolderWeave'}</strong>
+                  <small>{zh ? '完全结束应用进程，退出后台运行' : 'Exit the application completely'}</small>
+                </span>
+              </label>
+
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer', marginTop: 2 }}>
+                <input
+                  type="checkbox"
+                  checked={closePromptRemember}
+                  onChange={(e) => setClosePromptRemember(e.target.checked)}
+                />
+                <span>{zh ? '记住我的选择，以后不再询问（可在设置 → 窗口与启动中修改）' : 'Remember my choice (changeable in Settings → Window & Startup)'}</span>
+              </label>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+                <button type="button" className="hub-btn" onClick={() => setClosePromptOpen(false)}>
+                  {zh ? '取消' : 'Cancel'}
+                </button>
+                <button
+                  type="button"
+                  className="hub-btn hub-btn-primary"
+                  onClick={() => void handleConfirmClosePrompt()}
+                >
+                  {zh ? '确定' : 'Confirm'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

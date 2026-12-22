@@ -504,7 +504,7 @@ export function Start({ host, language, toggle, workspace, onChange, restoreFocu
           </span>
         </button>
         <span style={{ color: 'var(--muted)' }}>
-          {language === 'zh' ? '目录浏览、版本组、C04 快照、C06 方案 B 改名与预览' : 'Folder browser, versions, C04 snapshots, C06 rename & preview'}
+          {language === 'zh' ? '目录浏览、版本组、内容快照、安全批量改名与预览' : 'Folder browser, versions, content snapshots, safe rename & preview'}
         </span>
       </div>
     )}

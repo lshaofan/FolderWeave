@@ -76,7 +76,7 @@ fn default_storage_mode() -> String {
 }
 
 fn default_close_behavior() -> String {
-    "quit".to_owned()
+    "hide".to_owned()
 }
 
 fn default_drop_policy() -> String {

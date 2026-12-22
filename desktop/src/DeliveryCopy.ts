@@ -191,7 +191,7 @@ export const deliveryCopy: Record<DeliveryLanguage, DeliveryWords> = {
       formats: '专属格式与跨模块汇总',
     },
     cryptoSection: {
-      title: '本地加密与应用锁（H02 / H03）',
+      title: '本地加密与应用锁',
       encryptionLabel: '启用项目本地加密（默认关闭）',
       appLockLabel: '启用应用锁（默认关闭）',
       defaultOffBadge: '默认关闭',
@@ -230,7 +230,7 @@ export const deliveryCopy: Record<DeliveryLanguage, DeliveryWords> = {
       },
     },
     backupSection: {
-      title: '本地备份与校验恢复（H04）',
+      title: '本地备份与校验恢复',
       autoBackupLabel: '启用定时自动备份（默认关闭）',
       autoBackupDefaultOffBadge: '自动备份默认关闭',
       autoBackupOnBadge: '自动备份已启用',
@@ -255,7 +255,7 @@ export const deliveryCopy: Record<DeliveryLanguage, DeliveryWords> = {
       outsideProjectBadge: '项目外存储',
     },
     exchangeSection: {
-      exchangeTitle: '离线交换与增量包导入（H05 / H06）',
+      exchangeTitle: '离线交换与增量包导入',
       packageKindLabel: '交换包模式',
       kindFull: '全量离线包（.fwproject）',
       kindIncremental: '增量离线包（需共同基线）',
@@ -276,7 +276,7 @@ export const deliveryCopy: Record<DeliveryLanguage, DeliveryWords> = {
       importBlockedAlert: '当前交换包未满足安全前置条件，已阻止导入。',
       importSuccess: (pkgId) => `已完成离线包 ${pkgId} 导入，冲突项按“保留双方”处理，重复导入将自动幂等跳过。`,
       importIdempotentBadge: '该包已按 packageId 幂等应用',
-      deliveryTitle: '交付中心预检（H07 / H14）',
+      deliveryTitle: '交付中心预检',
       recipientLabel: '交付接收方',
       recipientPlaceholder: '输入接收单位或审查组名称',
       outputModeLabel: '交付输出形态',
@@ -295,7 +295,7 @@ export const deliveryCopy: Record<DeliveryLanguage, DeliveryWords> = {
       missingBytesWarning: '存在缺失字节的条目：生成清单不会宣称“可完整复现”。',
       runDeliveryAction: '生成本地交付包',
       deliverySuccess: (recipient, mode) => `已为「${recipient}」生成本地交付包（${mode}），未执行任何自动外发。`,
-      reportTitle: '周期汇总与报表导出（H08）',
+      reportTitle: '周期汇总与报表导出',
       periodLabel: '统计周期',
       periods: {
         weekly: '周报（Weekly）',
@@ -316,7 +316,7 @@ export const deliveryCopy: Record<DeliveryLanguage, DeliveryWords> = {
       reportSuccess: (format, period) => `已本地生成 ${period} 汇总报表（格式：${format}）。`,
     },
     freezeSection: {
-      freezeTitle: '项目冻结与完整归档（H09）',
+      freezeTitle: '项目冻结与完整归档',
       frozenBadge: '已冻结（禁止织档写入）',
       writableBadge: '可写入状态',
       freezeAction: '冻结项目',
@@ -329,7 +329,7 @@ export const deliveryCopy: Record<DeliveryLanguage, DeliveryWords> = {
       externalDepsTitle: (count) => `外部依赖核对（${count}）`,
       runArchiveCheckAction: '执行完整归档自检',
       archiveCheckSuccess: '完整归档自检通过：清单与引用在空环境中可独立恢复。',
-      portableTitle: '便携模式与外置盘守护（H10）',
+      portableTitle: '便携模式与外置盘守护',
       portableEnabledLabel: '启用便携目录模式',
       driveConnectedLabel: '外置便携介质已连接',
       driveLabelText: (label) => `当前便携卷标：${label}`,
@@ -340,7 +340,7 @@ export const deliveryCopy: Record<DeliveryLanguage, DeliveryWords> = {
       macReauthNotice: '在 macOS 上独立迁移便携目录后，首次打开必须重新授予目录访问权限。',
     },
     formatsSection: {
-      formatsTitle: '7 类织档专属格式注册表（H11 / H12）',
+      formatsTitle: '7 类织档专属格式注册表',
       noGenericHijackNotice: '仅注册 7 类 .fw* 专属后缀，绝不劫持 PDF/DWG/DOCX 等通用文件关联。',
       versionLabel: (current, max) => `格式版本 v${current}（当前最高支持 v${max}）`,
       compatibleBadge: '兼容可读写',
@@ -357,7 +357,7 @@ export const deliveryCopy: Record<DeliveryLanguage, DeliveryWords> = {
         '.fwtheme': '纯变量无脚本主题包',
         '.fwplugin': '离线扩展清单包',
       },
-      crossModuleTitle: '跨模块检索与报表一致汇总（H13）',
+      crossModuleTitle: '跨模块检索与报表一致汇总',
       spaceFilterLabel: '当前隔离空间',
       moduleFilterLabel: '按模块筛选',
       moduleAll: '全部 8 个已验证模块',
@@ -401,7 +401,7 @@ export const deliveryCopy: Record<DeliveryLanguage, DeliveryWords> = {
       formats: 'Formats & Cross-Module',
     },
     cryptoSection: {
-      title: 'Local Encryption & App Lock (H02 / H03)',
+      title: 'Local Encryption & App Lock',
       encryptionLabel: 'Enable local project encryption (OFF by default)',
       appLockLabel: 'Enable app lock (OFF by default)',
       defaultOffBadge: 'OFF by default',
@@ -442,7 +442,7 @@ export const deliveryCopy: Record<DeliveryLanguage, DeliveryWords> = {
       },
     },
     backupSection: {
-      title: 'Local Backup & Verified Restore (H04)',
+      title: 'Local Backup & Verified Restore',
       autoBackupLabel: 'Enable scheduled auto-backup (OFF by default)',
       autoBackupDefaultOffBadge: 'Auto-backup OFF by default',
       autoBackupOnBadge: 'Auto-backup ON',
@@ -469,7 +469,7 @@ export const deliveryCopy: Record<DeliveryLanguage, DeliveryWords> = {
       outsideProjectBadge: 'Outside project',
     },
     exchangeSection: {
-      exchangeTitle: 'Offline Exchange & Incremental Packages (H05 / H06)',
+      exchangeTitle: 'Offline Exchange & Incremental Packages',
       packageKindLabel: 'Package mode',
       kindFull: 'Full offline package (.fwproject)',
       kindIncremental: 'Incremental package (common baseline required)',
@@ -492,7 +492,7 @@ export const deliveryCopy: Record<DeliveryLanguage, DeliveryWords> = {
       importSuccess: (pkgId) =>
         `Imported package ${pkgId} with keep-both conflict preservation; duplicate imports are idempotent.`,
       importIdempotentBadge: 'Applied idempotently by packageId',
-      deliveryTitle: 'Delivery Center Preflight (H07 / H14)',
+      deliveryTitle: 'Delivery Center Preflight',
       recipientLabel: 'Delivery recipient',
       recipientPlaceholder: 'Enter recipient organization or review board',
       outputModeLabel: 'Output mode',
@@ -514,7 +514,7 @@ export const deliveryCopy: Record<DeliveryLanguage, DeliveryWords> = {
       runDeliveryAction: 'Generate local delivery package',
       deliverySuccess: (recipient, mode) =>
         `Generated local delivery package for "${recipient}" (${mode}) with zero auto-send.`,
-      reportTitle: 'Period Reports & Export (H08)',
+      reportTitle: 'Period Reports & Export',
       periodLabel: 'Report period',
       periods: {
         weekly: 'Weekly',
@@ -535,7 +535,7 @@ export const deliveryCopy: Record<DeliveryLanguage, DeliveryWords> = {
       reportSuccess: (format, period) => `Generated ${period} report locally (${format}).`,
     },
     freezeSection: {
-      freezeTitle: 'Project Freeze & Full Archive (H09)',
+      freezeTitle: 'Project Freeze & Full Archive',
       frozenBadge: 'Frozen (weave writes blocked)',
       writableBadge: 'Writable',
       freezeAction: 'Freeze project',
@@ -549,7 +549,7 @@ export const deliveryCopy: Record<DeliveryLanguage, DeliveryWords> = {
       externalDepsTitle: (count) => `External dependencies (${count})`,
       runArchiveCheckAction: 'Run full archive check',
       archiveCheckSuccess: 'Full archive check passed: package is restorable in an empty environment.',
-      portableTitle: 'Portable Mode & Drive Guard (H10)',
+      portableTitle: 'Portable Mode & Drive Guard',
       portableEnabledLabel: 'Enable portable mode',
       driveConnectedLabel: 'Portable drive connected',
       driveLabelText: (label) => `Portable volume: ${label}`,
@@ -560,7 +560,7 @@ export const deliveryCopy: Record<DeliveryLanguage, DeliveryWords> = {
       macReauthNotice: 'Independent migration on macOS requires re-authorizing folder access on first open.',
     },
     formatsSection: {
-      formatsTitle: '7 Exclusive .fw* Format Registry (H11 / H12)',
+      formatsTitle: '7 Exclusive .fw* Format Registry',
       noGenericHijackNotice:
         'Only the 7 exclusive .fw* extensions are registered; generic file associations are never hijacked.',
       versionLabel: (current, max) => `Version v${current} (supported max v${max})`,
@@ -578,7 +578,7 @@ export const deliveryCopy: Record<DeliveryLanguage, DeliveryWords> = {
         '.fwtheme': 'Script-free token theme bundle',
         '.fwplugin': 'Offline plugin manifest bundle',
       },
-      crossModuleTitle: 'Cross-Module Search & Report Parity (H13)',
+      crossModuleTitle: 'Cross-Module Search & Report Parity',
       spaceFilterLabel: 'Active isolated space',
       moduleFilterLabel: 'Module filter',
       moduleAll: 'All 8 verified modules',
