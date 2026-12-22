@@ -28,5 +28,14 @@
     }],
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
     "macOS": { "minimumSystemVersion": "13.3" }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDIzQTFCMjNBNTkzOTQ2QTgKUldTb1JqbFpPcktoSTgxM01rZ1BhWWVDWTV4OFpYSDR6WUJFbjkzM2k2Q3UyN1FxT1VtM1U3S2cK",
+      "endpoints": [
+        "https://cnb.cool/code-bird/FolderWeave/-/releases/latest/download/latest-cn.json",
+        "https://github.com/lshaofan/FolderWeave/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

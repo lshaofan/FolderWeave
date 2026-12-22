@@ -40,6 +40,7 @@ import {
   type ThemeId,
   type ThemePreferencesState,
 } from '../bridge/platform'
+import { UpdaterPanel } from './UpdaterPanel'
 
 export type SettingsSection =
   | 'projectTypes'
@@ -1852,6 +1853,8 @@ export function SettingsView({
                 {zh ? '脱敏诊断与关于' : 'Diagnostics & About'}
               </h2>
             </div>
+
+            <UpdaterPanel language={language} currentVersion={currentVersion} />
 
             <div className="hub-card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>

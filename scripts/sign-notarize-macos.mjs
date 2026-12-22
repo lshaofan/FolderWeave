@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -222,6 +222,21 @@ function packDmg(arch, appPath, outputDir) {
   return dmgPath;
 }
 
+function packUpdaterTarball(arch, appPath, outputDir) {
+  if (process.env.CREATE_UPDATER_TARBALL !== "1") return null;
+  const plistJson = run(
+    "/usr/bin/plutil",
+    ["-convert", "json", "-o", "-", join(appPath, "Contents", "Info.plist")],
+    { label: "读取应用版本号" },
+  ).stdout;
+  const version = JSON.parse(plistJson).CFBundleShortVersionString;
+  const tarPath = join(outputDir, `FolderWeave-${version}-macos-${arch}.app.tar.gz`);
+  run("/usr/bin/tar", ["-czf", tarPath, "-C", dirname(appPath), basename(appPath)], {
+    label: `封装自动更新包 ${basename(tarPath)}`,
+  });
+  return tarPath;
+}
+
 function execute(arch, appPath, outputDir, requireSigning) {
   if (process.platform !== "darwin") {
     throw new Error("此脚本仅支持在 macOS 上执行。");
@@ -237,6 +252,7 @@ function execute(arch, appPath, outputDir, requireSigning) {
   const config = resolveSigningConfig(process.env, { requireSigning });
   if (config.mode === "unsigned") {
     console.log("[unsigned] 未配置 Apple 签名 Secrets，跳过签名与公证，输出未签名测试 DMG。");
+    packUpdaterTarball(arch, appPath, outputDir);
     const dmgPath = packDmg(arch, appPath, outputDir);
     console.log(dmgPath);
     return;
@@ -262,7 +278,13 @@ function execute(arch, appPath, outputDir, requireSigning) {
       run("/usr/bin/xcrun", ["stapler", "validate", appPath], { label: "校验 .app 公证票据" });
     }
 
-    // 3. 用现有标准封装脚本生成并校验 DMG
+    // 2.5 从已签名（并装订公证票据）的 .app 封装 Tauri 自动更新包 .app.tar.gz
+    const updaterTar = packUpdaterTarball(arch, appPath, outputDir);
+    if (updaterTar) {
+      console.log(`已封装 macOS 自动更新包：${updaterTar}`);
+    }
+
+    // 3. 用现有标准封装脚本生成并校验拖拽安装 DMG
     const dmgPath = packDmg(arch, appPath, outputDir);
 
     // 4. 签名 DMG，并完成 DMG 公证、装订与 Gatekeeper 校验

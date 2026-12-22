@@ -6,6 +6,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { validateReleaseVersion } from "../scripts/check-release-version.mjs";
+import { buildUpdaterManifest } from "../scripts/generate-updater-manifest.mjs";
 import { resolveSigningConfig } from "../scripts/sign-notarize-macos.mjs";
 import {
   buildCnbDownloadUrl,
@@ -205,4 +206,56 @@ test("CNB 镜像工作流、Release 负载与国内自动更新清单重写校�
     "https://cnb.cool/code-bird/FolderWeave/-/releases/download/v0.1.0/FolderWeave-0.1.0-windows-x64-setup.exe",
   );
   assert.equal(rewritten.platforms["darwin-aarch64"].signature, "sig-arm64");
+});
+
+test("Tauri 双源自动更新清单生成与 release.yml 签名产物校验", () => {
+  const manifest = buildUpdaterManifest({
+    version: "0.1.0-alpha.2",
+    tag: "v0.1.0-alpha.2",
+    notes: "更新说明",
+    pubDate: "2026-12-23T00:00:00Z",
+    signatures: {
+      "darwin-aarch64": "sig-mac-arm64",
+      "darwin-x86_64": "sig-mac-x64",
+      "windows-x86_64": "sig-win-x64",
+    },
+  });
+  assert.equal(manifest.version, "0.1.0-alpha.2");
+  assert.equal(
+    manifest.platforms["darwin-aarch64"].url,
+    "https://github.com/lshaofan/FolderWeave/releases/download/v0.1.0-alpha.2/FolderWeave-0.1.0-alpha.2-macos-arm64.app.tar.gz",
+  );
+  assert.equal(
+    manifest.platforms["windows-x86_64"].url,
+    "https://github.com/lshaofan/FolderWeave/releases/download/v0.1.0-alpha.2/FolderWeave-0.1.0-alpha.2-windows-x64-setup.exe",
+  );
+
+  const rewritten = rewriteUpdaterManifestForCnb(manifest, {
+    repoSlug: "code-bird/FolderWeave",
+    tag: "v0.1.0-alpha.2",
+  });
+  assert.equal(
+    rewritten.platforms["darwin-aarch64"].url,
+    "https://cnb.cool/code-bird/FolderWeave/-/releases/download/v0.1.0-alpha.2/FolderWeave-0.1.0-alpha.2-macos-arm64.app.tar.gz",
+  );
+  assert.equal(
+    rewritten.platforms["windows-x86_64"].url,
+    "https://cnb.cool/code-bird/FolderWeave/-/releases/download/v0.1.0-alpha.2/FolderWeave-0.1.0-alpha.2-windows-x64-setup.exe",
+  );
+
+  const releaseYaml = readFileSync(join(root, ".github", "workflows", "release.yml"), "utf8");
+  assert.match(releaseYaml, /CREATE_UPDATER_TARBALL:\s*"1"/);
+  assert.match(releaseYaml, /TAURI_SIGNING_PRIVATE_KEY/);
+  assert.match(releaseYaml, /scripts\/generate-updater-manifest\.mjs/);
+
+  const tauriConf = JSON.parse(readFileSync(join(root, "desktop", "src-tauri", "tauri.conf.json"), "utf8"));
+  assert.ok(tauriConf.plugins?.updater?.pubkey?.length > 40);
+  assert.equal(
+    tauriConf.plugins?.updater?.endpoints?.[0],
+    "https://cnb.cool/code-bird/FolderWeave/-/releases/latest/download/latest-cn.json",
+  );
+  assert.equal(
+    tauriConf.plugins?.updater?.endpoints?.[1],
+    "https://github.com/lshaofan/FolderWeave/releases/latest/download/latest.json",
+  );
 });

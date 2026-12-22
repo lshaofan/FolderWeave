@@ -116,7 +116,7 @@ jobs:
           pnpm --dir desktop tauri build --bundles app --ci --no-sign --target aarch64-apple-darwin -- --locked
           pnpm --dir desktop tauri build --bundles app --ci --no-sign --target x86_64-apple-darwin -- --locked
 
-      - name: Sign, notarize, staple and package DMGs (arm64 & x64)
+      - name: Sign, notarize, staple and package DMGs & updater tarballs (arm64 & x64)
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -128,6 +128,7 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_SKIP_NOTARIZATION: ${{ inputs.skip_macos_notarization && '1' || '' }}
+          CREATE_UPDATER_TARBALL: "1"
         run: |
           EXTRA_ARGS=""
           if [ "${{ inputs.require_macos_signing }}" = "true" ]; then
@@ -144,11 +145,28 @@ jobs:
             "target/release-artifacts" \
             $EXTRA_ARGS
 
-      - name: Upload macOS DMG artifacts (arm64 & x64)
+      - name: Sign macOS updater tarballs (Ed25519)
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "未配置 TAURI_SIGNING_PRIVATE_KEY，跳过 macOS 更新包签名。"
+            exit 0
+          fi
+          for tar in target/release-artifacts/FolderWeave-*-macos-*.app.tar.gz; do
+            pnpm --dir desktop tauri signer sign --app-version "$RELEASE_VERSION" "$tar"
+          done
+
+      - name: Upload macOS DMG and updater artifacts (arm64 & x64)
         uses: actions/upload-artifact@v4
         with:
           name: installer-macos
-          path: target/release-artifacts/FolderWeave-*-macos-*.dmg
+          path: |
+            target/release-artifacts/FolderWeave-*-macos-*.dmg
+            target/release-artifacts/FolderWeave-*-macos-*.app.tar.gz
+            target/release-artifacts/FolderWeave-*-macos-*.app.tar.gz.sig
           if-no-files-found: error
           retention-days: 30
 
@@ -198,11 +216,29 @@ jobs:
         shell: pwsh
         run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/installer-windows.ps1 -Build -OutputDirectory target/release-artifacts
 
+      - name: Sign Windows NSIS installer for updater (Ed25519)
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
+            Write-Host "未配置 TAURI_SIGNING_PRIVATE_KEY，跳过 Windows 更新签名。"
+            exit 0
+          }
+          Get-ChildItem -Path target/release-artifacts -Filter "FolderWeave-*-windows-x64-setup.exe" | ForEach-Object {
+            pnpm --dir desktop tauri signer sign --app-version $env:RELEASE_VERSION $_.FullName
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
       - name: Upload Windows NSIS artifact
         uses: actions/upload-artifact@v4
         with:
           name: installer-windows-x64
-          path: target/release-artifacts/FolderWeave-*-windows-x64-setup.exe
+          path: |
+            target/release-artifacts/FolderWeave-*-windows-x64-setup.exe
+            target/release-artifacts/FolderWeave-*-windows-x64-setup.exe.sig
           if-no-files-found: error
           retention-days: 30
 
@@ -224,17 +260,24 @@ jobs:
           pattern: installer-*
           merge-multiple: true
 
-      - name: Generate SHA256SUMS.txt
-        working-directory: dist-release
+      - name: Generate SHA256SUMS.txt and updater latest.json
+        env:
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+          RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
-          ls -lh
-          sha256sum FolderWeave-* | sort -k2 > SHA256SUMS.txt
-          cat SHA256SUMS.txt
+          (
+            cd dist-release
+            ls -lh
+            sha256sum FolderWeave-*.dmg FolderWeave-*.app.tar.gz FolderWeave-*.exe | sort -k2 > SHA256SUMS.txt
+            cat SHA256SUMS.txt
+          )
+          node scripts/generate-updater-manifest.mjs dist-release
           {
-            echo "## FolderWeave ${{ needs.preflight.outputs.version }} 安装包清单"
+            echo "## FolderWeave ${RELEASE_VERSION} 安装包清单"
             echo ""
             echo '```text'
-            cat SHA256SUMS.txt
+            cat dist-release/SHA256SUMS.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 

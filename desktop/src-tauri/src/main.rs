@@ -29,6 +29,7 @@ mod smart_commands;
 mod space_commands;
 mod suite_commands;
 mod task_commands;
+mod updater_commands;
 mod work_commands;
 use session::{Change, Desktop, FileTab, InitialPage, Page, Result as DesktopResult};
 use tauri::{Manager, WebviewWindow};
@@ -565,7 +566,9 @@ fn handle_preview_protocol(
 }
 
 fn main() {
-    let builder = tauri::Builder::default();
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updater_commands::PendingUpdate::default());
     #[cfg(any(target_os = "macos", windows))]
     let builder = builder.manage(space_commands::Pending::default());
     #[cfg(windows)]
@@ -664,6 +667,10 @@ fn main() {
             suite_commands::diagnostics_preview_generate,
             suite_commands::delivery_state_read,
             suite_commands::delivery_state_save,
+            updater_commands::updater_config,
+            updater_commands::updater_check,
+            updater_commands::updater_install,
+            updater_commands::updater_relaunch,
             hub_commands::hub_state_read,
             hub_commands::hub_project_create,
             hub_commands::hub_project_update,

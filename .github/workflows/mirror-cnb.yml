@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mirror-cnb-${{ github.ref }}
+  group: mirror-cnb
   cancel-in-progress: false
 
 jobs:

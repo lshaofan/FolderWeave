@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -49,17 +49,34 @@ test("Windows 安装配置使用本地工具缓存且不下载 WebView2", () => 
   assert.deepEqual(config.bundle.windows.webviewInstallMode, { type: "skip" });
 });
 
-test("封装生成可校验的映像并拒绝覆盖同名安装包", { skip: process.platform !== "darwin" }, (t) => {
+test("封装生成可校验的拖拽安装映像并拒绝覆盖同名安装包", { skip: process.platform !== "darwin" }, (t) => {
   const { app, directory } = fixture(t);
   const output = join(directory, "输出 安装包");
   const image = join(output, "FolderWeave-0.1.0-alpha.1-macos-arm64.dmg");
   const args = [script, "pack", "arm64", app, output];
-  const first = run(process.execPath, args);
+  const env = { ...process.env, FOLDERWEAVE_DMG_SKIP_FINDER_LAYOUT: "1" };
+  const first = run(process.execPath, args, { env });
   assert.equal(first.status, 0, first.stderr);
   const verified = run("/usr/bin/hdiutil", ["verify", image]);
   assert.equal(verified.status, 0, verified.stderr);
+
+  // 挂载只读映像，确认包含标准 macOS 拖拽安装所需的 Applications 替身与引导背景
+  const mount = join(directory, "mount");
+  mkdirSync(mount);
+  const attached = run("/usr/bin/hdiutil", ["attach", "-readonly", "-nobrowse", "-mountpoint", mount, image]);
+  assert.equal(attached.status, 0, attached.stderr);
+  try {
+    assert.equal(existsSync(join(mount, "FolderWeave.app")), true);
+    const appsLink = join(mount, "Applications");
+    assert.equal(lstatSync(appsLink).isSymbolicLink(), true);
+    assert.equal(readlinkSync(appsLink), "/Applications");
+    assert.equal(existsSync(join(mount, ".background", "background.png")), true);
+  } finally {
+    run("/usr/bin/hdiutil", ["detach", mount]);
+  }
+
   const before = readFileSync(image);
-  const conflict = run(process.execPath, args);
+  const conflict = run(process.execPath, args, { env });
   assert.equal(conflict.status, 1);
   assert.match(conflict.stderr, /安装包已存在/);
   assert.deepEqual(readFileSync(image), before);
