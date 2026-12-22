@@ -72,7 +72,7 @@ jobs:
   build-macos:
     name: Build macOS (arm64 + x64)
     needs: preflight
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -180,6 +180,7 @@ jobs:
         shell: pwsh
         run: |
           pnpm test:installer
+          Get-Volume | Where-Object DriveLetter | Format-Table DriveLetter, FileSystem, FileSystemLabel -AutoSize
           # GitHub windows-latest 的 D: 临时盘采用 ReFS，而织档刻意仅对本地 NTFS 开放项目写权。
           # 测试期间将临时目录指向系统 NTFS 盘，结束后彻底清理。
           $ntfsTemp = Join-Path $env:SystemDrive 'fw-ci-temp'
@@ -187,6 +188,7 @@ jobs:
           try {
             $env:TEMP = $ntfsTemp
             $env:TMP = $ntfsTemp
+            cargo test -p weave-app --locked browser::project_root -- --nocapture
             cargo test --workspace --locked -- --test-threads=2
           } finally {
             Remove-Item -LiteralPath $ntfsTemp -Recurse -Force -ErrorAction SilentlyContinue
