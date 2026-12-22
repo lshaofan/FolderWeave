@@ -70,19 +70,9 @@ jobs:
           pnpm build
 
   build-macos:
-    name: Build macOS (${{ matrix.arch }})
+    name: Build macOS (arm64 + x64)
     needs: preflight
     runs-on: macos-15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: arm64
-            target: aarch64-apple-darwin
-            run_tests: true
-          - arch: x64
-            target: x86_64-apple-darwin
-            run_tests: false
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -96,29 +86,32 @@ jobs:
           node-version: "24"
           cache: pnpm
 
-      - name: Setup Rust (${{ matrix.target }})
+      - name: Setup Rust (arm64 + x64)
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          key: macos-${{ matrix.arch }}
+          key: macos-dual
 
       - name: Install JS dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Run native macOS installer and Rust workspace tests
-        if: ${{ matrix.run_tests }}
         run: |
+          # macOS 默认每进程文件描述符上限仅 256，高并发目录句柄/FSEvents 测试需提高上限并控制并发
+          ulimit -n 8192
           pnpm test:installer
-          pnpm test:rust
+          cargo test --workspace --locked -- --test-threads=2
 
-      - name: Build Tauri macOS app bundle (${{ matrix.arch }})
-        run: pnpm --dir desktop tauri build --bundles app --ci --no-sign --target ${{ matrix.target }} -- --locked
+      - name: Build Tauri macOS app bundles (arm64 & x64)
+        run: |
+          pnpm --dir desktop tauri build --bundles app --ci --no-sign --target aarch64-apple-darwin -- --locked
+          pnpm --dir desktop tauri build --bundles app --ci --no-sign --target x86_64-apple-darwin -- --locked
 
-      - name: Sign, notarize, staple and package DMG (${{ matrix.arch }})
+      - name: Sign, notarize, staple and package DMGs (arm64 & x64)
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -135,16 +128,21 @@ jobs:
             EXTRA_ARGS="--require-signing"
           fi
           node scripts/sign-notarize-macos.mjs \
-            "${{ matrix.arch }}" \
-            "target/${{ matrix.target }}/release/bundle/macos/FolderWeave.app" \
+            "arm64" \
+            "target/aarch64-apple-darwin/release/bundle/macos/FolderWeave.app" \
+            "target/release-artifacts" \
+            $EXTRA_ARGS
+          node scripts/sign-notarize-macos.mjs \
+            "x64" \
+            "target/x86_64-apple-darwin/release/bundle/macos/FolderWeave.app" \
             "target/release-artifacts" \
             $EXTRA_ARGS
 
-      - name: Upload macOS DMG artifact (${{ matrix.arch }})
+      - name: Upload macOS DMG artifacts (arm64 & x64)
         uses: actions/upload-artifact@v4
         with:
-          name: installer-macos-${{ matrix.arch }}
-          path: target/release-artifacts/FolderWeave-*-macos-${{ matrix.arch }}.dmg
+          name: installer-macos
+          path: target/release-artifacts/FolderWeave-*-macos-*.dmg
           if-no-files-found: error
           retention-days: 30
 
@@ -179,9 +177,20 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Run Windows installer policy and Rust workspace tests
+        shell: pwsh
         run: |
           pnpm test:installer
-          pnpm test:rust
+          # GitHub windows-latest 的 D: 临时盘采用 ReFS，而织档刻意仅对本地 NTFS 开放项目写权。
+          # 测试期间将临时目录指向系统 NTFS 盘，结束后彻底清理。
+          $ntfsTemp = Join-Path $env:SystemDrive 'fw-ci-temp'
+          New-Item -ItemType Directory -Force -Path $ntfsTemp | Out-Null
+          try {
+            $env:TEMP = $ntfsTemp
+            $env:TMP = $ntfsTemp
+            cargo test --workspace --locked -- --test-threads=2
+          } finally {
+            Remove-Item -LiteralPath $ntfsTemp -Recurse -Force -ErrorAction SilentlyContinue
+          }
 
       - name: Prefetch locked Cargo dependencies
         run: cargo fetch --locked
