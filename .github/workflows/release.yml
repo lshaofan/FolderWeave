@@ -99,6 +99,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           key: macos-dual
+          cache-on-failure: true
 
       - name: Install JS dependencies
         run: pnpm install --frozen-lockfile
@@ -155,7 +156,7 @@ jobs:
             echo "未配置 TAURI_SIGNING_PRIVATE_KEY，跳过 macOS 更新包签名。"
             exit 0
           fi
-          for tar in target/release-artifacts/FolderWeave-*-macos-*.app.tar.gz; do
+          for tar in "$PWD"/target/release-artifacts/FolderWeave-*-macos-*.app.tar.gz; do
             pnpm --dir desktop tauri signer sign --app-version "$RELEASE_VERSION" "$tar"
           done
 
