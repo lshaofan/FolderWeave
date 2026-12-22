@@ -2,6 +2,7 @@
   "name": "folderweave",
   "private": true,
   "version": "0.1.0-alpha.1",
+  "license": "Apache-2.0",
   "packageManager": "pnpm@11.25.0",
   "engines": { "node": ">=24" },
   "scripts": {

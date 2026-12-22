@@ -73,10 +73,10 @@ pnpm dev
 
 历史调研包括[案序功能](docs/research/anxu.md)、[案序界面](docs/research/anxu-ui.md)和[平台选型](docs/research/platforms.md)。如有差异，以冻结清单为准。
 
-许可证首选 GPL-3.0-or-later，待依赖与分发许可核查后正式确定。个人 Agent 配置、会话、截图、真实资料和凭据请留在仓库外或已忽略的本地目录。提交前检查未跟踪文件和暂存差异。
+本项目采用标准 **[Apache License 2.0](LICENSE)** 开源（参见 [NOTICE](NOTICE) 与[开源分发许可审核报告](docs/license-audit.md)），并附带独立的反未授权大模型训练与 TDM 权利保留声明（参见 [AI-POLICY.md](AI-POLICY.md)）。个人 Agent 配置、会话、截图、真实资料和凭据请留在仓库外或已忽略的本地目录。提交前检查未跟踪文件和暂存差异。
 
 ## English
 
 FolderWeave is a planned open-source desktop app for organizing local files. Open an existing folder, map related documents on a canvas, preview professional formats offline, track versions and prepare deliveries. No account or cloud service is required. Git integration is read-only. Automatic snapshots and backups are opt-in.
 
-The [v1.0 requirements](docs-dev/decisions.md) are frozen and core modules, all 7 feature suites, global 4-theme support, and C06 Plan B (mandatory pre-rename protected C04 snapshot + explicit macOS APFS risk acknowledgment) are implemented and verified locally on Apple Silicon Mac (Windows/Intel hardware verification and formal signing/notarization pending). See the [user guide](docs/user-guide.md), [public offline data formats](docs/formats.md), [open-source license pre-audit](docs/license-audit.md), and [engineering guide](docs-dev/engineering.md). GPL-3.0-or-later is the preferred license, pending final maintainer sign-off before activation.
+The [v1.0 requirements](docs-dev/decisions.md) are frozen and core modules, all 7 feature suites, global 4-theme support, and C06 Plan B (mandatory pre-rename protected C04 snapshot + explicit macOS APFS risk acknowledgment) are implemented and verified locally on Apple Silicon Mac (Windows/Intel hardware verification and formal signing/notarization in progress). See the [user guide](docs/user-guide.md), [public offline data formats](docs/formats.md), [open-source license audit](docs/license-audit.md), and [engineering guide](docs-dev/engineering.md). FolderWeave is licensed under the standard [Apache License 2.0](LICENSE) (see [NOTICE](NOTICE)), alongside a standalone AI training / TDM opt-out notice in [AI-POLICY.md](AI-POLICY.md).

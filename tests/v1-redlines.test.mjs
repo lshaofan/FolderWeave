@@ -84,8 +84,13 @@ test("J04 红线：全套跨端契约中所有高风险自动化与联网开关�
   assert.equal(platform.redLines.c06PlanBSnapshotGuardRequired, true);
 });
 
-test("J02 & J05 红线：公开文档与许可预审齐全，且未经授权不创建 LICENSE 文件", () => {
-  assert.equal(existsSync(join(root, "LICENSE")), false, "未经维护者明确授权不得提前激活 LICENSE");
+test("J02 & J05 红线：公开文档、Apache-2.0 许可、NOTICE 与独立 AI 训练声明齐全", () => {
+  const license = readFileSync(join(root, "LICENSE"), "utf8");
+  assert.match(license, /Apache License\s+Version 2\.0, January 2004/);
+  assert.equal(existsSync(join(root, "NOTICE")), true, "Apache-2.0 发布应附带 NOTICE 声明");
+  const aiPolicy = readFileSync(join(root, "AI-POLICY.md"), "utf8");
+  assert.match(aiPolicy, /Anthropic/i);
+  assert.match(aiPolicy, /Apache-2\.0/);
   for (const rel of ["docs/license-audit.md", "docs/formats.md", "docs/user-guide.md"]) {
     const content = readFileSync(join(root, rel), "utf8");
     assert.ok(content.length > 500, `${rel} should be substantive`);
