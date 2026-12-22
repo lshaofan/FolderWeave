@@ -54,16 +54,27 @@ jobs:
           GITEE_OWNER: lshaofan
           GITEE_REPO: folder-weave
         run: |
-          AUTH_HEADER="$(printf '%s:%s' "$GITEE_OWNER" "$GITEE_TOKEN" | base64 | tr -d '\n')"
+          ASKPASS="$(mktemp)"
+          trap 'rm -f "$ASKPASS"' EXIT
+          chmod 700 "$ASKPASS"
+          cat <<'EOF' > "$ASKPASS"
+          #!/usr/bin/env bash
+          case "$1" in
+            *Username*) printf '%s\n' "$GITEE_OWNER" ;;
+            *) printf '%s\n' "$GITEE_TOKEN" ;;
+          esac
+          EOF
+          export GIT_ASKPASS="$ASKPASS"
+          export GIT_TERMINAL_PROMPT=0
           REMOTE_URL="https://gitee.com/${GITEE_OWNER}/${GITEE_REPO}.git"
-          git fetch origin +refs/heads/main:refs/heads/main +refs/heads/develop:refs/heads/develop --tags || true
+          git fetch origin main develop --tags
           for branch in main develop; do
-            if git show-ref --verify --quiet "refs/heads/${branch}"; then
-              git -c "http.https://gitee.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" push "$REMOTE_URL" "refs/heads/${branch}:refs/heads/${branch}" --force-with-lease \
-                || git -c "http.https://gitee.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" push "$REMOTE_URL" "refs/heads/${branch}:refs/heads/${branch}"
+            if git show-ref --verify --quiet "refs/remotes/origin/${branch}"; then
+              git push "$REMOTE_URL" "refs/remotes/origin/${branch}:refs/heads/${branch}" --force-with-lease \
+                || git push "$REMOTE_URL" "refs/remotes/origin/${branch}:refs/heads/${branch}"
             fi
           done
-          git -c "http.https://gitee.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" push "$REMOTE_URL" --tags
+          git push "$REMOTE_URL" --tags
 
   mirror-release:
     name: Mirror Release Assets to Gitee
