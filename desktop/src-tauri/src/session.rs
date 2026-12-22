@@ -23,6 +23,7 @@ pub mod suite_prefs;
 pub mod tasks;
 mod windows;
 pub mod work_suite;
+pub mod workbench_hub;
 use serde::Serialize;
 use std::{
     collections::HashMap,
@@ -90,6 +91,8 @@ struct Inner {
     workspace_paused: bool,
     store: Option<WorkspaceStore>,
     windows: HashMap<String, Window>,
+    parent_picks: HashMap<String, PathBuf>,
+    preview_tokens: Vec<(String, PathBuf, String)>,
 }
 
 #[derive(Default)]
@@ -267,7 +270,47 @@ impl Window {
     }
 }
 
+fn format_preview_protocol_url(token: &str) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        format!("http://fwpreview.localhost/{token}")
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        format!("fwpreview://localhost/{token}")
+    }
+}
+
 impl Desktop {
+    pub fn mint_preview_url(&self, path: PathBuf, mime: &str) -> String {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((existing, _, _)) = inner
+            .preview_tokens
+            .iter()
+            .find(|(_, p, m)| p == &path && m == mime)
+        {
+            return format_preview_protocol_url(existing);
+        }
+        let token = Uuid::new_v4().to_string();
+        inner
+            .preview_tokens
+            .push((token.clone(), path, mime.to_owned()));
+        if inner.preview_tokens.len() > 64 {
+            let excess = inner.preview_tokens.len() - 64;
+            inner.preview_tokens.drain(0..excess);
+        }
+        format_preview_protocol_url(&token)
+    }
+
+    pub fn resolve_preview_token(&self, token: &str) -> Option<(PathBuf, String)> {
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner
+            .preview_tokens
+            .iter()
+            .find(|(t, _, _)| t == token)
+            .map(|(_, p, m)| (p.clone(), m.clone()))
+    }
+
     pub fn new(root: PathBuf) -> Self {
         let label = "main".to_owned();
         let mut inner = Inner::default();
@@ -312,6 +355,7 @@ impl Desktop {
         if active != next.active_id {
             inner.workspace_paused = false;
         }
+        inner.parent_picks.clear();
         for window in inner.windows.values_mut() {
             *window = Window::default();
         }

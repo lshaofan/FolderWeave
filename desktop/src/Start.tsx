@@ -40,6 +40,7 @@ import { readSmart } from './bridge/smart'
 import type { ThemePreferencesState } from './bridge/platform'
 import { createDefaultThemePreferences } from './bridge/platform'
 import { SUITE_CATALOG, SuiteWorkspace, type SuiteId } from './SuiteDrawer'
+import { HubShell } from './workbench/HubShell'
 import './styles/navigation.css'
 
 const ProjectIdentity = lazy(async () => ({ default: (await import('./ProjectIdentity')).ProjectIdentity }))
@@ -83,6 +84,8 @@ export function Start({ host, language, toggle, workspace, onChange, restoreFocu
   const effectiveTheme = themePrefs ?? fallbackTheme
   const handleThemeChange = onThemeChange ?? setFallbackTheme
   const [activeSuite, setActiveSuite] = useState<SuiteId | null>(null)
+  const [hubProjectContext, setHubProjectContext] = useState<string | null>(null)
+  const hubEnabled = host.capabilities.includes('hub') && !!workspace && !initial
   const suiteTrigger = useRef<HTMLButtonElement>(null)
   const [example, setExample] = useState(0)
   const t = { ...copy[language], ...examples[language][example]! }
@@ -275,8 +278,9 @@ export function Start({ host, language, toggle, workspace, onChange, restoreFocu
     if (previouslyBrowsing.current && !browsing) folderButton.current?.focus()
     previouslyBrowsing.current = browsing
   }, [browsing])
+  const hubOverlayActive = browsing || tasksOpen || filePage || searchOpen || inboxOpen || !!editor || !!catalogPage || !!activeSuite
   const inTool=tasksOpen||pendingCopy||inboxOpen||searchOpen||!!editor||!!catalogPage||filePage||sample||!!activeSuite
-  const blocked=inTool||temporary||folder.busy||savingProject||hasDraft||!session
+  const blocked=inTool||temporary||folder.busy||savingProject||hasDraft||!session||(hubEnabled&&!hubOverlayActive)
   function openSearch(query='',smartId='') {
     setSearchSeed({query,smartId})
     setSearchOpen(true)
@@ -453,13 +457,63 @@ export function Start({ host, language, toggle, workspace, onChange, restoreFocu
     setSample(true)
   }
 
-  return <main className="window">
+  return <>
+    {hubEnabled && workspace && (
+      <div style={{ display: hubOverlayActive ? 'none' : 'contents' }}>
+        <HubShell
+          host={host}
+          workspace={workspace}
+          language={language}
+          restoreFocus={restoreFocus}
+          suspended={hubOverlayActive}
+          themePrefs={effectiveTheme}
+          onThemeChange={handleThemeChange}
+          onWorkspaceChange={onChange}
+          onToggleLanguage={toggle}
+          onExpired={onExpired}
+          onOpenFolderPage={(page, project) => {
+            setHubProjectContext(project.name)
+            setBrowsers(prev => {
+              const next = { ...prev }
+              delete next[folderId(page)]
+              return next
+            })
+            folder.replace(page, true)
+            setNavigationFailed(false)
+          }}
+          onOpenLegacySuite={(suite) => setActiveSuite(suite)}
+          onOpenSpaceFile={openSpaceFile}
+        />
+      </div>
+    )}
+    {(!hubEnabled || hubOverlayActive) && <main className="window">
+    {hubEnabled && browsing && (
+      <div className="hub-return-bar">
+        <button
+          type="button"
+          disabled={hasDraft || savingProject || folder.busy}
+          onClick={() => {
+            void folder.run('close').then(() => setHubProjectContext(null))
+          }}
+        >
+          <ArrowLeft size={15} />
+          <span>
+            {hubProjectContext
+              ? (language === 'zh' ? `返回「${hubProjectContext}」` : `Back to "${hubProjectContext}"`)
+              : (language === 'zh' ? '返回工作台' : 'Back to workbench')}
+          </span>
+        </button>
+        <span style={{ color: 'var(--muted)' }}>
+          {language === 'zh' ? '目录浏览、版本组、C04 快照、C06 方案 B 改名与预览' : 'Folder browser, versions, C04 snapshots, C06 rename & preview'}
+        </span>
+      </div>
+    )}
     <header>
       <img src={mark} width="28" alt="" />
       <strong>{t.product}</strong>
       {workspace && <WorkspacePicker allowManage={host.capabilities.includes('rename')} restoreFocus={restoreFocus} workspace={workspace} language={language}
         onChange={onChange} disabled={tasksOpen || pendingCopy || inboxOpen || searchOpen || !!editor || !!catalogPage || filePage || !!activeSuite || savingProject || folder.busy || hasDraft} disabledReason={hasDraft ? t.unsaved : undefined} />}
-      {session && !inTool && !temporary && <button className="nav-icon" ref={suiteTrigger}
+      {!hubEnabled && session && !inTool && !temporary && <button className="nav-icon" ref={suiteTrigger}
         aria-label={language==='zh'?'功能中心':'Feature suites'} title={language==='zh'?'功能中心（预览/安全/工作/两库/交付/主题）':'Feature suites (Preview, Safety, Work, Knowledge, Delivery, Themes)'}
         disabled={blocked} onClick={()=>setActiveSuite('platform')}><LayoutGrid/></button>}
       {session && tasksEnabled && !inTool && !temporary && <button className="nav-icon" ref={tasksTrigger}
@@ -642,5 +696,6 @@ export function Start({ host, language, toggle, workspace, onChange, restoreFocu
       </aside>}
     </div>}
     <footer><Monitor size={14} />{t.local}<span>v{host.version}</span></footer>
-  </main>
+  </main>}
+  </>
 }
