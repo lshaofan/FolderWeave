@@ -54,15 +54,19 @@ function parseAttachInfo(plistXml) {
 }
 
 function detachVolume(deviceOrMount) {
-  for (let attempt = 0; attempt < 4; attempt += 1) {
+  for (let attempt = 0; attempt < 6; attempt += 1) {
     const res = spawnSync("/usr/bin/hdiutil", ["detach", deviceOrMount], { encoding: "utf8" });
     if (res.status === 0) return;
-    spawnSync("/bin/sleep", ["1"]);
+    spawnSync("/bin/sleep", [attempt < 2 ? "1" : "2"]);
   }
   const forced = spawnSync("/usr/bin/hdiutil", ["detach", "-force", deviceOrMount], { encoding: "utf8" });
-  if (forced.status !== 0) {
-    throw new Error(`卸载临时 DMG 失败：${forced.stderr?.trim() ?? ""}`);
+  if (forced.status === 0) return;
+  const diskutil = spawnSync("/usr/sbin/diskutil", ["unmountDisk", "force", deviceOrMount], { encoding: "utf8" });
+  if (diskutil.status === 0) {
+    spawnSync("/usr/bin/hdiutil", ["detach", "-force", deviceOrMount], { encoding: "utf8" });
+    return;
   }
+  throw new Error(`卸载临时 DMG 失败：${forced.stderr?.trim() ?? ""}`);
 }
 
 function applyFinderDmgLayout(mountPoint, hasBackground) {
@@ -146,6 +150,12 @@ function pack(arch, app, output) {
     const attachPlist = run("/usr/bin/hdiutil", ["attach", "-readwrite", "-noverify", "-noautoopen", "-plist", rwImage]);
     const { device, mountPoint } = parseAttachInfo(attachPlist);
     try {
+      // 阻止 Spotlight 在临时挂载卷上建索引导致卸载时 Resource busy
+      try {
+        writeFileSync(join(mountPoint, ".metadata_never_index"), "");
+      } catch {
+        // 忽略只读或权限异常
+      }
       if (hasVolumeIcon && existsSync("/usr/bin/SetFile")) {
         spawnSync("/usr/bin/SetFile", ["-a", "C", mountPoint], { encoding: "utf8" });
       }
