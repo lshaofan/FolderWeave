@@ -76,17 +76,17 @@ jobs:
   build-macos:
     name: Build macOS (${{ matrix.arch }})
     needs: preflight
-    runs-on: macos-15
+    runs-on: macos-15-intel
     strategy:
       fail-fast: false
       matrix:
         include:
           - arch: arm64
             target: aarch64-apple-darwin
-            run_smoke: "true"
+            run_smoke: "false"
           - arch: x64
             target: x86_64-apple-darwin
-            run_smoke: "false"
+            run_smoke: "true"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
