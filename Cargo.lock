@@ -1199,7 +1199,7 @@ checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
 
 [[package]]
 name = "folderweave"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.23.1",
  "rfd",
@@ -4840,7 +4840,7 @@ dependencies = [
 
 [[package]]
 name = "weave-app"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.23.1",
  "cap-fs-ext",
@@ -4867,7 +4867,7 @@ dependencies = [
 
 [[package]]
 name = "weave-preview"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "libc",
  "serde",
