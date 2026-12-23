@@ -421,7 +421,7 @@ export function ProjectsView({
           <input
             type="search"
             className="hub-input hub-input--sm"
-            style={{ minWidth: 196 }}
+            style={{ minWidth: 236 }}
             value={query}
             onChange={e => setQuery(e.target.value)}
             placeholder={isZh ? '搜索名称、编号、对接部门' : 'Search name, code, dept'}
@@ -628,7 +628,13 @@ export function ProjectsView({
                     value={project.progress}
                     disabled={readOnly}
                     aria-label={isZh ? '项目进度' : 'Project progress'}
-                    style={{ flex: 1, accentColor: stage?.color ?? 'var(--accent)' }}
+                    style={
+                      {
+                        flex: 1,
+                        '--slider-progress': `${project.progress}%`,
+                        '--slider-fill-color': stage?.color ?? 'var(--accent)',
+                      } as React.CSSProperties
+                    }
                     onChange={e =>
                       void onUpdateProject(project.id, {
                         progress: Number(e.target.value),
@@ -836,7 +842,13 @@ export function ProjectsView({
                                     step={5}
                                     value={project.progress}
                                     disabled={readOnly}
-                                    style={{ flex: 1, accentColor: stage.color }}
+                                    style={
+                                      {
+                                        flex: 1,
+                                        '--slider-progress': `${project.progress}%`,
+                                        '--slider-fill-color': stage.color,
+                                      } as React.CSSProperties
+                                    }
                                     onChange={e =>
                                       void onUpdateProject(project.id, {
                                         progress: Number(e.target.value),

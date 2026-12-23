@@ -309,42 +309,31 @@ export function LibraryView({
   }, [draft, state.projects])
 
   return (
-    <div className="hub-page" style={{ display: 'flex', flexDirection: 'column', gap: 12, height: '100%', minHeight: 0 }}>
+    <div className="hub-page hub-page--flush" style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
       {/* Header */}
-      <header
-        className="hub-header"
-        style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}
-      >
+      <header className="hub-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <h1 style={{ margin: 0, fontSize: 20, fontWeight: 700 }}>{zh ? '资料库' : 'Resource Library'}</h1>
+          <h1 style={{ margin: 0, fontSize: 19, fontWeight: 650, letterSpacing: '-0.01em' }}>
+            {zh ? '资料库' : 'Resource Library'}
+          </h1>
           <span className="hub-badge">{state.libraryItems.length}</span>
         </div>
 
         <button
           type="button"
-          className="hub-btn hub-btn-primary"
+          className="hub-btn hub-btn--primary hub-btn--sm"
           disabled={readOnly}
           onClick={() => void handleCreateItem()}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
         >
           <Plus size={14} />
-          {zh ? '+ 新增资料' : '+ Add Resource'}
+          {zh ? '新增资料' : 'Add Resource'}
         </button>
       </header>
 
       {/* Main Split: Left Type Tree + Center List + Right Detail Drawer */}
-      <div className={`hub-split${draft ? ' hub-split--with-drawer' : ''}`} style={{ gap: 12, flex: 1, minHeight: 0 }}>
+      <div className={`hub-split${draft ? ' hub-split--with-drawer' : ''}`} style={{ flex: 1, minHeight: 0 }}>
         {/* Left Sidebar: Type Tree */}
-        <aside
-          className="hub-split-nav hub-card"
-          style={{
-            padding: 10,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 8,
-            overflowY: 'auto',
-          }}
-        >
+        <aside className="hub-split-nav">
           <button
             type="button"
             className="hub-btn"
@@ -497,24 +486,25 @@ export function LibraryView({
 
         {/* Center Main List */}
         <div
-          className="hub-card"
           style={{
             flex: 1,
             minWidth: 0,
             display: 'flex',
             flexDirection: 'column',
             overflow: 'hidden',
+            background: 'var(--surface)',
           }}
         >
           {/* Search & Validity Bar */}
           <div
             style={{
-              padding: '10px 12px',
-              borderBottom: '1px solid var(--line)',
+              padding: '10px 16px',
+              borderBottom: '1px solid var(--hub-border)',
               display: 'flex',
               alignItems: 'center',
               gap: 8,
               flexWrap: 'wrap',
+              background: 'var(--surface)',
             }}
           >
             <div style={{ position: 'relative', flex: 1, minWidth: 180, display: 'flex', alignItems: 'center' }}>
@@ -572,7 +562,7 @@ export function LibraryView({
                     disabled={readOnly}
                     onClick={() => void handleCreateItem()}
                   >
-                    {zh ? '+ 新增资料' : '+ Add Resource'}
+                    {zh ? '新增资料' : 'Add Resource'}
                   </button>
                   <button
                     type="button"

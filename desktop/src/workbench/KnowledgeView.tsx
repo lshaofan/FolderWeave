@@ -695,12 +695,8 @@ export function KnowledgeView({
 
   return (
     <div
-      className={`hub-page hub-split${focusMode || !sidebarOpen ? ' hub-split--single' : ''}`}
-      style={{
-        height: '100%',
-        minHeight: 0,
-        gap: focusMode ? 0 : 12,
-      }}
+      className={`hub-page hub-page--flush hub-split${focusMode || !sidebarOpen ? ' hub-split--single' : ''}`}
+      style={{ height: '100%', minHeight: 0 }}
     >
       {/* Hidden local markdown file input */}
       <input
@@ -713,16 +709,7 @@ export function KnowledgeView({
 
       {/* Left Sidebar */}
       {!focusMode && sidebarOpen && (
-        <aside
-          className="hub-split-nav hub-card"
-          style={{
-            padding: 10,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 8,
-            minHeight: 0,
-          }}
-        >
+        <aside className="hub-split-nav">
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <input
               className="hub-input"
@@ -831,18 +818,15 @@ export function KnowledgeView({
       )}
 
       {/* Main Content Area */}
-      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 12, minHeight: 0 }}>
+      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0, background: 'color-mix(in srgb, var(--surface), var(--shell) 40%)' }}>
         {viewMode === 'home' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1, minHeight: 0, overflowY: 'auto' }}>
-            <header
-              className="hub-header"
-              style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}
-            >
+          <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' }}>
+            <header className="hub-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 {!sidebarOpen && (
                   <button
                     type="button"
-                    className="hub-btn"
+                    className="hub-btn hub-btn--sm"
                     onClick={() => setSidebarOpen(true)}
                     title={zh ? '展开侧栏' : 'Expand sidebar'}
                     style={{ padding: 6 }}
@@ -850,7 +834,9 @@ export function KnowledgeView({
                     <PanelLeftOpen size={14} />
                   </button>
                 )}
-                <h1 style={{ margin: 0, fontSize: 20, fontWeight: 700 }}>{zh ? '知识库' : 'Knowledge Base'}</h1>
+                <h1 style={{ margin: 0, fontSize: 19, fontWeight: 650, letterSpacing: '-0.01em' }}>
+                  {zh ? '知识库' : 'Knowledge Base'}
+                </h1>
                 <span className="hub-badge">
                   {activePages.length} {zh ? '个页面' : 'pages'}
                 </span>
@@ -859,37 +845,35 @@ export function KnowledgeView({
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <button
                   type="button"
-                  className="hub-btn"
+                  className="hub-btn hub-btn--sm"
                   disabled={readOnly}
                   onClick={() => fileInputRef.current?.click()}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
                 >
                   <Upload size={14} />
                   {zh ? '导入 Markdown' : 'Import Markdown'}
                 </button>
                 <button
                   type="button"
-                  className="hub-btn"
+                  className="hub-btn hub-btn--sm"
                   disabled={activePages.length === 0}
                   onClick={handleExportMarkdown}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
                 >
                   <Download size={14} />
                   {zh ? '导出 Markdown' : 'Export Markdown'}
                 </button>
                 <button
                   type="button"
-                  className="hub-btn hub-btn-primary"
+                  className="hub-btn hub-btn--primary hub-btn--sm"
                   disabled={readOnly}
                   onClick={() => void handleCreatePage(null)}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
                 >
                   <Plus size={14} />
-                  {zh ? '+ 新建页面' : '+ New Page'}
+                  {zh ? '新建页面' : 'New Page'}
                 </button>
               </div>
             </header>
 
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1, minHeight: 0, overflowY: 'auto', padding: '16px 24px 28px' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
               <div className="hub-seg">
                 {(
@@ -958,7 +942,7 @@ export function KnowledgeView({
                     disabled={readOnly}
                     onClick={() => void handleCreatePage(null)}
                   >
-                    {zh ? '+ 新建页面' : '+ New Page'}
+                    {zh ? '新建页面' : 'New Page'}
                   </button>
                   <button
                     type="button"
@@ -1061,6 +1045,7 @@ export function KnowledgeView({
                 ))}
               </div>
             )}
+            </div>
           </div>
         )}
 

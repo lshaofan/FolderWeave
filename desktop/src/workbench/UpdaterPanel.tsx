@@ -175,16 +175,15 @@ export function UpdaterPanel({
         </span>
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
-          <span style={{ color: 'var(--muted)' }}>{zh ? '更新源' : 'Source'}</span>
+      <div className="hub-detail-form" style={{ alignItems: 'end' }}>
+        <label className="hub-modal-field">
+          <span>{zh ? '更新源' : 'Source'}</span>
           <select
             aria-label={zh ? '更新源' : 'Update source'}
-            className="hub-input"
+            className="hub-select"
             value={mode}
             disabled={phase === 'checking' || phase === 'installing'}
             onChange={e => handleModeChange(e.target.value as UpdateSourceMode)}
-            style={{ minWidth: 220 }}
           >
             <option value="auto">
               {zh ? '自动（CNB 国内优先，失败切 GitHub）' : 'Auto (CNB first, GitHub fallback)'}
@@ -195,15 +194,14 @@ export function UpdaterPanel({
           </select>
         </label>
 
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
-          <span style={{ color: 'var(--muted)' }}>{zh ? '自动检查' : 'Auto-check'}</span>
+        <label className="hub-modal-field">
+          <span>{zh ? '自动检查频率' : 'Auto-check'}</span>
           <select
             aria-label={zh ? '自动检查频率' : 'Auto-check interval'}
-            className="hub-input"
+            className="hub-select"
             value={autoCheck}
             disabled={mode === 'offline' || phase === 'installing'}
             onChange={e => handleAutoCheckChange(e.target.value as UpdateAutoCheckInterval)}
-            style={{ minWidth: 190 }}
           >
             <option value="3h">{zh ? '每 3 小时自动检查（推荐）' : 'Every 3 hours (Recommended)'}</option>
             <option value="1h">{zh ? '每 1 小时自动检查' : 'Every 1 hour'}</option>
@@ -211,13 +209,27 @@ export function UpdaterPanel({
             <option value="off">{zh ? '仅手动检查' : 'Manual only'}</option>
           </select>
         </label>
+      </div>
 
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+        <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+          {mode === 'offline'
+            ? zh
+              ? '当前为纯离线模式，软件不会发起任何更新请求。'
+              : 'Offline mode is active; no update requests will be sent.'
+            : autoCheck !== 'off'
+              ? zh
+                ? '自动检查仅探测新版本并提醒，绝不后台静默下载或安装。'
+                : 'Auto-check only notifies you of new releases and never installs silently.'
+              : zh
+                ? '已设为仅手动检查，点击右侧按钮随时查询新版本。'
+                : 'Manual check mode enabled.'}
+        </div>
         <button
           type="button"
-          className="hub-btn hub-btn-primary"
+          className="hub-btn hub-btn--primary"
           disabled={mode === 'offline' || phase === 'checking' || phase === 'installing'}
           onClick={() => void handleCheck()}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
         >
           <RefreshCw size={14} aria-hidden="true" />
           {phase === 'checking'
@@ -225,22 +237,6 @@ export function UpdaterPanel({
             : zh ? '检查更新' : 'Check for Updates'}
         </button>
       </div>
-
-      {mode !== 'offline' && autoCheck !== 'off' && (
-        <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-          {zh
-            ? '自动检查仅探测是否有新版本并提醒，不会在后台静默下载或安装。'
-            : 'Auto-check only notifies you of new releases and never downloads or installs silently.'}
-        </div>
-      )}
-
-      {mode === 'offline' && (
-        <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-          {zh
-            ? '当前为纯离线模式，软件不会发起任何更新请求。'
-            : 'Offline mode is active; no update requests will be sent.'}
-        </div>
-      )}
 
       {result?.status === 'up_to_date' && (
         <div

@@ -1060,11 +1060,11 @@ export function SettingsView({
               </p>
             </div>
 
-            <div className="hub-card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
+            <div className="hub-card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <label className="hub-setting-row" style={{ cursor: 'pointer', paddingTop: 0 }}>
                 <div>
-                  <div style={{ fontWeight: 600 }}>{zh ? '跟随系统深浅色' : 'Follow System Appearance'}</div>
-                  <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                  <div style={{ fontWeight: 600, fontSize: 13.5 }}>{zh ? '跟随系统深浅色' : 'Follow System Appearance'}</div>
+                  <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
                     {zh ? '系统处于深色模式时自动切换为墨夜主题。' : 'Automatically switch to Mo Ye in dark mode.'}
                   </div>
                 </div>
@@ -1076,46 +1076,35 @@ export function SettingsView({
               </label>
 
               <div>
-                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>{zh ? '官方主题' : 'Official Themes'}</div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10 }}>
+                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 10 }}>{zh ? '官方主题' : 'Official Themes'}</div>
+                <div className="hub-theme-grid">
                   {THEME_IDS.map(tid => {
                     const meta = THEME_META[tid]
-                    const active = themePrefs.activeTheme === tid
+                    const active = !themePrefs.followSystem && themePrefs.activeTheme === tid
                     return (
                       <button
                         key={tid}
                         type="button"
+                        className={`hub-theme-card${active ? ' hub-theme-card--active' : ''}`}
                         onClick={() => onThemeChange({ ...themePrefs, activeTheme: tid, followSystem: false })}
-                        style={{
-                          padding: 10,
-                          borderRadius: 8,
-                          border: `2px solid ${active ? 'var(--accent)' : 'var(--line)'}`,
-                          background: 'var(--surface)',
-                          color: 'var(--text)',
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: 8,
-                        }}
                       >
-                        <div
-                          style={{
-                            height: 36,
-                            borderRadius: 6,
-                            background: meta.shell,
-                            border: '1px solid var(--line)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            padding: '0 8px',
-                          }}
-                        >
-                          <span style={{ width: 22, height: 14, borderRadius: 3, background: meta.surface, display: 'inline-block' }} />
-                          <span style={{ width: 14, height: 14, borderRadius: '50%', background: meta.accent, display: 'inline-block' }} />
+                        <div className="hub-theme-preview" style={{ background: meta.shell }}>
+                          <div className="hub-theme-preview-rail" style={{ background: meta.shell }}>
+                            <span style={{ height: 5, width: '75%', borderRadius: 99, background: meta.accent, opacity: 0.7 }} />
+                            <span style={{ height: 4, width: '58%', borderRadius: 99, background: 'currentColor', opacity: 0.16 }} />
+                            <span style={{ height: 4, width: '66%', borderRadius: 99, background: 'currentColor', opacity: 0.12 }} />
+                          </div>
+                          <div className="hub-theme-preview-main" style={{ background: meta.surface }}>
+                            <span style={{ height: 5, width: '52%', borderRadius: 99, background: 'currentColor', opacity: 0.22 }} />
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                              <span style={{ height: 4, width: '40%', borderRadius: 99, background: 'currentColor', opacity: 0.12 }} />
+                              <span style={{ height: 10, width: 22, borderRadius: 4, background: meta.accent }} />
+                            </div>
+                          </div>
                         </div>
-                        <div style={{ fontWeight: 600, fontSize: 13 }}>
-                          {zh ? meta.zh : meta.en} <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 400 }}>{tid}</span>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                          <span style={{ fontWeight: 600, fontSize: 13 }}>{zh ? meta.zh : meta.en}</span>
+                          {active && <CheckCircle2 size={14} style={{ color: 'var(--accent)', flexShrink: 0 }} />}
                         </div>
                       </button>
                     )
@@ -1124,8 +1113,8 @@ export function SettingsView({
               </div>
 
               <div>
-                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>{zh ? '信息密度' : 'Density'}</div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 10 }}>{zh ? '信息密度' : 'Density'}</div>
+                <div className="hub-density-grid">
                   {DENSITY_MODES.map(mode => {
                     const meta = DENSITY_META[mode]
                     const active = themePrefs.density === mode
@@ -1134,39 +1123,35 @@ export function SettingsView({
                         key={mode}
                         type="button"
                         onClick={() => onThemeChange({ ...themePrefs, density: mode })}
-                        className="hub-btn"
-                        style={{
-                          padding: 10,
-                          textAlign: 'left',
-                          borderColor: active ? 'var(--accent)' : 'var(--line)',
-                          background: active ? 'var(--selected)' : 'var(--surface)',
-                        }}
+                        className={`hub-density-card${active ? ' hub-density-card--active' : ''}`}
                       >
-                        <div style={{ fontWeight: 600, fontSize: 13 }}>{zh ? meta.zh : meta.en}</div>
-                        <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>{meta.descZh}</div>
+                        <strong>{zh ? meta.zh : meta.en}</strong>
+                        <span>{meta.descZh}</span>
                       </button>
                     )
                   })}
                 </div>
               </div>
 
-              <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
-                <span>{zh ? '高对比度边框与焦点环' : 'High Contrast'}</span>
-                <input
-                  type="checkbox"
-                  checked={themePrefs.highContrast}
-                  onChange={e => onThemeChange({ ...themePrefs, highContrast: e.target.checked })}
-                />
-              </label>
+              <div style={{ display: 'flex', flexDirection: 'column' }}>
+                <label className="hub-setting-row" style={{ cursor: 'pointer' }}>
+                  <span>{zh ? '高对比度边框与焦点环' : 'High Contrast'}</span>
+                  <input
+                    type="checkbox"
+                    checked={themePrefs.highContrast}
+                    onChange={e => onThemeChange({ ...themePrefs, highContrast: e.target.checked })}
+                  />
+                </label>
 
-              <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
-                <span>{zh ? '减弱动效' : 'Reduced Motion'}</span>
-                <input
-                  type="checkbox"
-                  checked={themePrefs.reducedMotion}
-                  onChange={e => onThemeChange({ ...themePrefs, reducedMotion: e.target.checked })}
-                />
-              </label>
+                <label className="hub-setting-row" style={{ cursor: 'pointer', paddingBottom: 0 }}>
+                  <span>{zh ? '减弱动效' : 'Reduced Motion'}</span>
+                  <input
+                    type="checkbox"
+                    checked={themePrefs.reducedMotion}
+                    onChange={e => onThemeChange({ ...themePrefs, reducedMotion: e.target.checked })}
+                  />
+                </label>
+              </div>
             </div>
           </div>
         )
@@ -1986,34 +1971,13 @@ export function SettingsView({
   }
 
   return (
-    <div className="hub-page hub-split hub-settings-layout" style={{ gap: 14, height: '100%', minHeight: 0 }}>
+    <div className="hub-settings-layout" style={{ height: '100%', minHeight: 0 }}>
       {/* Left Settings Navigation (3 groups) */}
-      <nav
-        className="hub-split-nav hub-settings-nav hub-card"
-        aria-label={zh ? '设置导航' : 'Settings navigation'}
-        style={{
-          padding: 12,
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 14,
-          overflowY: 'auto',
-        }}
-      >
-        <div style={{ fontSize: 16, fontWeight: 700, padding: '0 6px' }}>{zh ? '设置' : 'Settings'}</div>
+      <nav className="hub-settings-nav" aria-label={zh ? '设置导航' : 'Settings navigation'}>
+        <div className="hub-settings-nav-title">{zh ? '设置' : 'Settings'}</div>
         {NAV_GROUPS.map(group => (
-          <div key={group.titleZh} style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-            <div
-              style={{
-                fontSize: 11,
-                fontWeight: 700,
-                color: 'var(--muted)',
-                padding: '2px 8px',
-                textTransform: 'uppercase',
-                letterSpacing: '0.03em',
-              }}
-            >
-              {zh ? group.titleZh : group.titleEn}
-            </div>
+          <div key={group.titleZh} className="hub-settings-nav-group">
+            <div className="hub-settings-nav-label">{zh ? group.titleZh : group.titleEn}</div>
             {group.items.map(item => {
               const active = section === item.id
               const showUpdateBadge = item.id === 'softwareUpdate' && Boolean(availableUpdate?.latestVersion)
@@ -2021,18 +1985,8 @@ export function SettingsView({
                 <button
                   key={item.id}
                   type="button"
-                  className="hub-btn"
+                  className={`hub-settings-nav-item${active ? ' hub-settings-nav-item--active' : ''}`}
                   onClick={() => selectSection(item.id)}
-                  style={{
-                    justifyContent: 'space-between',
-                    textAlign: 'left',
-                    padding: '6px 10px',
-                    fontSize: 13,
-                    background: active ? 'var(--selected)' : 'transparent',
-                    color: active ? 'var(--accent)' : 'var(--text)',
-                    borderColor: 'transparent',
-                    fontWeight: active ? 600 : 400,
-                  }}
                 >
                   <span>{zh ? item.zh : item.en}</span>
                   {showUpdateBadge && (
@@ -2048,16 +2002,7 @@ export function SettingsView({
       </nav>
 
       {/* Right Settings Content */}
-      <main
-        className="hub-settings-content"
-        style={{
-          flex: 1,
-          minWidth: 0,
-          overflowY: 'auto',
-          paddingRight: 4,
-          maxWidth: 820,
-        }}
-      >
+      <main className="hub-settings-content">
         {renderSection()}
       </main>
     </div>

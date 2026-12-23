@@ -3321,439 +3321,514 @@ export function ProjectDetailView({
       </div>
       ) : (
         /* ==================== 详情表单模式（可随时切换） ==================== */
-        <div className="hub-page" style={{ overflowY: 'auto' }}>
-          <div className="hub-detail-quickbar">
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-              <span
-                className="hub-stage-ring"
-                style={{ borderColor: currentStage?.color ?? 'var(--accent)' }}
-                aria-hidden="true"
-              />
-              <select
-                className="hub-select hub-select--sm"
-                value={project.stageId}
-                disabled={readOnly || busy}
-                aria-label={isZh ? '项目阶段' : 'Stage'}
-                onChange={e => void onUpdateProject(project.id, { stageId: e.target.value })}
-              >
-                {state.prefs.stages.map(st => (
-                  <option key={st.id} value={st.id}>{st.name}</option>
-                ))}
-              </select>
-            </div>
+        <div className="hub-detail-page">
+          <div className="hub-detail-container">
+            <div className="hub-detail-quickbar">
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <span
+                  className="hub-stage-ring"
+                  style={{ borderColor: currentStage?.color ?? 'var(--accent)' }}
+                  aria-hidden="true"
+                />
+                <select
+                  className="hub-select hub-select--sm"
+                  value={project.stageId}
+                  disabled={readOnly || busy}
+                  aria-label={isZh ? '项目阶段' : 'Stage'}
+                  onChange={e => void onUpdateProject(project.id, { stageId: e.target.value })}
+                >
+                  {state.prefs.stages.map(st => (
+                    <option key={st.id} value={st.id}>{st.name}</option>
+                  ))}
+                </select>
+              </div>
 
-            <div className="hub-detail-progress-wrap">
-              <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>{isZh ? '进度' : 'Progress'}</span>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                step={5}
-                value={project.progress}
-                disabled={readOnly || busy}
-                aria-label={isZh ? '项目进度' : 'Progress'}
-                onChange={e =>
-                  void onUpdateProject(project.id, {
-                    progress: Number(e.target.value),
-                    manualProgress: true,
-                  })
-                }
-              />
-              <strong className="hub-num" style={{ minWidth: 36, fontSize: 12.5 }}>{project.progress}%</strong>
-            </div>
+              <span className="hub-detail-divider" aria-hidden="true" />
 
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--muted)' }}>
-              <span>{isZh ? '截止' : 'Due'}</span>
-              <input
-                type="date"
-                className="hub-input"
-                style={{ width: 138, height: 28, fontSize: 12 }}
-                value={project.dueDate ?? ''}
-                disabled={readOnly || busy}
-                onChange={e =>
-                  void onUpdateProject(
-                    project.id,
-                    e.target.value ? { dueDate: e.target.value } : { clearDueDate: true },
-                  )
-                }
-              />
-            </label>
+              <div className="hub-detail-progress-wrap">
+                <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>{isZh ? '进度' : 'Progress'}</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={project.progress}
+                  style={{ '--slider-progress': `${project.progress}%` } as React.CSSProperties}
+                  disabled={readOnly || busy}
+                  aria-label={isZh ? '项目进度' : 'Progress'}
+                  onChange={e =>
+                    void onUpdateProject(project.id, {
+                      progress: Number(e.target.value),
+                      manualProgress: true,
+                    })
+                  }
+                />
+                <strong className="hub-num" style={{ minWidth: 36, fontSize: 12.5, color: 'var(--accent)' }}>
+                  {project.progress}%
+                </strong>
+              </div>
 
-            <div style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-              <button
-                type="button"
-                className={`hub-btn hub-btn--sm ${project.pinned ? 'hub-btn--primary' : ''}`}
-                disabled={readOnly || busy}
-                onClick={() => void onUpdateProject(project.id, { pinned: !project.pinned })}
-              >
-                <Pin />
-                <span>{project.pinned ? (isZh ? '已置顶' : 'Pinned') : (isZh ? '置顶' : 'Pin')}</span>
-              </button>
+              <span className="hub-detail-divider" aria-hidden="true" />
 
-              {!readOnly &&
-                (confirmDelete ? (
-                  <>
-                    <button
-                      type="button"
-                      className="hub-btn hub-btn--danger hub-btn--sm"
-                      disabled={busy}
-                      onClick={() => void onDeleteProject(project.id)}
-                    >
-                      <Trash2 />
-                      <span>{isZh ? '确认删除项目' : 'Confirm delete'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="hub-btn hub-btn--ghost hub-btn--sm"
-                      onClick={() => setConfirmDelete(false)}
-                    >
-                      <RotateCcw />
-                      <span>{isZh ? '取消' : 'Cancel'}</span>
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    className="hub-btn hub-btn--ghost hub-btn--sm"
-                    disabled={busy}
-                    onClick={() => setConfirmDelete(true)}
-                  >
-                    <Trash2 />
-                    <span>{isZh ? '删除' : 'Delete'}</span>
-                  </button>
-                ))}
-            </div>
-          </div>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--muted)' }}>
+                <span>{isZh ? '截止' : 'Due'}</span>
+                <input
+                  type="date"
+                  className="hub-input hub-input--sm"
+                  style={{ width: 138 }}
+                  value={project.dueDate ?? ''}
+                  disabled={readOnly || busy}
+                  onChange={e =>
+                    void onUpdateProject(
+                      project.id,
+                      e.target.value ? { dueDate: e.target.value } : { clearDueDate: true },
+                    )
+                  }
+                />
+              </label>
 
-          <div className="hub-detail-grid">
-            <div className="hub-detail-col">
-              {/* 项目信息 */}
-              <section className="hub-card">
-                <div className="hub-card-header">
-                  <div className="hub-card-title">
-                    <Info size={16} style={{ color: 'var(--accent)' }} />
-                    <span>{isZh ? '项目信息' : 'Project Info'}</span>
-                  </div>
-                </div>
-                <div className="hub-card-body">
-                  <div className="hub-detail-form">
-                    <label className="hub-modal-field hub-detail-form--wide">
-                      <span>{isZh ? '项目名称' : 'Project name'}</span>
-                      <input
-                        className="hub-input"
-                        value={nameDraft}
-                        disabled={readOnly}
-                        onChange={e => setNameDraft(e.target.value)}
-                        onBlur={() => void commitTextField('name', nameDraft, project.name)}
-                      />
-                    </label>
-                    <label className="hub-modal-field">
-                      <span>{isZh ? '对接部门' : 'Department'}</span>
-                      <input
-                        className="hub-input"
-                        value={departmentDraft}
-                        disabled={readOnly}
-                        placeholder={isZh ? '未填写' : 'Not set'}
-                        onChange={e => setDepartmentDraft(e.target.value)}
-                        onBlur={() => void commitTextField('department', departmentDraft, project.department)}
-                      />
-                    </label>
-                    <label className="hub-modal-field">
-                      <span>{isZh ? '项目编号' : 'Project code'}</span>
-                      <input
-                        className="hub-input"
-                        value={codeDraft}
-                        disabled={readOnly}
-                        placeholder={isZh ? '未填写' : 'Not set'}
-                        onChange={e => setCodeDraft(e.target.value)}
-                        onBlur={() => void commitTextField('code', codeDraft, project.code)}
-                      />
-                    </label>
-                    <label className="hub-modal-field">
-                      <span>{isZh ? '开始日期' : 'Start date'}</span>
-                      <input
-                        type="date"
-                        className="hub-input"
-                        value={project.startDate ?? ''}
-                        disabled={readOnly}
-                        onChange={e =>
-                          void onUpdateProject(
-                            project.id,
-                            e.target.value ? { startDate: e.target.value } : { clearStartDate: true },
-                          )
-                        }
-                      />
-                    </label>
-                    <label className="hub-modal-field">
-                      <span>{isZh ? '项目类型' : 'Type'}</span>
-                      <select
-                        className="hub-select"
-                        value={project.projectType}
-                        disabled={readOnly}
-                        onChange={e => void onUpdateProject(project.id, { projectType: e.target.value })}
-                      >
-                        {state.prefs.projectTypes.map(pt => (
-                          <option key={pt.id} value={pt.name}>{pt.name}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="hub-modal-field hub-detail-form--wide">
-                      <span>{isZh ? '项目备注' : 'Notes'}</span>
-                      <textarea
-                        className="hub-textarea"
-                        value={notesDraft}
-                        disabled={readOnly}
-                        placeholder={isZh ? '记录项目背景、范围、关键约束…' : 'Notes…'}
-                        onChange={e => setNotesDraft(e.target.value)}
-                        onBlur={() => void commitTextField('notes', notesDraft, project.notes)}
-                      />
-                    </label>
-                  </div>
-                </div>
-              </section>
+              <div style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <button
+                  type="button"
+                  className={`hub-btn hub-btn--sm ${project.pinned ? 'hub-btn--active' : ''}`}
+                  disabled={readOnly || busy}
+                  onClick={() => void onUpdateProject(project.id, { pinned: !project.pinned })}
+                >
+                  <Pin size={13} />
+                  <span>{project.pinned ? (isZh ? '已置顶' : 'Pinned') : (isZh ? '置顶' : 'Pin')}</span>
+                </button>
 
-              {/* 待办 */}
-              <section className="hub-card">
-                <div className="hub-card-header">
-                  <div className="hub-card-title">
-                    <ListTodo size={16} style={{ color: 'var(--success)' }} />
-                    <span>{isZh ? '待办' : 'Todos'}</span>
-                    <span className="hub-badge hub-num">{openTodos.length}</span>
-                  </div>
-                  {completedTodos.length > 0 && (
-                    <button
-                      type="button"
-                      className="hub-btn hub-btn--ghost hub-btn--sm"
-                      onClick={() => setShowCompletedTodos(v => !v)}
-                    >
-                      {showCompletedTodos
-                        ? (isZh ? `隐藏已完成 (${completedTodos.length})` : `Hide done (${completedTodos.length})`)
-                        : (isZh ? `查看已完成 (${completedTodos.length})` : `Show done (${completedTodos.length})`)}
-                    </button>
-                  )}
-                </div>
-                <div className="hub-card-body">
-                  {openTodos.map(todo => (
-                    <div key={todo.id} className="hub-todo-row">
+                {!readOnly &&
+                  (confirmDelete ? (
+                    <>
                       <button
                         type="button"
-                        className="hub-check"
-                        disabled={readOnly}
-                        aria-label={isZh ? '标记完成' : 'Complete'}
-                        onClick={() => void onUpsertTodo({ id: todo.id, title: todo.title, completed: true })}
-                      />
-                      <span className="hub-todo-title">{todo.title}</span>
-                      {todo.dueDate && <span className="hub-todo-meta hub-num">{todo.dueDate}</span>}
-                      {!readOnly && (
-                        <button
-                          type="button"
-                          className="hub-icon-btn"
-                          aria-label={isZh ? '删除待办' : 'Delete todo'}
-                          onClick={() => void onDeleteTodo(todo.id)}
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      )}
-                    </div>
+                        className="hub-btn hub-btn--danger hub-btn--sm"
+                        disabled={busy}
+                        onClick={() => void onDeleteProject(project.id)}
+                      >
+                        <Trash2 size={13} />
+                        <span>{isZh ? '确认删除项目' : 'Confirm delete'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="hub-btn hub-btn--ghost hub-btn--sm"
+                        onClick={() => setConfirmDelete(false)}
+                      >
+                        <RotateCcw size={13} />
+                        <span>{isZh ? '取消' : 'Cancel'}</span>
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="hub-btn hub-btn--ghost hub-btn--sm"
+                      disabled={busy}
+                      onClick={() => setConfirmDelete(true)}
+                    >
+                      <Trash2 size={13} />
+                      <span>{isZh ? '删除' : 'Delete'}</span>
+                    </button>
                   ))}
-                  {showCompletedTodos &&
-                    completedTodos.map(todo => (
+              </div>
+            </div>
+
+            <div className="hub-detail-grid">
+              <div className="hub-detail-col">
+                {/* 项目信息 */}
+                <section className="hub-card">
+                  <div className="hub-card-header">
+                    <div className="hub-card-title">
+                      <Info size={15} style={{ color: 'var(--accent)' }} />
+                      <span>{isZh ? '项目信息' : 'Project Info'}</span>
+                    </div>
+                  </div>
+                  <div className="hub-card-body" style={{ padding: '16px 18px' }}>
+                    <div className="hub-detail-form">
+                      <label className="hub-modal-field hub-detail-form--wide">
+                        <span>{isZh ? '项目名称' : 'Project name'}</span>
+                        <input
+                          className="hub-input"
+                          value={nameDraft}
+                          disabled={readOnly}
+                          onChange={e => setNameDraft(e.target.value)}
+                          onBlur={() => void commitTextField('name', nameDraft, project.name)}
+                        />
+                      </label>
+                      <label className="hub-modal-field">
+                        <span>{isZh ? '对接部门' : 'Department'}</span>
+                        <input
+                          className="hub-input"
+                          value={departmentDraft}
+                          disabled={readOnly}
+                          placeholder={isZh ? '未填写' : 'Not set'}
+                          onChange={e => setDepartmentDraft(e.target.value)}
+                          onBlur={() => void commitTextField('department', departmentDraft, project.department)}
+                        />
+                      </label>
+                      <label className="hub-modal-field">
+                        <span>{isZh ? '项目编号' : 'Project code'}</span>
+                        <input
+                          className="hub-input"
+                          value={codeDraft}
+                          disabled={readOnly}
+                          placeholder={isZh ? '未填写' : 'Not set'}
+                          onChange={e => setCodeDraft(e.target.value)}
+                          onBlur={() => void commitTextField('code', codeDraft, project.code)}
+                        />
+                      </label>
+                      <label className="hub-modal-field">
+                        <span>{isZh ? '开始日期' : 'Start date'}</span>
+                        <input
+                          type="date"
+                          className="hub-input"
+                          value={project.startDate ?? ''}
+                          disabled={readOnly}
+                          onChange={e =>
+                            void onUpdateProject(
+                              project.id,
+                              e.target.value ? { startDate: e.target.value } : { clearStartDate: true },
+                            )
+                          }
+                        />
+                      </label>
+                      <label className="hub-modal-field">
+                        <span>{isZh ? '项目类型' : 'Type'}</span>
+                        <select
+                          className="hub-select"
+                          value={project.projectType}
+                          disabled={readOnly}
+                          onChange={e => void onUpdateProject(project.id, { projectType: e.target.value })}
+                        >
+                          {state.prefs.projectTypes.map(pt => (
+                            <option key={pt.id} value={pt.name}>{pt.name}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="hub-modal-field hub-detail-form--wide">
+                        <span>{isZh ? '项目备注' : 'Notes'}</span>
+                        <textarea
+                          className="hub-textarea"
+                          rows={3}
+                          value={notesDraft}
+                          disabled={readOnly}
+                          placeholder={isZh ? '记录项目背景、范围、关键约束…' : 'Notes…'}
+                          onChange={e => setNotesDraft(e.target.value)}
+                          onBlur={() => void commitTextField('notes', notesDraft, project.notes)}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                </section>
+
+                {/* 待办 */}
+                <section className="hub-card">
+                  <div className="hub-card-header">
+                    <div className="hub-card-title">
+                      <ListTodo size={15} style={{ color: 'var(--success)' }} />
+                      <span>{isZh ? '待办' : 'Todos'}</span>
+                      <span className="hub-badge hub-num">{openTodos.length}</span>
+                    </div>
+                    {completedTodos.length > 0 && (
+                      <button
+                        type="button"
+                        className="hub-btn hub-btn--ghost hub-btn--sm"
+                        onClick={() => setShowCompletedTodos(v => !v)}
+                      >
+                        {showCompletedTodos
+                          ? (isZh ? `隐藏已完成 (${completedTodos.length})` : `Hide done (${completedTodos.length})`)
+                          : (isZh ? `查看已完成 (${completedTodos.length})` : `Show done (${completedTodos.length})`)}
+                      </button>
+                    )}
+                  </div>
+                  <div className="hub-card-body" style={{ padding: '14px 16px' }}>
+                    {openTodos.length === 0 && !showCompletedTodos && (
+                      <div className="hub-detail-empty-hint">
+                        {isZh ? '暂无待办事项，在下方输入内容按回车即可快速添加。' : 'No open todos yet. Type below and press Enter to add.'}
+                      </div>
+                    )}
+                    {openTodos.map(todo => (
                       <div key={todo.id} className="hub-todo-row">
                         <button
                           type="button"
-                          className="hub-check hub-check--done"
+                          className="hub-check"
                           disabled={readOnly}
-                          aria-label={isZh ? '恢复未完成' : 'Reopen'}
-                          onClick={() => void onUpsertTodo({ id: todo.id, title: todo.title, completed: false })}
-                        >
-                          <Check size={12} />
-                        </button>
-                        <span className="hub-todo-title hub-todo-title--done">{todo.title}</span>
+                          aria-label={isZh ? '标记完成' : 'Complete'}
+                          onClick={() => void onUpsertTodo({ id: todo.id, title: todo.title, completed: true })}
+                        />
+                        <span className="hub-todo-title">{todo.title}</span>
+                        {todo.dueDate && <span className="hub-todo-meta hub-num">{todo.dueDate}</span>}
+                        {!readOnly && (
+                          <button
+                            type="button"
+                            className="hub-icon-btn"
+                            aria-label={isZh ? '删除待办' : 'Delete todo'}
+                            onClick={() => void onDeleteTodo(todo.id)}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
                       </div>
                     ))}
-                  <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                    <input
-                      className="hub-input"
-                      style={{ flex: 1 }}
-                      value={newTodoTitle}
-                      disabled={readOnly || addingTodo}
-                      placeholder={isZh ? '+ 添加项目待办，回车保存' : '+ Add project todo'}
-                      onChange={e => setNewTodoTitle(e.target.value)}
-                      onKeyDown={e => {
-                        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                          e.preventDefault()
-                          void handleAddTodo()
-                        }
-                      }}
-                    />
-                    <input
-                      type="date"
-                      className="hub-input"
-                      style={{ width: 136 }}
-                      value={newTodoDue}
-                      disabled={readOnly || addingTodo}
-                      onChange={e => setNewTodoDue(e.target.value)}
-                    />
-                    <button
-                      type="button"
-                      className="hub-btn hub-btn--primary hub-btn--sm"
-                      disabled={readOnly || !newTodoTitle.trim() || addingTodo}
-                      onClick={() => void handleAddTodo()}
-                    >
-                      <Plus size={14} />
-                      <span>{isZh ? '添加' : 'Add'}</span>
-                    </button>
-                  </div>
-                </div>
-              </section>
-            </div>
-
-            <div className="hub-detail-col">
-              {/* 人员 */}
-              <section className="hub-card">
-                <div className="hub-card-header">
-                  <div className="hub-card-title">
-                    <Users size={16} style={{ color: '#10b981' }} />
-                    <span>{isZh ? '人员' : 'Members'}</span>
-                    <span className="hub-badge hub-num">{project.members.length}</span>
-                  </div>
-                </div>
-                <div className="hub-card-body">
-                  {project.members.map(m => (
-                    <div key={m.id} className="hub-todo-row">
-                      <strong>{m.name}</strong>
-                      <span className="hub-badge">{roleLabel(m.role)}</span>
-                      {m.note && <span style={{ color: 'var(--muted)', fontSize: 12 }}>{m.note}</span>}
-                      {!readOnly && (
-                        <button
-                          type="button"
-                          className="hub-icon-btn"
-                          style={{ marginLeft: 'auto' }}
-                          onClick={() => void handleRemoveMember(m.id)}
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                  {!readOnly && (
-                    <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
-                      <input
-                        className="hub-input"
-                        style={{ flex: 1 }}
-                        value={memberName}
-                        placeholder={isZh ? '姓名' : 'Name'}
-                        onChange={e => setMemberName(e.target.value)}
-                      />
-                      <select
-                        className="hub-select hub-select--sm"
-                        value={memberRole}
-                        onChange={e => setMemberRole(e.target.value as HubMemberRole)}
-                      >
-                        <option value="owner">{isZh ? '负责人' : 'Owner'}</option>
-                        <option value="participant">{isZh ? '参与人' : 'Participant'}</option>
-                        <option value="contact">{isZh ? '联系人' : 'Contact'}</option>
-                      </select>
-                      <button
-                        type="button"
-                        className="hub-btn hub-btn--primary hub-btn--sm"
-                        disabled={!memberName.trim()}
-                        onClick={() => void handleAddMember()}
-                      >
-                        <UserPlus size={14} />
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </section>
-
-              {/* 项目文件夹 */}
-              <section className="hub-card">
-                <div className="hub-card-header">
-                  <div className="hub-card-title">
-                    <FolderOpen size={16} style={{ color: 'var(--warning)' }} />
-                    <span>{isZh ? '项目文件夹' : 'Project Folders'}</span>
-                  </div>
-                </div>
-                <div className="hub-card-body">
-                  {project.folders.length === 0 ? (
-                    <div className="hub-pcanvas-link-wrap">
-                      <button
-                        type="button"
-                        className="hub-pcanvas-link-dashed"
-                        disabled={readOnly || busy}
-                        onClick={() => void onLinkFolder(project.id)}
-                      >
-                        <FolderPlus size={15} />
-                        <span>{isZh ? '关联项目文件夹' : 'Link project folder'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="hub-pcanvas-create-link"
-                        disabled={readOnly || busy}
-                        onClick={onOpenCreateFolder}
-                      >
-                        {isZh ? '或者新建一个项目文件夹…' : 'Or create a new project folder…'}
-                      </button>
-                    </div>
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      {project.folders.map(folder => (
-                        <div key={folder.id} className="hub-pcanvas-folder-node">
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <strong>{folder.name}</strong>
-                            <span className="hub-badge">{folder.status === 'offline' ? (isZh ? '离线' : 'Offline') : (isZh ? '可用' : 'Online')}</span>
-                          </div>
-                          <div style={{ fontSize: 12, color: 'var(--muted)' }}>{folder.displayPath}</div>
-                          <div style={{ display: 'flex', gap: 6 }}>
-                            <button
-                              type="button"
-                              className="hub-btn hub-btn--primary hub-btn--sm"
-                              disabled={folder.status === 'offline' || busy}
-                              onClick={() => void onOpenFolderBrowser(project.id, folder.id)}
-                            >
-                              {isZh ? '进入目录画布与文件' : 'Open directory canvas'}
-                            </button>
-                            <button
-                              type="button"
-                              className="hub-btn hub-btn--ghost hub-btn--sm"
-                              disabled={readOnly || busy}
-                              onClick={() => void onUnlinkFolder(project.id, folder.id)}
-                            >
-                              {isZh ? '解除关联' : 'Unlink'}
-                            </button>
-                          </div>
+                    {showCompletedTodos &&
+                      completedTodos.map(todo => (
+                        <div key={todo.id} className="hub-todo-row">
+                          <button
+                            type="button"
+                            className="hub-check hub-check--done"
+                            disabled={readOnly}
+                            aria-label={isZh ? '恢复未完成' : 'Reopen'}
+                            onClick={() => void onUpsertTodo({ id: todo.id, title: todo.title, completed: false })}
+                          >
+                            <Check size={12} />
+                          </button>
+                          <span className="hub-todo-title hub-todo-title--done">{todo.title}</span>
                         </div>
                       ))}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
+                      <input
+                        className="hub-input"
+                        style={{ flex: 1, minWidth: 0 }}
+                        value={newTodoTitle}
+                        disabled={readOnly || addingTodo}
+                        placeholder={isZh ? '添加项目待办，回车保存…' : 'Add project todo, press Enter…'}
+                        onChange={e => setNewTodoTitle(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                            e.preventDefault()
+                            void handleAddTodo()
+                          }
+                        }}
+                      />
+                      <input
+                        type="date"
+                        className="hub-input"
+                        style={{ width: 138 }}
+                        value={newTodoDue}
+                        disabled={readOnly || addingTodo}
+                        onChange={e => setNewTodoDue(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="hub-btn hub-btn--primary"
+                        disabled={readOnly || !newTodoTitle.trim() || addingTodo}
+                        onClick={() => void handleAddTodo()}
+                      >
+                        <Plus size={14} />
+                        <span>{isZh ? '添加' : 'Add'}</span>
+                      </button>
                     </div>
-                  )}
-                </div>
-              </section>
-
-              {/* 收集箱 */}
-              <section className="hub-card">
-                <div className="hub-card-header">
-                  <div className="hub-card-title">
-                    <Inbox size={16} style={{ color: '#38bdf8' }} />
-                    <span>{isZh ? '收集箱' : 'Inbox'}</span>
-                    <span className="hub-badge hub-num">{project.inboxItems.length}</span>
                   </div>
-                </div>
-                <div className="hub-card-body">
-                  {project.inboxItems.map(item => (
-                    <div key={item.id} className="hub-todo-row">
-                      <FileBox size={14} />
-                      <span className="hub-todo-title">{item.title}</span>
-                      <span className="hub-todo-meta">{formatRelativeTime(Math.floor(item.addedAt / 1000), language)}</span>
-                      {!readOnly && (
-                        <button type="button" className="hub-icon-btn" onClick={() => void handleRemoveInboxItem(item.id)}>
-                          <Trash2 size={13} />
-                        </button>
-                      )}
+                </section>
+              </div>
+
+              <div className="hub-detail-col">
+                {/* 人员 */}
+                <section className="hub-card">
+                  <div className="hub-card-header">
+                    <div className="hub-card-title">
+                      <Users size={15} style={{ color: 'var(--success)' }} />
+                      <span>{isZh ? '人员' : 'Members'}</span>
+                      <span className="hub-badge hub-num">{project.members.length}</span>
                     </div>
-                  ))}
-                </div>
-              </section>
+                  </div>
+                  <div className="hub-card-body" style={{ padding: '14px 16px' }}>
+                    {project.members.length === 0 ? (
+                      <div className="hub-detail-empty-hint">
+                        {isZh ? '记录项目负责人、参与人或对接联系人，仅本地保存。' : 'Track project owners, participants, and contacts locally.'}
+                      </div>
+                    ) : (
+                      project.members.map(m => (
+                        <div key={m.id} className="hub-member-row">
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                            <span className="hub-member-avatar" aria-hidden="true">
+                              {m.name.trim().slice(0, 1).toUpperCase()}
+                            </span>
+                            <strong style={{ fontSize: 13 }}>{m.name}</strong>
+                            <span className="hub-badge">{roleLabel(m.role)}</span>
+                            {m.note && <span style={{ color: 'var(--muted)', fontSize: 12 }}>{m.note}</span>}
+                          </div>
+                          {!readOnly && (
+                            <button
+                              type="button"
+                              className="hub-icon-btn"
+                              aria-label={isZh ? '移除人员' : 'Remove member'}
+                              onClick={() => void handleRemoveMember(m.id)}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          )}
+                        </div>
+                      ))
+                    )}
+                    {!readOnly && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
+                        <input
+                          className="hub-input"
+                          style={{ flex: 1, minWidth: 0 }}
+                          value={memberName}
+                          placeholder={isZh ? '输入姓名' : 'Member name'}
+                          onChange={e => setMemberName(e.target.value)}
+                          onKeyDown={e => {
+                            if (e.key === 'Enter' && !e.nativeEvent.isComposing && memberName.trim()) {
+                              e.preventDefault()
+                              void handleAddMember()
+                            }
+                          }}
+                        />
+                        <select
+                          className="hub-select"
+                          style={{ width: 96 }}
+                          value={memberRole}
+                          onChange={e => setMemberRole(e.target.value as HubMemberRole)}
+                        >
+                          <option value="owner">{isZh ? '负责人' : 'Owner'}</option>
+                          <option value="participant">{isZh ? '参与人' : 'Participant'}</option>
+                          <option value="contact">{isZh ? '联系人' : 'Contact'}</option>
+                        </select>
+                        <button
+                          type="button"
+                          className="hub-btn hub-btn--primary"
+                          disabled={!memberName.trim()}
+                          aria-label={isZh ? '添加人员' : 'Add member'}
+                          onClick={() => void handleAddMember()}
+                        >
+                          <UserPlus size={14} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </section>
+
+                {/* 项目文件夹 */}
+                <section className="hub-card">
+                  <div className="hub-card-header">
+                    <div className="hub-card-title">
+                      <FolderOpen size={15} style={{ color: 'var(--warning)' }} />
+                      <span>{isZh ? '项目文件夹' : 'Project Folders'}</span>
+                      <span className="hub-badge hub-num">{project.folders.length}</span>
+                    </div>
+                    {project.folders.length > 0 && !readOnly && (
+                      <button
+                        type="button"
+                        className="hub-btn hub-btn--ghost hub-btn--sm"
+                        disabled={busy}
+                        onClick={() => void onLinkFolder(project.id)}
+                      >
+                        <FolderPlus size={13} />
+                        <span>{isZh ? '关联目录' : 'Link'}</span>
+                      </button>
+                    )}
+                  </div>
+                  <div className="hub-card-body" style={{ padding: '14px 16px' }}>
+                    {project.folders.length === 0 ? (
+                      <div className="hub-pcanvas-link-wrap">
+                        <button
+                          type="button"
+                          className="hub-pcanvas-link-dashed"
+                          disabled={readOnly || busy}
+                          onClick={() => void onLinkFolder(project.id)}
+                        >
+                          <FolderPlus size={15} />
+                          <span>{isZh ? '关联项目文件夹' : 'Link project folder'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="hub-pcanvas-create-link"
+                          disabled={readOnly || busy}
+                          onClick={onOpenCreateFolder}
+                        >
+                          {isZh ? '或者新建一个项目文件夹…' : 'Or create a new project folder…'}
+                        </button>
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                        {project.folders.map(folder => (
+                          <div key={folder.id} className="hub-detail-folder-item">
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+                                <FolderOpen size={15} style={{ color: 'var(--warning)', flexShrink: 0 }} />
+                                <strong style={{ fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {folder.name}
+                                </strong>
+                              </div>
+                              <span className={`hub-badge ${folder.status === 'offline' ? 'hub-badge--warning' : 'hub-badge--success'}`}>
+                                {folder.status === 'offline' ? (isZh ? '离线' : 'Offline') : (isZh ? '可用' : 'Online')}
+                              </span>
+                            </div>
+                            <div
+                              style={{
+                                fontSize: 12,
+                                color: 'var(--muted)',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                              title={folder.displayPath}
+                            >
+                              {folder.displayPath}
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2 }}>
+                              <button
+                                type="button"
+                                className="hub-btn hub-btn--primary hub-btn--sm"
+                                disabled={folder.status === 'offline' || busy}
+                                onClick={() => void onOpenFolderBrowser(project.id, folder.id)}
+                              >
+                                {isZh ? '进入目录画布与文件' : 'Open directory canvas'}
+                              </button>
+                              <button
+                                type="button"
+                                className="hub-btn hub-btn--ghost hub-btn--sm"
+                                disabled={readOnly || busy}
+                                onClick={() => void onUnlinkFolder(project.id, folder.id)}
+                              >
+                                {isZh ? '解除关联' : 'Unlink'}
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </section>
+
+                {/* 收集箱 */}
+                <section className="hub-card">
+                  <div className="hub-card-header">
+                    <div className="hub-card-title">
+                      <Inbox size={15} style={{ color: 'var(--blue)' }} />
+                      <span>{isZh ? '收集箱' : 'Inbox'}</span>
+                      <span className="hub-badge hub-num">{project.inboxItems.length}</span>
+                    </div>
+                  </div>
+                  <div className="hub-card-body" style={{ padding: '14px 16px' }}>
+                    {project.inboxItems.length === 0 ? (
+                      <div className="hub-detail-empty-hint">
+                        {isZh ? '暂无待整理条目，可从导图画布或目录中将资料暂存至本项目收集箱。' : 'No inbox items yet. Stage files here from the canvas or folder view.'}
+                      </div>
+                    ) : (
+                      project.inboxItems.map(item => (
+                        <div key={item.id} className="hub-todo-row">
+                          <FileBox size={14} style={{ color: 'var(--muted)', flexShrink: 0 }} />
+                          <span className="hub-todo-title">{item.title}</span>
+                          <span className="hub-todo-meta">{formatRelativeTime(Math.floor(item.addedAt / 1000), language)}</span>
+                          {!readOnly && (
+                            <button
+                              type="button"
+                              className="hub-icon-btn"
+                              aria-label={isZh ? '移除条目' : 'Remove item'}
+                              onClick={() => void handleRemoveInboxItem(item.id)}
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </section>
+              </div>
             </div>
           </div>
         </div>

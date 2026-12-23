@@ -6,12 +6,56 @@
  */
 
 :root {
+  accent-color: var(--accent);
+  caret-color: var(--accent);
   --control-edge: #697489;
   --ochre: #956322;
   --rose: #a44f72;
   --row-height: 38px;
   --density-pad-y: 8px;
   --density-gap: 12px;
+  --shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.04);
+  --shadow-sm: 0 1px 3px rgba(16, 24, 40, 0.08), 0 1px 1px rgba(16, 24, 40, 0.04);
+  --shadow-md: 0 6px 20px rgba(16, 24, 40, 0.1), 0 1px 3px rgba(16, 24, 40, 0.06);
+  --shadow-lg: 0 18px 48px rgba(16, 24, 40, 0.2), 0 2px 8px rgba(16, 24, 40, 0.08);
+  --scrollbar-thumb: color-mix(in srgb, var(--muted), transparent 62%);
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--muted), transparent 36%);
+  --scrollbar-track: transparent;
+}
+
+/* 现代细滚动条与系统文本选区着色 */
+::selection {
+  background: var(--selected);
+  color: var(--text);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@supports not (scrollbar-color: auto) {
+  * {
+    scrollbar-width: auto;
+  }
+
+  *::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 999px;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+  }
 }
 
 /* 1. 素白 (su_bai) — 清爽冷中性浅色 */
@@ -63,6 +107,10 @@
   --rose: #e697b7;
   --dot: #383e49;
   --panel-shadow: none;
+  --shadow-xs: none;
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 20px 56px rgba(0, 0, 0, 0.62);
   --scrim: #00000077;
 }
 

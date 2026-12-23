@@ -487,25 +487,12 @@ export function TodosView({
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <button
             type="button"
-            className="hub-btn"
+            className={`hub-check${todo.completed ? ' hub-check--done' : ''}`}
             aria-label={todo.completed ? (zh ? '标为未完成' : 'Mark incomplete') : (zh ? '标为已完成' : 'Mark complete')}
             disabled={readOnly}
             onClick={() => void handleToggleTodo(todo)}
-            style={{
-              width: 20,
-              height: 20,
-              minWidth: 20,
-              padding: 0,
-              borderRadius: 5,
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              background: todo.completed ? 'var(--accent)' : 'var(--surface)',
-              borderColor: todo.completed ? 'var(--accent)' : 'var(--control-edge)',
-              color: todo.completed ? 'var(--on-accent)' : 'transparent',
-            }}
           >
-            <Check size={13} strokeWidth={2.5} />
+            {todo.completed && <Check size={12} strokeWidth={2.5} />}
           </button>
 
           <div style={{ flex: 1, minWidth: 160 }}>
@@ -646,7 +633,11 @@ export function TodosView({
                 onMouseUp={e => void handleCommitProgress(todo, Number((e.target as HTMLInputElement).value))}
                 onTouchEnd={e => void handleCommitProgress(todo, Number((e.target as HTMLInputElement).value))}
                 onKeyUp={e => void handleCommitProgress(todo, Number((e.target as HTMLInputElement).value))}
-                style={{ flex: 1, maxWidth: 220, accentColor: 'var(--accent)' }}
+                style={{
+                  flex: 1,
+                  maxWidth: 220,
+                  '--slider-progress': `${currentProgress}%`,
+                } as React.CSSProperties}
               />
               <span style={{ fontSize: 12, fontWeight: 600, minWidth: 36 }}>{currentProgress}%</span>
               {todo.subtasks.length > 0 && (
@@ -765,14 +756,13 @@ export function TodosView({
   const hasAnyFiltered = filteredTodos.length > 0
 
   return (
-    <div className="hub-page" style={{ display: 'flex', flexDirection: 'column', gap: 14, height: '100%' }}>
+    <div className="hub-page hub-page--flush" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
       {/* Header */}
-      <header
-        className="hub-header"
-        style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}
-      >
+      <header className="hub-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <h1 style={{ margin: 0, fontSize: 20, fontWeight: 700 }}>{zh ? '待办' : 'Todos'}</h1>
+          <h1 style={{ margin: 0, fontSize: 19, fontWeight: 650, letterSpacing: '-0.01em' }}>
+            {zh ? '待办' : 'Todos'}
+          </h1>
           <span className="hub-badge">
             {state.todos.filter(t => !t.completed).length} {zh ? '项进行中' : 'open'}
           </span>
@@ -781,10 +771,9 @@ export function TodosView({
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <button
             type="button"
-            className="hub-btn"
+            className="hub-btn hub-btn--sm"
             disabled={completedCount === 0}
             onClick={() => void handleExportCompleted()}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
           >
             <Download size={14} />
             {zh ? '导出已完成' : 'Export Completed'}
@@ -798,7 +787,6 @@ export function TodosView({
               aria-selected={mode === 'calendar'}
               className={mode === 'calendar' ? 'hub-seg-active' : undefined}
               onClick={() => setMode('calendar')}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
             >
               <CalendarIcon size={14} />
               {zh ? '日历' : 'Calendar'}
@@ -809,7 +797,6 @@ export function TodosView({
               aria-selected={mode === 'list'}
               className={mode === 'list' ? 'hub-seg-active' : undefined}
               onClick={() => setMode('list')}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
             >
               <ListTodo size={14} />
               {zh ? '列表' : 'List'}
@@ -818,10 +805,22 @@ export function TodosView({
         </div>
       </header>
 
+      <div
+        style={{
+          flex: 1,
+          minHeight: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 14,
+          padding: '16px 24px 24px',
+          background: 'color-mix(in srgb, var(--surface), var(--shell) 44%)',
+          overflow: 'hidden',
+        }}
+      >
       {/* Filter & Sort toolbar */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <select
-          className="hub-input"
+          className="hub-select hub-select--sm"
           aria-label={zh ? '按项目筛选' : 'Filter by project'}
           value={filterProject}
           onChange={e => setFilterProject(e.target.value)}
@@ -836,7 +835,7 @@ export function TodosView({
         </select>
 
         <select
-          className="hub-input"
+          className="hub-select hub-select--sm"
           aria-label={zh ? '按优先级筛选' : 'Filter by priority'}
           value={filterPriority}
           onChange={e => setFilterPriority(e.target.value)}
@@ -849,7 +848,7 @@ export function TodosView({
         </select>
 
         <select
-          className="hub-input"
+          className="hub-select hub-select--sm"
           aria-label={zh ? '按标签筛选' : 'Filter by tag'}
           value={filterTag}
           onChange={e => setFilterTag(e.target.value)}
@@ -863,7 +862,7 @@ export function TodosView({
         </select>
 
         <select
-          className="hub-input"
+          className="hub-select hub-select--sm"
           aria-label={zh ? '按状态筛选' : 'Filter by status'}
           value={filterStatus}
           onChange={e => setFilterStatus(e.target.value as StatusFilter)}
@@ -877,7 +876,7 @@ export function TodosView({
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6 }}>
           <span style={{ fontSize: 12, color: 'var(--muted)' }}>{zh ? '排序' : 'Sort'}</span>
           <select
-            className="hub-input"
+            className="hub-select hub-select--sm"
             aria-label={zh ? '排序方式' : 'Sort order'}
             value={sortBy}
             onChange={e => setSortBy(e.target.value as SortMode)}
@@ -890,18 +889,9 @@ export function TodosView({
       </div>
 
       {mode === 'list' ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16, flex: 1, minHeight: 0, overflowY: 'auto' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1, minHeight: 0, overflowY: 'auto' }}>
           {/* Quick-add bar */}
-          <div
-            className="hub-card"
-            style={{
-              padding: 10,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              flexWrap: 'wrap',
-            }}
-          >
+          <div className="hub-card hub-todo-quickbar">
             <Plus size={16} style={{ color: 'var(--accent)', flexShrink: 0 }} />
             <input
               className="hub-input"
@@ -914,7 +904,7 @@ export function TodosView({
                   void handleQuickAdd()
                 }
               }}
-              placeholder={zh ? '+ 添加待办，按 Enter 保存…' : '+ Add todo, press Enter…'}
+              placeholder={zh ? '添加待办，按 Enter 保存…' : 'Add todo, press Enter…'}
               style={{ flex: 1, minWidth: 200 }}
             />
             <input
@@ -926,7 +916,7 @@ export function TodosView({
               aria-label={zh ? '截止日期' : 'Due date'}
             />
             <select
-              className="hub-input"
+              className="hub-select"
               disabled={readOnly}
               value={quickProject}
               onChange={e => setQuickProject(e.target.value)}
@@ -940,7 +930,7 @@ export function TodosView({
               ))}
             </select>
             <select
-              className="hub-input"
+              className="hub-select"
               disabled={readOnly}
               value={quickPriority}
               onChange={e => setQuickPriority(e.target.value as HubTodoPriority)}
@@ -953,7 +943,7 @@ export function TodosView({
             </select>
             {allTags.length > 0 && (
               <select
-                className="hub-input"
+                className="hub-select"
                 disabled={readOnly}
                 value={quickTag}
                 onChange={e => setQuickTag(e.target.value)}
@@ -1388,6 +1378,7 @@ export function TodosView({
           </div>
         </div>
       )}
+      </div>
     </div>
   )
 }
