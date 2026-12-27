@@ -1,0 +1,100 @@
+name: Manual Gitee Mirror Recovery
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "可选：同步指定已发布的 GitHub Release 说明到 Gitee（例如 v0.1.0）"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mirror-gitee
+  cancel-in-progress: false
+
+env:
+  GITEE_USERNAME: lshaofan
+  GITEE_REMOTE_URL: https://gitee.com/lshaofan/folder-weave.git
+
+jobs:
+  sync:
+    name: Mirror Git & Releases to Gitee
+    if: github.repository == 'lshaofan/FolderWeave' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full Git history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Validate recovery inputs and run offline tests
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          [[ -z "$RELEASE_TAG" || "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9a-zA-Z.-]+)?$ ]] || exit 1
+          node --test tests/sync-gitee.test.mjs
+
+      - name: Push main branch and v* tags to Gitee
+        env:
+          GITEE_ACCESS_TOKEN: ${{ secrets.GITEE_ACCESS_TOKEN || secrets.GITEE_TOKEN }}
+        run: |
+          set -euo pipefail
+          git fetch origin --tags +refs/heads/main:refs/remotes/origin/main
+          test "$(git rev-parse refs/remotes/origin/main)" = "$GITHUB_SHA"
+          test -n "$GITEE_ACCESS_TOKEN" || { echo "::error::缺少 GITEE_ACCESS_TOKEN 或 GITEE_TOKEN"; exit 1; }
+
+          ASKPASS="$(mktemp "$RUNNER_TEMP/gitee-askpass.XXXXXX")"
+          trap 'unlink "$ASKPASS"' EXIT
+          cat <<'EOF' > "$ASKPASS"
+          #!/usr/bin/env sh
+          case "$1" in
+            *Username*) printf '%s\n' "$GITEE_USERNAME" ;;
+            *) printf '%s\n' "$GITEE_ACCESS_TOKEN" ;;
+          esac
+          EOF
+          chmod 700 "$ASKPASS"
+
+          export GIT_ASKPASS="$ASKPASS"
+          export GIT_TERMINAL_PROMPT=0
+
+          git push "$GITEE_REMOTE_URL" refs/remotes/origin/main:refs/heads/main
+          if [ -n "$(git tag -l 'v*')" ]; then
+            git push "$GITEE_REMOTE_URL" "refs/tags/v*:refs/tags/v*"
+          fi
+
+      - name: Sync published release notes to Gitee
+        if: inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITEE_ACCESS_TOKEN: ${{ secrets.GITEE_ACCESS_TOKEN || secrets.GITEE_TOKEN }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          META_FILE="$(mktemp "$RUNNER_TEMP/gh-release.XXXXXX.json")"
+          BODY_FILE="$(mktemp "$RUNNER_TEMP/gh-release-body.XXXXXX.md")"
+          trap 'unlink "$META_FILE" && unlink "$BODY_FILE"' EXIT
+
+          gh release view "$RELEASE_TAG" \
+            --json tagName,name,body,isPrerelease,isDraft,targetCommitish,assets > "$META_FILE"
+
+          node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1])); if (m.tagName !== process.env.RELEASE_TAG || m.isDraft !== false || (m.tagName === "v0.2.0-beta.1" && !m.isPrerelease)) process.exit(1)' "$META_FILE"
+          RELEASE_NAME="$(node -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); console.log(d.name || d.tagName);' "$META_FILE")"
+          RELEASE_PRERELEASE="$(node -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); console.log(Boolean(d.isPrerelease));' "$META_FILE")"
+          RELEASE_TARGET="$(node -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); console.log(d.targetCommitish || "main");' "$META_FILE")"
+          node -e 'const fs=require("fs"); const d=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); fs.writeFileSync(process.argv[2], d.body || "");' "$META_FILE" "$BODY_FILE"
+
+          GITEE_TOKEN="$GITEE_ACCESS_TOKEN" GITEE_REPO="folder-weave" GITEE_SYNC_ATTACHMENTS=false RELEASE_TITLE="$RELEASE_NAME" \
+          RELEASE_NOTES_FILE="$BODY_FILE" \
+          RELEASE_TARGET="$RELEASE_TARGET" \
+          RELEASE_PRERELEASE="$RELEASE_PRERELEASE" \
+          node scripts/sync-gitee-release.mjs

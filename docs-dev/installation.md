@@ -4,6 +4,8 @@
 
 ## macOS Apple Silicon 与 Intel
 
+安装路径保持 `FolderWeave.app`，应用标识保持 `org.folderweave.desktop`，原位拖拽升级仍能替换同名应用。中英文系统通过包内 `en.lproj`、`zh-Hans.lproj` 的 `InfoPlist.strings` 显示「织档 FolderWeave」。构建后在独立目录复制 DMG 内的应用，核对 `mdls -name kMDItemDisplayName -name kMDItemFSName`，再分别用 `mdfind -onlyin "$目录" "织档"` 与 `mdfind -onlyin "$目录" "FolderWeave"` 验证命中同一个路径。等待系统完成索引，不重置整盘索引。仅依据文件名的工具仍只读到英文。
+
 当前日常验证只构建 Apple Silicon。准备 Xcode 命令行工具和 Rust 的 `aarch64-apple-darwin` 目标。
 
 ```sh
@@ -17,7 +19,15 @@ node scripts/installer-macos.mjs pack arm64 target/release/bundle/macos/FolderWe
 node scripts/installer-macos.mjs pack x64 target/x86_64-apple-darwin/release/bundle/macos/FolderWeave.app
 ```
 
-分别在匹配架构的桌面会话验收。替换示例中的版本号，Intel 使用 `x64` 和对应映像。
+开发期间使用静默核验，避免测试窗口抢占当前桌面。构建时跳过 Finder 布局，核验时只读挂载、检查架构和包内资源、复制到隔离目录并复查，成功后清理副本。
+
+```sh
+FOLDERWEAVE_DMG_SKIP_FINDER_LAYOUT=1 node scripts/installer-macos.mjs build --arch=arm64 target/installer/quiet
+version=$(node -p "require('./package.json').version")
+node scripts/installer-macos.mjs verify arm64 "target/installer/quiet/FolderWeave-${version}-macos-arm64.dmg" --static
+```
+
+静默核验用系统 Spotlight 导入器的测试模式读取隔离副本，英文和简体中文的显示名都应为「织档 FolderWeave」。此检查不注册应用、不写索引，不能证明实际搜索命中。静默核验不启动应用，不能证明启动、窗口交互或数据库正常。不带选项的 `verify` 和 `--interactive` 都会启动应用，可能切换桌面。需要前台实测时，分别在匹配架构的桌面会话验收。Intel 使用 `x64` 和对应映像。
 
 ```sh
 node scripts/installer-macos.mjs verify arm64 target/installer/FolderWeave-0.1.0-alpha.1-macos-arm64.dmg --interactive

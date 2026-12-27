@@ -21,14 +21,19 @@
 | `pnpm test:plan` | 仅用 Node 内置测试检查任务覆盖、依赖和调度 |
 | `pnpm test:preview` | [合成样本和准入规则](../tests/preview/README.md) |
 | `pnpm test:installer` | 安装策略、合成安装映像及架构与同名冲突检查 |
+| `node --test tests/sync-gitee.test.mjs` | 离线验证 Gitee 同步和失败退出，手动恢复流程在写入前自动执行 |
+| `pnpm test:release` | 本地校验版本、发布配置及更新清单，不执行发布或同步 |
+| `pnpm test:redlines` | 运行红线静态回归，不替代实机断网及数据保护验证 |
 | `pnpm test:volume` | [双进程共享卷模型](../tests/volume/README.md)，不访问真实共享卷 |
 | `pnpm test:ui` | 验证前端行为及宿主响应处理 |
 | `pnpm build` | 类型检查并生成本地静态资源 |
 | `pnpm test:rust` | 运行 Rust 工作区测试 |
 | `cargo test --locked -p weave-app -p folderweave` | 空间事务、目录枚举、共享协议与宿主会话失效 |
 | `cargo test --locked -p weave-preview` | [隔离进程测试](../crates/weave-preview/README.md)，macOS 执行沙箱实测，其他平台仅核对拒绝回退 |
-| `pnpm check` | 计划、预览、共享卷模型检查、前端测试与构建、Rust 格式、测试和 Clippy |
+| `pnpm check` | 项目已接入的 Node 测试套件（含发布与红线回归）、前端测试与构建、Rust 格式、测试和 Clippy |
 | `pnpm desktop:build` | 构建本地原生可执行文件，不发布安装包 |
+
+**发布与红线回归入口（J06 / J04）**：用临时目录中的合成失败套件确认原 `pnpm check` 漏跑两套测试；接入后，两套测试分别失败时均阻断检查。macOS arm64（Node 24.13.0、pnpm 11.25.0）运行 `CI=true CARGO_NET_OFFLINE=true pnpm check`，53 项 Node 测试、393 项前端测试及前端构建通过，随后因本机找不到 `cargo` 停止，Rust 格式、测试及 Clippy 未运行。独立复核离线复跑 `pnpm test:release`（9 项）和 `pnpm test:redlines`（5 项），均通过。未执行实机红线验收、其他平台验证或远端同步。
 
 ## 实现约束
 

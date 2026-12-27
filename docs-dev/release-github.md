@@ -1,5 +1,15 @@
 # GitHub Actions 跨平台自动打包、签名公证与发布指南
 
+## 当前稳定版发布
+
+**推送正式版本标签会自动公开发布。** 只同步代码时，明确推送 `develop` 和 `main` 两个分支，不推送新标签。分支推送触发源码镜像，不创建 Release。
+
+1. 统一根目录及桌面端 `package.json`、工作区 `Cargo.toml` 和 `Cargo.lock` 的应用版本，复核第三方声明与 SBOM，准备 `docs/v<版本>.md`、更新日志和下载链接。
+2. 运行 `node scripts/check-release-version.mjs --tag v<版本>`（替换版本占位符）、`pnpm test:release` 和 `pnpm legal:check`。在明确获得发布授权后，核对远端 main 与发布提交完全一致，才可从 main 创建并推送稳定标签。发布完成前保持 main 不变。
+3. [发布工作流](../.github/workflows/release.yml)只构建 Apple 芯片 Mac，强制签名、公证和更新包验签。流水线核验草稿附件后自动设为最新正式版，再校验 GitHub 下载、同步到 CNB 并校验国内下载。两站都通过才算完成。
+
+以下为历史候选及旧版操作记录，不适用于当前稳定版。
+
 ## v0.2.0-beta.1 专用流程
 
 本轮只做 Apple 芯片 Mac 候选。下文常规三端流程不适用于本标签。Actions 的 preflight 保留版本、贡献和前端检查，build-macos、build-windows、publish 三项按版本跳过。不要为本次生成 latest.json、latest-cn.json 或将预发布设为 Latest。
@@ -31,7 +41,7 @@ node scripts/installer-macos.mjs verify arm64 "$out/FolderWeave-0.2.0-beta.1-mac
 - [ ] 按[许可清单](../docs/license-audit.md)补齐上游版权与许可证据，独立复核实际链接范围和非代码素材。
 - [ ] 在独立图形会话用测试账户走UX15 前台清单。补测从旧版副本升级、授权和附件保留、拒绝旧版回写、还原完整副本、重启后重新打开、双语搜索、菜单栏与真实文件操作。不得用唯一原件试验降级。
 - [ ] 对外分发前完成 Developer ID 签名、公证、装订和干净 Mac 首启检查。当前本地 --no-sign 包不满足此项。使用同一套 Legal 资源，在签名后用 pack 封装并验证最终制品。
-- [ ] 取得提交、合并、标签及发布授权后才进入发布流程。GitHub 手动建立 Draft 并标为 Pre-release，附件仅限最终 arm64 DMG、摘要和随附声明。核对 Draft 后再授权公开。发布事件将触发 CNB、Gitee 镜像。Gitee 仅放公告和源码。
+- [ ] 取得提交、合并、标签及发布授权后才进入发布流程。GitHub 手动建立 Draft 并标为 Pre-release，附件仅限最终 arm64 DMG、摘要和随附声明。核对 Draft 后再授权公开。发布事件将触发 CNB、Gitee 镜像。Gitee 仅放公告和源码，手动恢复入口不与自动发布并发。
 - [ ] 发布后核对下面两个预期地址的实际下载内容和 SHA-256，再发布宣传链接。当前地址是模板，尚未验证上线。
 
 ```text
@@ -39,7 +49,7 @@ https://github.com/lshaofan/FolderWeave/releases/download/v0.2.0-beta.1/FolderWe
 https://cnb.cool/code-bird/FolderWeave/-/releases/download/v0.2.0-beta.1/FolderWeave-0.2.0-beta.1-macos-arm64.dmg
 ```
 
-## 常规多平台流程
+## v0.1.x 预发布多平台流程（历史）
 
 织档通过 [release.yml](../.github/workflows/release.yml) 在 GitHub Actions 上一键产出三端安装包、校验清单并发布为 **Draft（草稿）Release**：
 
@@ -104,32 +114,9 @@ base64 -i /path/to/AuthKey_XXXXXXXXXX.p8 | tr -d '\n' | pbcopy
 
 ---
 
-## 3. 触发构建与发布
+## 3. 旧版预发布入口
 
-### 方式一：手动试打包（不发布公开版本）
-
-1. 打开 GitHub 仓库的 **Actions → Release Desktop Installers → Run workflow**。
-2. 保持 `create_draft_release = false`（仅产出可下载的 Actions Artifacts）；如需同时验证草稿 Release，将其勾选为 `true`。
-3. 完成后在本次运行页面底部的 **Artifacts** 下载 `folderweave-installers-<版本>` 即可同时拿到三端安装包与 `SHA256SUMS.txt`。
-
-### 方式二：正式发布版本（Tag 自动发草稿 Release）
-
-1. 同步更新以下 3 处版本号（须完全一致）：
-   - `package.json`
-   - `desktop/package.json`
-   - `Cargo.toml`（`[workspace.package]`）
-2. 本地验证版本号一致性：
-   ```sh
-   node scripts/check-release-version.mjs
-   ```
-3. 获得发布授权后，在 `main` 分支创建并推送语义化标签（如 `v0.1.0-alpha.2` 或 `v1.0.0`）：
-   ```sh
-   git tag v0.1.0-alpha.2
-   git push origin v0.1.0-alpha.2
-   ```
-4. 等待 Actions 完成后，进入 GitHub **Releases**，检查自动生成的 **Draft Release** 与校验值，确认无误后点击 **Publish release** 对外发布。
-
----
+三端构建和草稿发布仅限 v0.1.x 预发布流程。当前稳定版的手动运行不会代替正式标签触发发布。
 
 ## 4. 本地单机签名与公证（可选）
 
@@ -142,3 +129,11 @@ APPLE_API_KEY_ID="<你的 Key ID>" \
 APPLE_API_ISSUER="<你的 Issuer ID>" \
 node scripts/sign-notarize-macos.mjs arm64 target/release/bundle/macos/FolderWeave.app target/installer/signed --require-signing
 ```
+
+---
+
+## 5. 国内镜像
+
+[mirror-gitee.yml](../.github/workflows/mirror-gitee.yml) 同步 main、develop 和版本标签至 [Gitee](https://gitee.com/lshaofan/folder-weave)。使用现有 GITEE_ACCESS_TOKEN 或 GITEE_TOKEN。收到符合条件的 release 事件时只同步公告，引导用户到 CNB 或 GitHub 获取安装包。[手动备用入口](../.github/workflows/sync-gitee.yml) 兼容这两种配置，仅在主仓库 main 分支手动执行并通过恢复测试后同步 main、版本标签和可选的已发布版本说明。两个入口共享并发组。
+
+[mirror-cnb.yml](../.github/workflows/mirror-cnb.yml) 负责 [CNB](https://cnb.cool/code-bird/FolderWeave) 源码和附件。镜像只接受公开发行信息，拒绝草稿和标记错误的 beta.1。标签推送本身会触发代码镜像。勿将创建标签当作本地验收步骤。同步完成后逐渠道核验版本、预发布标识、文件名和摘要。

@@ -1,5 +1,13 @@
 # 织档开发约定
 
+本节调度工具由本机提供。未安装时直接按下文[开始工作](#开始工作)及公开并行计划执行，保留独立复核要求，缺少必要证据时说明阻塞。
+
+## 模型调度与独立审查
+
+编排统一引用 `codebird-orchestration`。先读本机 `.agents/skills/codebird-orchestration/SKILL.md` 和 `.agents/rules/agent-routing.md`，执行项目更严格的要求。
+
+遵循 [并行计划](docs-dev/parallel.md) 的三个执行槽，两个客户端合计最多两项并发写入。原文件保护、身份与路径校验、权限、IPC、迁移和恢复至少 critical。禁止主动联网，验证只用隔离合成目录。
+
 ## 开始工作
 
 1. 查看 Git 状态和已有改动。用[任务总表](docs-dev/tasks/README.md)定位当前行为，读取对应任务卡、直接前置证据和[冻结决策](docs-dev/decisions.md)。缺少真实能力时保留阻塞，不用占位结果放行。
