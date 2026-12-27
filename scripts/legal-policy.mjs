@@ -40,7 +40,8 @@ function inventoryFiles(dir) {
 }
 
 export function currentInputs() {
-  const paths = ["Cargo.lock", "pnpm-lock.yaml", "LICENSE", "NOTICE",
+  const paths = ["crates/weave-app/data/unihan-pinyin-16.0.0.bin",
+    "crates/weave-app/tools/generate-unihan-pinyin.py", "Cargo.lock", "pnpm-lock.yaml", "LICENSE", "NOTICE",
     ...inventoryFiles("desktop/src-tauri/icons"), ...inventoryFiles("desktop/public"), "desktop/src/mark.svg", ...inventoryFiles("resources/macos"),
     ...inventoryFiles("resources/legal")].sort();
   return { compiler, files: Object.fromEntries(paths.map(path => [path, hash(read(path))])) };

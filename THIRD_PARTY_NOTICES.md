@@ -5,7 +5,7 @@
 在应用内进入「设置」的关于页面，展开「第三方许可与声明」，可离线按名称查找组件、版本和对应条款。完整材料也可直接阅读。
 
 - [第三方组件与许可全文](resources/legal/reviewed/THIRD-PARTY-NOTICES.txt)
-- [拼音数据及 11 份输入表的来源](resources/legal/pinyin-data/SOURCES.txt) · [上游 MIT 声明](resources/legal/pinyin-data/NOTICE.txt) · [Unicode 许可](resources/legal/pinyin-data/UNICODE-LICENSE.txt)
+- [Unihan 拼音数据来源](resources/legal/pinyin-data/SOURCES.txt) · [索引生成方法](crates/weave-app/data/README.md) · [Unicode 许可](resources/legal/pinyin-data/UNICODE-LICENSE.txt)
 - [Apple 平台绑定的上游许可说明](resources/legal/objc2/LICENSE.md) · [项目署名](resources/legal/objc2/ATTRIBUTION.txt)
 - [图标和安装背景](resources/legal/ASSETS.txt) · [Rust 标准库依赖版本](resources/legal/rust/library-Cargo.lock.txt)
 

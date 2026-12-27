@@ -128,6 +128,9 @@ jobs:
           '
 
           gh release download "$TARGET_TAG" --dir cnb-assets --clobber
+          if [ "$TARGET_TAG" = v0.2.0 ]; then
+            (cd cnb-assets && sha256sum --strict --check SHA256SUMS.txt)
+          fi
 
       - name: Sync Release and installers to CNB
         if: steps.check.outputs.ready == 'true'

@@ -28,7 +28,7 @@ test("Beta Legal 生成离线依赖清单、真实声明和精确 MPL 源码", {
   const sbom = JSON.parse(sbomText);
   assert.equal(sbom.metadata.component.version, JSON.parse(readFileSync(join(root, "package.json"))).version);
   const byName = new Map(sbom.components.map((component) => [component.name, component]));
-  for (const name of ["@tauri-apps/api", "lucide-react", "react", "react-dom", "scheduler", "ring", "zopfli", "libsqlite3-sys", "pinyin-data", "SQLite"]) {
+  for (const name of ["@tauri-apps/api", "lucide-react", "react", "react-dom", "scheduler", "ring", "zopfli", "libsqlite3-sys", "Unihan", "SQLite"]) {
     assert.ok(byName.has(name), name);
   }
   for (const [name, version] of [["rust-std", "1.101.0"], ["addr2line", "0.27.1"], ["gimli", "0.34.0"],
@@ -73,28 +73,20 @@ test("Beta Legal 生成离线依赖清单、真实声明和精确 MPL 源码", {
   const objc2License = readFileSync(join(root, "resources", "legal", "objc2", "LICENSE.md"), "utf8");
   assert.ok(notices.includes(objc2License));
   for (const marker of ["Copyright (c) 2014 Alex Crichton", "Copyright (c) The Rust Project Contributors",
-      "GBK_PUA.txt", "kanji.txt", "dmg-background.png", "kMandarin_8105.txt", "Rust standard library"]) {
+      "kMandarin", "kHanyuPinyin", "dmg-background.png", "kXHC1983", "Rust standard library"]) {
     assert.ok(notices.includes(marker), marker);
   }
   assert.equal(notices, readFileSync(join(root, "resources/legal/reviewed/THIRD-PARTY-NOTICES.txt"), "utf8"));
   assert.equal(notices.split(objc2License).length, 2);
-  const pinyinResource = join(root, "resources", "legal", "pinyin-data", "NOTICE.txt");
-  assert.ok(existsSync(pinyinResource));
-  assert.match(notices, /pinyin-data inputs: .*Unihan/);
-  {
-    const pinyinNotice = readFileSync(pinyinResource, "utf8");
-    assert.ok(notices.includes(pinyinNotice));
-    assert.ok(notices.includes("Unihan 16.0.0"));
-    assert.ok(notices.includes(readFileSync(join(root, "resources/legal/pinyin-data/UNICODE-LICENSE.txt"), "utf8")));
-    assert.ok(notices.includes("https://github.com/servo/stylo/blob/34d25f741765a0bdb894f8271852e633299352d8/selectors/lib.rs"));
-    const license = pinyinNotice.match(/^SPDX-License-Identifier:[ \t]+([A-Za-z0-9.-]+)$/m)?.[1];
-    assert.deepEqual(byName.get("pinyin-data").licenses, [{ expression: license }]);
-    assert.deepEqual(byName.get("pinyin-data").hashes, [{ alg: "SHA-256",
-      content: pinyinNotice.match(/^Data SHA-256: ([0-9a-f]{64})$/m)?.[1] }]);
-    assert.doesNotMatch(notices, /^- generic\/pinyin-data@/m);
-    assert.match(notices, /cargo\/pinyin@0\.11\.0\/LICENSE/);
-  }
-  for (const phrase of ["LICENSE-BoringSSL", "LICENSE-other-bits", "UNICODE LICENSE V3", "Mozilla Public License Version 2.0", "Copyright 2011 Google Inc.", "SQLite", "pinyin-data", "Evidence gaps"]) {
+  assert.ok(!byName.has("pinyin") && !byName.has("pinyin-data"));
+  assert.doesNotMatch(notices, /GBK_PUA|kMandarin_8105|mozillazg/);
+  assert.ok(notices.includes(readFileSync(join(root, "resources/legal/pinyin-data/UNICODE-LICENSE.txt"), "utf8")));
+  assert.ok(notices.includes("https://github.com/servo/stylo/blob/34d25f741765a0bdb894f8271852e633299352d8/selectors/lib.rs"));
+  assert.ok(notices.includes("FolderWeave selects the MIT license"));
+  assert.deepEqual(byName.get("Unihan").licenses, [{ expression: "Unicode-3.0" }]);
+  assert.deepEqual(byName.get("Unihan").hashes, [{ alg: "SHA-256", content: createHash("sha256")
+    .update(readFileSync(join(root, "crates/weave-app/data/unihan-pinyin-16.0.0.bin"))).digest("hex") }]);
+  for (const phrase of ["LICENSE-BoringSSL", "LICENSE-other-bits", "UNICODE LICENSE V3", "Mozilla Public License Version 2.0", "Copyright 2011 Google Inc.", "SQLite", "Unihan 16.0.0", "Evidence gaps"]) {
     assert.ok(notices.includes(phrase), phrase);
   }
   assert.doesNotMatch(notices + sbomText, /\/Users\/|\/home\/|\/private\/var\/|file:\/\/|[A-Za-z]:\\\\Users\\\\/);

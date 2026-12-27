@@ -227,6 +227,7 @@ function includeObjc2License(component) {
     `objc2 发布修订未核对上游许可：${component.name}`);
   const document = readFileSync(join(root, "resources", "legal", "objc2", "LICENSE.md"));
   requireEvidence(sha256(document) === objc2LicenseDigest, "objc2 上游许可文件与已核对的 SHA-256 不符");
+  requireEvidence(["MIT", "Zlib OR Apache-2.0 OR MIT"].includes(component.license), "objc2 许可已变化");
   component.upstreamLicense = `${component.repository}/blob/${revision}/LICENSE.md`;
   component.documents.set("LICENSE.md", document.toString("utf8"));
   component.documents.set("ATTRIBUTION.txt", readFileSync(join(root, "resources/legal/objc2/ATTRIBUTION.txt"), "utf8"));
@@ -251,7 +252,7 @@ function includeCompanionNotices(rust) {
   }
 }
 
-function addBundledComponents(rust) {
+function addBundledComponents(rust, read) {
   const sqlite = rust.find(component => component.name === "libsqlite3-sys");
   requireEvidence(sqlite.features.has("bundled") && !sqlite.features.has("bundled-sqlcipher"),
     "SQLite 发布特性发生变化，需重新核对内置实现");
@@ -259,41 +260,19 @@ function addBundledComponents(rust) {
   const sqliteVersion = sqliteHeader.match(/^\*\* version (\d+\.\d+\.\d+)\./m)?.[1];
   const sqliteLicense = sqliteHeader.match(/^\*\* The author disclaims copyright to this source code\.[\s\S]*?(?=\n\*{3,})/m)?.[0];
   requireEvidence(sqliteVersion && sqliteLicense, "SQLite 内置源码缺少版本或公有领域声明");
-  const pinyin = rust.find(component => component.name === "pinyin");
-  const pinyinData = readFileSync(join(pinyin.directory, "pinyin-data", "pinyin.txt"));
-  const pinyinHeader = pinyinData.toString("utf8").match(/^# version: ([\d.]+)\n# source: (https:\/\/github\.com\/mozillazg\/pinyin-data)\n/);
-  requireEvidence(pinyinHeader, "pinyin-data 内置数据缺少上游版本及来源声明");
-  const pinyinDigest = sha256(pinyinData);
-  const pinyinLegal = [...pinyin.documents].filter(([path]) => path.startsWith("pinyin-data/") && legalFile.test(path.split("/").at(-1)));
-  const pinyinNotice = join(root, "resources", "legal", "pinyin-data", "NOTICE.txt");
-  let pinyinLicense;
-  requireEvidence(existsSync(pinyinNotice), "缺少已核对的 pinyin-data 许可原文");
-  {
-    const notice = readFileSync(pinyinNotice, "utf8");
-    requireEvidence(notice.includes(pinyinHeader[1]) && notice.includes(pinyinHeader[2]),
-      "本地 pinyin-data 声明未对应内置数据的版本与上游");
-    pinyinLicense = notice.match(/^SPDX-License-Identifier:[ \t]+([A-Za-z0-9.-]+)$/m)?.[1];
-    const declaredDataDigest = notice.match(/^Data SHA-256: ([0-9a-f]{64})$/m)?.[1];
-    const declaredLicenseDigest = notice.match(/^LICENSE SHA-256: ([0-9a-f]{64})$/m)?.[1];
-    const licenseBoundary = notice.indexOf("\n\n");
-    requireEvidence(pinyinDigest === declaredDataDigest, "本地 pinyin-data 数据摘要与已核对的上游摘要不符");
-    requireEvidence(pinyinLicense && licenseBoundary >= 0 && sha256(notice.slice(licenseBoundary + 2)) === declaredLicenseDigest,
-      "pinyin-data 许可原文或 SHA-256 证据不完整");
-    pinyinLegal.push(["NOTICE.txt (verified upstream evidence)", notice]);
-    pinyinLegal.push(["SOURCES.txt", readFileSync(join(root, "resources/legal/pinyin-data/SOURCES.txt"), "utf8")]);
-    const unicode = readFileSync(join(root, "resources/legal/pinyin-data/UNICODE-LICENSE.txt"), "utf8");
-    requireEvidence(pinyinHeader[1] === "0.15.0" && sha256(unicode) === "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96",
-      "需重新核对拼音数据与 Unicode 许可来源");
-    pinyinLegal.push(["Unihan 16.0.0 (https://www.unicode.org/license.txt)", unicode]);
-  }
-
+  requireEvidence(!rust.some(component => component.name === "pinyin"), "禁止重新引入混合来源的拼音表");
+  const unihan = read("crates/weave-app/data/unihan-pinyin-16.0.0.bin");
+  const unicode = read("resources/legal/pinyin-data/UNICODE-LICENSE.txt");
+  requireEvidence(sha256(unicode) === "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96",
+    "Unicode 许可需要重新核对");
   return [
     { ecosystem: "generic", name: "SQLite", version: sqliteVersion, license: "LicenseRef-Public-Domain", containedBy: sqlite.name,
       repository: "https://www.sqlite.org/copyright.html", checksum: sha256(sqliteHeader),
       documents: new Map([[`libsqlite3-sys@${sqlite.version}/sqlite3/sqlite3.c`, sqliteLicense]]), sourceNotices: new Map() },
-    { ecosystem: "generic", name: "pinyin-data", version: pinyinHeader[1], license: pinyinLicense, containedBy: pinyin.name,
-      repository: pinyinHeader[2], checksum: pinyinDigest,
-      documents: new Map(pinyinLegal), sourceNotices: new Map([[pinyinHeader[0].trimEnd(), `pinyin@${pinyin.version}/pinyin-data/pinyin.txt`]]) },
+    { ecosystem: "generic", name: "Unihan", version: "16.0.0", license: "Unicode-3.0", containedBy: "weave-app",
+      repository: "https://www.unicode.org/Public/16.0.0/ucd/Unihan.zip", checksum: sha256(unihan),
+      documents: new Map([["SOURCES.txt", read("resources/legal/pinyin-data/SOURCES.txt").toString("utf8")],
+        ["UNICODE-LICENSE.txt", unicode.toString("utf8")]]), sourceNotices: new Map() },
   ];
 }
 
@@ -359,15 +338,11 @@ function writeLegal(output, propose) {
   selectors.upstreamLicense = `https://github.com/servo/stylo/blob/${revision}/selectors/lib.rs`;
   includeCompanionNotices(rust);
   const toolchain = standardLibrary(cargoLockEntries(read("resources/legal/rust/library-Cargo.lock.txt").toString("utf8")));
-  const components = [...rust, ...npm, ...toolchain, ...addBundledComponents(rust)].sort((a, b) =>
+  const components = [...rust, ...npm, ...toolchain, ...addBundledComponents(rust, read)].sort((a, b) =>
     compare(`${a.ecosystem}/${a.name}@${a.version}`, `${b.ecosystem}/${b.name}@${b.version}`));
   const mplText = rust.find(component => component.name === "cssparser").documents.get("LICENSE");
   requireEvidence(mplText?.startsWith("Mozilla Public License Version 2.0"), "缺少 MPL-2.0 正文");
-  const gaps = [{ subject: "pinyin-data inputs", evidence: "The upstream MIT declaration is included. Unicode License v3 is supplied for the Unihan 16.0.0 inputs. Additional attribution for the other merged input tables remains under review. See pinyin-data/NOTICE.txt reproduced in these notices." },
-    { subject: "inventory", evidence: "Cargo normal/build and npm production closures are resolved inputs. The Vite modulepreload polyfill is listed as a runtime fragment. The final Mach-O and bundled frontend were not inspected by this generator." }];
-  if (rust.some(component => component.upstreamLicense && component.repository === "https://github.com/madsmtm/objc2")) {
-    gaps.push({ subject: "objc2 and its related packages", evidence: "The accompanying upstream LICENSE.md identifies the license choices and links to their terms without listing per-crate copyright holders. It also records uncertainty about redistribution of Apple SDK-derived bindings." });
-  }
+  const gaps = [{ subject: "inventory", evidence: "The resolved build inputs are broader than the linked binary. The release pipeline separately checks the app contents, system libraries and bundled frontend." }];
   const contents = [
     `FolderWeave ${release} — third-party notices for ${target}`,
     read("resources/legal/ASSETS.txt").toString("utf8").trimEnd(),
@@ -397,9 +372,7 @@ function writeLegal(output, propose) {
       && ![...component.documents.keys()].some(path => /^(?:licen[cs]e|copying|unlicense)(?:[._-]|$)/i.test(path.split("/").at(-1)))) {
       const evidence = component.sourceArchive
         ? "This published crate omits a top-level license file. The MPL-2.0 text in this document and the exact crate source are supplied."
-        : component.name === "pinyin-data"
-          ? "The bundled dataset identifies its upstream and version. Its independent upstream licensing evidence is unavailable."
-          : "The published package does not contain a top-level license text. See any attached source notices and upstream references.";
+        : "The published package does not contain a top-level license text. See any attached source notices and upstream references.";
       gaps.push({ subject: label, evidence });
     }
   }

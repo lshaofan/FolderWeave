@@ -3,6 +3,7 @@ use crate::browser::catalog::{CatalogError, Entry};
 use std::sync::atomic::AtomicBool;
 
 mod fuzzy;
+mod pinyin;
 mod syntax;
 mod text;
 use syntax::{Condition, Token};

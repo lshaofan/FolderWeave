@@ -77,14 +77,16 @@ jobs:
           pnpm --dir desktop test -- --maxWorkers=2
           pnpm build
 
-  notarize-beta-arm64:
-    name: Notarize beta candidate (arm64)
+  signed-arm64:
+    name: Sign and notarize Apple Silicon
     needs: preflight
     if: >-
-      github.event_name == 'workflow_dispatch' &&
-      github.ref == 'refs/heads/feature/beta-1-arm64' &&
-      needs.preflight.outputs.version == '0.2.0-beta.1' &&
-      inputs.require_macos_signing && !inputs.skip_macos_notarization && !inputs.create_draft_release
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/feature/beta-1-arm64' &&
+       needs.preflight.outputs.version == '0.2.0-beta.1' &&
+       inputs.require_macos_signing && !inputs.skip_macos_notarization && !inputs.create_draft_release) ||
+      (github.ref == 'refs/tags/v0.2.0' && needs.preflight.outputs.version == '0.2.0' &&
+       (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
     permissions:
       contents: read
     runs-on: macos-15
@@ -92,9 +94,11 @@ jobs:
     env:
       FOLDERWEAVE_DMG_SKIP_FINDER_LAYOUT: "1"
       APP: target/aarch64-apple-darwin/release/bundle/macos/FolderWeave.app
-      DMG: target/release-artifacts/FolderWeave-0.2.0-beta.1-macos-arm64.dmg
+      RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+      DMG: target/release-artifacts/FolderWeave-${{ needs.preflight.outputs.version }}-macos-arm64.dmg
     steps:
       - name: Verify exact candidate ref
+        if: needs.preflight.outputs.prerelease == 'true'
         run: test "$GITHUB_REF" = refs/heads/feature/beta-1-arm64
       - uses: actions/checkout@v4
         with:
@@ -125,6 +129,7 @@ jobs:
           node --input-type=module -e 'import { verifyBuildPaths } from "./scripts/installer-macos.mjs"; import { readFileSync } from "node:fs"; verifyBuildPaths(readFileSync(process.env.APP + "/Contents/MacOS/folderweave"), process.env, "target")'
       - name: Require Developer ID and notarize both artifacts
         env:
+          CREATE_UPDATER_TARBALL: ${{ needs.preflight.outputs.version == '0.2.0' && '1' || '0' }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -139,23 +144,39 @@ jobs:
           xcrun stapler validate "$DMG"
           FOLDERWEAVE_NOTARIZED_REFERENCE="$APP" node scripts/installer-macos.mjs verify arm64 "$DMG" --static
           cp "$APP/Contents/Resources/Legal/"{sbom.json,THIRD-PARTY-NOTICES.txt} target/release-artifacts/
+          node scripts/check-legal-bundle.mjs "$APP"
+      - name: Sign the stable updater and validate the platform
+        if: needs.preflight.outputs.version == '0.2.0'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$TAURI_SIGNING_PRIVATE_KEY"
+          tar="$PWD/target/release-artifacts/FolderWeave-$RELEASE_VERSION-macos-arm64.app.tar.gz"
+          test -s "$tar"
+          pnpm --dir desktop tauri signer sign --app-version "$RELEASE_VERSION" "$tar"
+          test -s "$tar.sig"
+      - name: Assemble release files
+        run: |
+          set -euo pipefail
+          if [ "$RELEASE_VERSION" = 0.2.0 ]; then
+            RELEASE_NOTES_FILE=docs/v0.2.0.md node scripts/generate-updater-manifest.mjs target/release-artifacts
+            node -e 'const m=require("./target/release-artifacts/latest.json"); if(m.version!==process.env.RELEASE_VERSION || Object.keys(m.platforms).join()!=="darwin-aarch64") process.exit(1)'
+          fi
           cd target/release-artifacts
-          shasum -a 256 *.dmg sbom.json THIRD-PARTY-NOTICES.txt > SHA256SUMS.txt
+          shasum -a 256 * > SHA256SUMS.txt
           shasum -a 256 -c SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: notarized-beta-arm64
-          path: |
-            target/release-artifacts/FolderWeave-0.2.0-beta.1-macos-arm64.dmg
-            target/release-artifacts/SHA256SUMS.txt
-            target/release-artifacts/sbom.json
-            target/release-artifacts/THIRD-PARTY-NOTICES.txt
+          name: signed-${{ needs.preflight.outputs.version }}-arm64
+          path: target/release-artifacts/*
           if-no-files-found: error
           retention-days: 7
 
   build-macos:
-    # 此候选独立执行 arm64 公证，不生成全平台更新清单。
-    if: needs.preflight.outputs.version != '0.2.0-beta.1'
+    # 此批次只进入 Apple Silicon 签名任务。
+    if: needs.preflight.outputs.version != '0.2.0-beta.1' && needs.preflight.outputs.version != '0.2.0'
     name: Build macOS (${{ matrix.arch }})
     needs: preflight
     runs-on: macos-15-intel
@@ -274,8 +295,8 @@ jobs:
           retention-days: 30
 
   build-windows:
-    # 此候选独立执行 arm64 公证，不生成全平台更新清单。
-    if: needs.preflight.outputs.version != '0.2.0-beta.1'
+    # 此批次只进入 Apple Silicon 签名任务。
+    if: needs.preflight.outputs.version != '0.2.0-beta.1' && needs.preflight.outputs.version != '0.2.0'
     name: Build Windows (x64 NSIS)
     needs: preflight
     runs-on: windows-latest
@@ -348,8 +369,8 @@ jobs:
           retention-days: 30
 
   publish:
-    # 此候选独立执行 arm64 公证，不生成全平台更新清单。
-    if: needs.preflight.outputs.version != '0.2.0-beta.1'
+    # 此批次只进入 Apple Silicon 签名任务。
+    if: needs.preflight.outputs.version != '0.2.0-beta.1' && needs.preflight.outputs.version != '0.2.0'
     name: Checksums & Draft Release
     needs:
       - preflight

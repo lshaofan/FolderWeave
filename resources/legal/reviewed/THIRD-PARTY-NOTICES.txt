@@ -1,4 +1,4 @@
-FolderWeave 0.2.0-beta.1 — third-party notices for aarch64-apple-darwin
+FolderWeave 0.2.0 — third-party notices for aarch64-apple-darwin
 
 FolderWeave application assets
 
@@ -1126,10 +1126,6 @@ LICENSE-MIT → notice-4
 [README.md] Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
 [src/lib.rs] SPDX-License-Identifier: Apache-2.0 OR MIT
 
-cargo/pinyin@0.11.0 — MIT
-Upstream: https://github.com/mozillazg/rust-pinyin
-LICENSE → notice-142
-
 cargo/pkg-config@0.3.34 — MIT OR Apache-2.0
 Upstream: https://github.com/rust-lang/pkg-config-rs
 LICENSE-APACHE → notice-5
@@ -1137,12 +1133,12 @@ LICENSE-MIT → notice-39
 
 cargo/plist@1.10.5 — MIT
 Upstream: https://github.com/ebarnard/rust-plist/
-LICENCE → notice-143
+LICENCE → notice-142
 
 cargo/png@0.18.1 — MIT OR Apache-2.0
 Upstream: https://github.com/image-rs/image-png
 LICENSE-APACHE → notice-5
-LICENSE-MIT → notice-144
+LICENSE-MIT → notice-143
 [README.md] Licensed under either of
 
 cargo/potential_utf@0.1.6 — Unicode-3.0
@@ -1151,12 +1147,12 @@ LICENSE → notice-105
 
 cargo/powerfmt@0.2.1 — MIT OR Apache-2.0
 Upstream: https://github.com/jhpratt/powerfmt
-LICENSE-Apache → notice-145
-LICENSE-MIT → notice-146
+LICENSE-Apache → notice-144
+LICENSE-MIT → notice-145
 
 cargo/precomputed-hash@0.1.1 — MIT
 Upstream: https://github.com/emilio/precomputed-hash
-LICENSE → notice-147
+LICENSE → notice-146
 
 cargo/proc-macro2@1.0.107 — MIT OR Apache-2.0
 Upstream: https://github.com/dtolnay/proc-macro2
@@ -1171,7 +1167,7 @@ LICENSE.md → notice-131
 
 cargo/quick-xml@0.42.0 — MIT
 Upstream: https://github.com/tafia/quick-xml
-LICENSE-MIT.md → notice-148
+LICENSE-MIT.md → notice-147
 
 cargo/quote@1.0.47 — MIT OR Apache-2.0
 Upstream: https://github.com/dtolnay/quote
@@ -1182,8 +1178,8 @@ LICENSE-MIT → notice-4
 cargo/raw-window-handle@0.6.2 — MIT OR Apache-2.0 OR Zlib
 Upstream: https://github.com/rust-windowing/raw-window-handle
 LICENSE-APACHE.md → notice-75
-LICENSE-MIT.md → notice-149
-LICENSE-ZLIB.md → notice-150
+LICENSE-MIT.md → notice-148
+LICENSE-ZLIB.md → notice-149
 
 cargo/regex-automata@0.4.19 — MIT OR Apache-2.0
 Upstream: https://github.com/rust-lang/regex
@@ -1194,7 +1190,7 @@ cargo/regex-syntax@0.8.12 — MIT OR Apache-2.0
 Upstream: https://github.com/rust-lang/regex
 LICENSE-APACHE → notice-5
 LICENSE-MIT → notice-21
-src/unicode_tables/LICENSE-UNICODE → notice-151
+src/unicode_tables/LICENSE-UNICODE → notice-150
 
 cargo/regex@1.13.2 — MIT OR Apache-2.0
 Upstream: https://github.com/rust-lang/regex
@@ -1203,22 +1199,22 @@ LICENSE-MIT → notice-21
 
 cargo/reqwest@0.13.5 — MIT OR Apache-2.0
 Upstream: https://github.com/seanmonstar/reqwest
-LICENSE-APACHE → notice-152
-LICENSE-MIT → notice-153
+LICENSE-APACHE → notice-151
+LICENSE-MIT → notice-152
 [README.md] Licensed under either of
 
 cargo/rfd@0.15.4 — MIT
 Upstream: https://github.com/PolyMeilex/rfd
-LICENSE → notice-154
+LICENSE → notice-153
 
 cargo/ring@0.17.14 — Apache-2.0 AND ISC
 Upstream: https://github.com/briansmith/ring
-LICENSE → notice-155
-LICENSE-BoringSSL → notice-156
-LICENSE-other-bits → notice-157
+LICENSE → notice-154
+LICENSE-BoringSSL → notice-155
+LICENSE-other-bits → notice-156
 src/polyfill/once_cell/LICENSE-APACHE → notice-5
-src/polyfill/once_cell/LICENSE-MIT → notice-158
-third_party/fiat/LICENSE → notice-159
+src/polyfill/once_cell/LICENSE-MIT → notice-157
+third_party/fiat/LICENSE → notice-158
 [build.rs] Copyright 2015-2016 Brian Smith.
 [build.rs] copyright notice and this permission notice appear in all copies.
 [crypto/chacha/asm/chacha-armv4.pl] Copyright 2016 The OpenSSL Project Authors. All Rights Reserved.
@@ -1298,7 +1294,7 @@ LICENSE → notice-120
 cargo/rustc-demangle@0.1.28 — MIT
 Upstream: https://crates.io/crates/rustc-demangle/0.1.28
 Rust standard library · MIT option
-LICENSE-MIT → notice-160
+LICENSE-MIT → notice-159
 
 cargo/rustc-hash@2.1.5 — Apache-2.0 OR MIT
 Upstream: https://github.com/rust-lang/rustc-hash
@@ -1315,25 +1311,25 @@ LICENSE-MIT → notice-121
 
 cargo/rustix@1.1.6 — Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
 Upstream: https://github.com/bytecodealliance/rustix
-COPYRIGHT → notice-161
+COPYRIGHT → notice-160
 LICENSE-APACHE → notice-5
 LICENSE-Apache-2.0_WITH_LLVM-exception → notice-12
 LICENSE-MIT → notice-4
 
 cargo/rustls-pki-types@1.16.0 — MIT OR Apache-2.0
 Upstream: https://github.com/rustls/pki-types
-LICENSE-APACHE → notice-162
-LICENSE-MIT → notice-163
+LICENSE-APACHE → notice-161
+LICENSE-MIT → notice-162
 
 cargo/rustls-platform-verifier@0.7.1 — MIT OR Apache-2.0
 Upstream: https://github.com/rustls/rustls-platform-verifier
-LICENSE-APACHE → notice-164
-LICENSE-MIT → notice-165
+LICENSE-APACHE → notice-163
+LICENSE-MIT → notice-164
 [README.md] Licensed under either of <a href="LICENSE-APACHE">Apache License, Version
 
 cargo/rustls-webpki@0.103.17 — ISC
 Upstream: https://github.com/rustls/webpki
-LICENSE → notice-166
+LICENSE → notice-165
 [src/alg_tests.rs] Copyright 2015 Brian Smith.
 [src/alg_tests.rs] copyright notice and this permission notice appear in all copies.
 [src/crl/mod.rs] Copyright 2023 Daniel McCarney.
@@ -1351,34 +1347,34 @@ LICENSE-MIT → notice-101
 cargo/same-file@1.0.6 — Unlicense/MIT
 Upstream: https://github.com/BurntSushi/same-file
 COPYING → notice-7
-LICENSE-MIT → notice-167
+LICENSE-MIT → notice-166
 UNLICENSE → notice-9
 
 cargo/schemars@0.8.22 — MIT
 Upstream: https://github.com/GREsau/schemars
-LICENSE → notice-168
+LICENSE → notice-167
 
 cargo/schemars_derive@0.8.22 — MIT
 Upstream: https://github.com/GREsau/schemars
-LICENSE → notice-168
+LICENSE → notice-167
 [src/regex_syntax.rs] Copyright (c) 2014 The Rust Project Developers
 
 cargo/scopeguard@1.2.0 — MIT OR Apache-2.0
 Upstream: https://github.com/bluss/scopeguard
 LICENSE-APACHE → notice-5
-LICENSE-MIT → notice-169
+LICENSE-MIT → notice-168
 
 cargo/security-framework-sys@2.17.0 — MIT OR Apache-2.0
 Upstream: https://github.com/kornelski/rust-security-framework
 LICENSE-APACHE → notice-5
-LICENSE-MIT → notice-170
+LICENSE-MIT → notice-169
 [README.md] Licensed under either of
 
 cargo/security-framework@3.7.0 — MIT OR Apache-2.0
 Upstream: https://github.com/kornelski/rust-security-framework
 LICENSE-APACHE → notice-5
-LICENSE-MIT → notice-170
-THIRD_PARTY → notice-171
+LICENSE-MIT → notice-169
+THIRD_PARTY → notice-170
 [README.md] Licensed under either of
 
 cargo/selectors@0.41.0 — MPL-2.0
@@ -1436,31 +1432,31 @@ LICENSE-MIT → notice-4
 
 cargo/serde_spanned@1.1.3 — MIT OR Apache-2.0
 Upstream: https://github.com/toml-rs/toml
-LICENSE-APACHE → notice-172
-LICENSE-MIT → notice-173
+LICENSE-APACHE → notice-171
+LICENSE-MIT → notice-172
 [README.md] Licensed under either of
 
 cargo/serde_with@3.25.0 — MIT OR Apache-2.0
 Upstream: https://github.com/jonasbb/serde_with/
 LICENSE-APACHE → notice-5
-LICENSE-MIT → notice-174
+LICENSE-MIT → notice-173
 [README.md] Licensed under either of
 
 cargo/serde_with_macros@3.25.0 — MIT OR Apache-2.0
 Upstream: https://github.com/jonasbb/serde_with/
 LICENSE-APACHE → notice-5
-LICENSE-MIT → notice-174
+LICENSE-MIT → notice-173
 [README.md] Licensed under either of
 
 cargo/serialize-to-javascript-impl@0.1.2 — MIT OR Apache-2.0
 Upstream: https://github.com/chippers/serialize-to-javascript
-LICENSE-APACHE → notice-164
-LICENSE-MIT → notice-175
+LICENSE-APACHE → notice-163
+LICENSE-MIT → notice-174
 
 cargo/serialize-to-javascript@0.1.2 — MIT OR Apache-2.0
 Upstream: https://github.com/chippers/serialize-to-javascript
-LICENSE-APACHE → notice-164
-LICENSE-MIT → notice-175
+LICENSE-APACHE → notice-163
+LICENSE-MIT → notice-174
 [README.md] Licensed under either of [Apache License 2.0](LICENSE-APACHE), Version or [MIT license](LICENSE-MIT) at your option.
 
 cargo/servo_arc@0.5.0 — MIT OR Apache-2.0
@@ -1473,42 +1469,42 @@ LICENSE-MIT → notice-4
 cargo/sha1@0.10.7 — MIT OR Apache-2.0
 Upstream: https://github.com/RustCrypto/hashes
 LICENSE-APACHE → notice-22
-LICENSE-MIT → notice-176
+LICENSE-MIT → notice-175
 [README.md] Licensed under either of:
 
 cargo/sha2@0.11.3 — MIT OR Apache-2.0
 Upstream: https://github.com/RustCrypto/hashes
 LICENSE-APACHE → notice-22
-LICENSE-MIT → notice-177
+LICENSE-MIT → notice-176
 
 cargo/shlex@2.0.1 — MIT OR Apache-2.0
 Upstream: https://github.com/comex/rust-shlex
-LICENSE-APACHE → notice-178
-LICENSE-MIT → notice-179
+LICENSE-APACHE → notice-177
+LICENSE-MIT → notice-178
 [src/bytes.rs] Copyright 2015 Nicholas Allegra (comex).
 [src/bytes.rs] Licensed under the Apache License, Version 2.0 <https://www.apache.org/licenses/LICENSE-2.0> or
 
 cargo/simd-adler32@0.3.10 — MIT
 Upstream: https://github.com/mcountryman/simd-adler32
-LICENSE.md → notice-180
+LICENSE.md → notice-179
 
 cargo/siphasher@1.0.5 — MIT OR Apache-2.0
 Upstream: https://github.com/jedisct1/rust-siphash
-COPYING → notice-181
+COPYING → notice-180
 LICENSE-APACHE → notice-68
-LICENSE-MIT → notice-182
+LICENSE-MIT → notice-181
 [src/sip.rs] Copyright 2012-2015 The Rust Project Developers. See the COPYRIGHT
 [src/sip.rs] Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or
 [src/tests.rs] Copyright 2014 The Rust Project Developers. See the COPYRIGHT
 
 cargo/slab@0.4.12 — MIT
 Upstream: https://github.com/tokio-rs/slab
-LICENSE → notice-183
+LICENSE → notice-182
 
 cargo/smallvec@1.16.7 — MIT OR Apache-2.0
 Upstream: https://github.com/smallvec/smallvec
 LICENSE-APACHE → notice-5
-LICENSE-MIT → notice-184
+LICENSE-MIT → notice-183
 [src/lib.rs] Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or
 
 cargo/socket2@0.6.7 — MIT OR Apache-2.0
@@ -1521,16 +1517,16 @@ LICENSE-MIT → notice-39
 cargo/stable_deref_trait@1.2.1 — MIT OR Apache-2.0
 Upstream: https://github.com/storyyeller/stable_deref_trait
 LICENSE-APACHE → notice-5
-LICENSE-MIT → notice-185
+LICENSE-MIT → notice-184
 [src/lib.rs] Copyright 2017 Robert Grosse
 [src/lib.rs] Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or
 
 cargo/static_vcruntime@3.0.0 — MIT OR Apache-2.0 OR Zlib
 Upstream: https://github.com/ChrisDenton/static_vcruntime
-LICENSE → notice-186
+LICENSE → notice-185
 LICENSE-APACHE → notice-31
-LICENSE-MIT → notice-187
-LICENSE-ZLIB → notice-188
+LICENSE-MIT → notice-186
+LICENSE-ZLIB → notice-187
 
 cargo/string_cache@0.11.0 — MIT OR Apache-2.0
 Upstream: https://github.com/servo/string-cache
@@ -1548,17 +1544,17 @@ LICENSE-MIT → notice-44
 
 cargo/strsim@0.11.1 — MIT
 Upstream: https://github.com/rapidfuzz/strsim-rs
-LICENSE → notice-189
+LICENSE → notice-188
 
 cargo/subtle@2.6.1 — BSD-3-Clause
 Upstream: https://github.com/dalek-cryptography/subtle
-LICENSE → notice-190
+LICENSE → notice-189
 [src/lib.rs] Copyright (c) 2016-2018 isis lovecruft, Henry de Valence
 
 cargo/swift-rs@1.0.9 — MIT OR Apache-2.0
 Upstream: https://github.com/Brendonovich/swift-rs
-LICENSE-APACHE → notice-191
-LICENSE-MIT → notice-192
+LICENSE-APACHE → notice-190
+LICENSE-MIT → notice-191
 [README.md] Licensed under either of
 
 cargo/syn@2.0.119 — MIT OR Apache-2.0
@@ -1581,26 +1577,26 @@ LICENSE → notice-75
 
 cargo/synstructure@0.14.0 — MIT
 Upstream: https://github.com/mystor/synstructure
-LICENSE → notice-193
+LICENSE → notice-192
 
 cargo/system-configuration-sys@0.6.0 — MIT OR Apache-2.0
 Upstream: https://github.com/mullvad/system-configuration-rs
 LICENSE-APACHE → notice-5
-LICENSE-MIT → notice-194
+LICENSE-MIT → notice-193
 [build.rs] Copyright 2017 Amagicom AB.
 [build.rs] Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or
 
 cargo/system-configuration@0.8.0 — MIT OR Apache-2.0
 Upstream: https://github.com/mullvad/system-configuration-rs
 LICENSE-APACHE → notice-5
-LICENSE-MIT → notice-194
+LICENSE-MIT → notice-193
 [src/dynamic_store.rs] Copyright 2017 Amagicom AB.
 [src/dynamic_store.rs] Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or
 
 cargo/tao@0.38.0 — Apache-2.0
 Upstream: https://github.com/tauri-apps/tao
 LICENSE → notice-53
-LICENSE.spdx → notice-195
+LICENSE.spdx → notice-194
 [examples/background_color.rs] Copyright 2014-2021 The winit contributors
 [examples/background_color.rs] Copyright 2021-2023 Tauri Programme within The Commons Conservancy
 [examples/background_color.rs] SPDX-License-Identifier: Apache-2.0
@@ -1613,12 +1609,12 @@ LICENSE.spdx → notice-195
 cargo/tar@0.4.47 — MIT OR Apache-2.0
 Upstream: https://github.com/composefs/tar-rs
 LICENSE-APACHE → notice-5
-LICENSE-MIT → notice-196
+LICENSE-MIT → notice-195
 
 cargo/tauri-build@2.8.1 — Apache-2.0 OR MIT
 Upstream: https://github.com/tauri-apps/tauri
 LICENSE-APACHE-2.0 → notice-75
-LICENSE-MIT → notice-197
+LICENSE-MIT → notice-196
 [src/acl.rs] Copyright 2019-2024 Tauri Programme within The Commons Conservancy
 [src/acl.rs] SPDX-License-Identifier: Apache-2.0
 [src/acl.rs] SPDX-License-Identifier: MIT
@@ -1626,7 +1622,7 @@ LICENSE-MIT → notice-197
 cargo/tauri-codegen@2.8.1 — Apache-2.0 OR MIT
 Upstream: https://github.com/tauri-apps/tauri
 LICENSE-APACHE-2.0 → notice-75
-LICENSE-MIT → notice-197
+LICENSE-MIT → notice-196
 [src/context.rs] Copyright 2019-2024 Tauri Programme within The Commons Conservancy
 [src/context.rs] SPDX-License-Identifier: Apache-2.0
 [src/context.rs] SPDX-License-Identifier: MIT
@@ -1634,16 +1630,16 @@ LICENSE-MIT → notice-197
 cargo/tauri-macros@2.8.1 — Apache-2.0 OR MIT
 Upstream: https://github.com/tauri-apps/tauri
 LICENSE-APACHE-2.0 → notice-75
-LICENSE-MIT → notice-197
+LICENSE-MIT → notice-196
 [src/command/handler.rs] Copyright 2019-2024 Tauri Programme within The Commons Conservancy
 [src/command/handler.rs] SPDX-License-Identifier: Apache-2.0
 [src/command/handler.rs] SPDX-License-Identifier: MIT
 
 cargo/tauri-plugin-updater@2.14.1 — Apache-2.0 OR MIT
 Upstream: https://github.com/tauri-apps/plugins-workspace
-LICENSE.spdx → notice-198
+LICENSE.spdx → notice-197
 LICENSE_APACHE-2.0 → notice-75
-LICENSE_MIT → notice-197
+LICENSE_MIT → notice-196
 [build.rs] Copyright 2019-2023 Tauri Programme within The Commons Conservancy
 [build.rs] SPDX-License-Identifier: Apache-2.0
 [build.rs] SPDX-License-Identifier: MIT
@@ -1651,7 +1647,7 @@ LICENSE_MIT → notice-197
 cargo/tauri-plugin@2.8.1 — Apache-2.0 OR MIT
 Upstream: https://github.com/tauri-apps/tauri
 same upstream repository — tauri@2.13.1/LICENSE-APACHE-2.0 → notice-75
-same upstream repository — tauri@2.13.1/LICENSE-MIT → notice-197
+same upstream repository — tauri@2.13.1/LICENSE-MIT → notice-196
 [src/build/mobile.rs] Copyright 2019-2024 Tauri Programme within The Commons Conservancy
 [src/build/mobile.rs] SPDX-License-Identifier: Apache-2.0
 [src/build/mobile.rs] SPDX-License-Identifier: MIT
@@ -1659,7 +1655,7 @@ same upstream repository — tauri@2.13.1/LICENSE-MIT → notice-197
 cargo/tauri-runtime-wry@2.14.0 — Apache-2.0 OR MIT
 Upstream: https://github.com/tauri-apps/tauri
 LICENSE-APACHE-2.0 → notice-75
-LICENSE-MIT → notice-197
+LICENSE-MIT → notice-196
 [build.rs] Copyright 2019-2024 Tauri Programme within The Commons Conservancy
 [build.rs] SPDX-License-Identifier: Apache-2.0
 [build.rs] SPDX-License-Identifier: MIT
@@ -1667,7 +1663,7 @@ LICENSE-MIT → notice-197
 cargo/tauri-runtime@2.13.1 — Apache-2.0 OR MIT
 Upstream: https://github.com/tauri-apps/tauri
 LICENSE-APACHE-2.0 → notice-75
-LICENSE-MIT → notice-197
+LICENSE-MIT → notice-196
 [build.rs] Copyright 2019-2024 Tauri Programme within The Commons Conservancy
 [build.rs] SPDX-License-Identifier: Apache-2.0
 [build.rs] SPDX-License-Identifier: MIT
@@ -1675,19 +1671,19 @@ LICENSE-MIT → notice-197
 cargo/tauri-utils@2.11.1 — Apache-2.0 OR MIT
 Upstream: https://github.com/tauri-apps/tauri
 LICENSE-APACHE-2.0 → notice-75
-LICENSE-MIT → notice-197
+LICENSE-MIT → notice-196
 [build.rs] Copyright 2019-2024 Tauri Programme within The Commons Conservancy
 [build.rs] SPDX-License-Identifier: Apache-2.0
 [build.rs] SPDX-License-Identifier: MIT
 
 cargo/tauri-winres@0.3.7 — MIT
 Upstream: https://github.com/tauri-apps/winres
-LICENSE → notice-199
+LICENSE → notice-198
 
 cargo/tauri@2.13.1 — Apache-2.0 OR MIT
 Upstream: https://github.com/tauri-apps/tauri
 LICENSE-APACHE-2.0 → notice-75
-LICENSE-MIT → notice-197
+LICENSE-MIT → notice-196
 [build.rs] Copyright 2019-2024 Tauri Programme within The Commons Conservancy
 [build.rs] SPDX-License-Identifier: Apache-2.0
 [build.rs] SPDX-License-Identifier: MIT
@@ -1696,7 +1692,7 @@ LICENSE-MIT → notice-197
 cargo/tempfile@3.27.0 — MIT OR Apache-2.0
 Upstream: https://github.com/Stebalien/tempfile
 LICENSE-APACHE → notice-5
-LICENSE-MIT → notice-200
+LICENSE-MIT → notice-199
 [src/dir/mod.rs] Copyright 2015 The Rust Project Developers.
 [src/dir/mod.rs] Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or
 [tests/tempdir.rs] Copyright 2013-2014 The Rust Project Developers. See the COPYRIGHT
@@ -1704,7 +1700,7 @@ LICENSE-MIT → notice-200
 cargo/tendril@0.5.1 — MIT OR Apache-2.0
 Upstream: https://github.com/servo/html5ever
 LICENSE-APACHE → notice-5
-LICENSE-MIT → notice-201
+LICENSE-MIT → notice-200
 [examples/fuzz.rs] Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or
 
 cargo/thiserror-impl@2.0.21 — MIT OR Apache-2.0
@@ -1721,17 +1717,17 @@ LICENSE-MIT → notice-4
 cargo/time-core@0.1.9 — MIT OR Apache-2.0
 Upstream: https://github.com/time-rs/time
 LICENSE-Apache → notice-75
-LICENSE-MIT → notice-202
+LICENSE-MIT → notice-201
 
 cargo/time-macros@0.2.32 — MIT OR Apache-2.0
 Upstream: https://github.com/time-rs/time
 LICENSE-Apache → notice-75
-LICENSE-MIT → notice-202
+LICENSE-MIT → notice-201
 
 cargo/time@0.3.55 — MIT OR Apache-2.0
 Upstream: https://github.com/time-rs/time
 LICENSE-Apache → notice-75
-LICENSE-MIT → notice-202
+LICENSE-MIT → notice-201
 
 cargo/tinystr@0.8.5 — Unicode-3.0
 Upstream: https://github.com/unicode-org/icu4x
@@ -1745,80 +1741,80 @@ LICENSE-ZLIB.md → notice-33
 
 cargo/tokio-rustls@0.26.6 — MIT OR Apache-2.0
 Upstream: https://github.com/rustls/tokio-rustls
-LICENSE-APACHE → notice-203
-LICENSE-MIT → notice-204
+LICENSE-APACHE → notice-202
+LICENSE-MIT → notice-203
 
 cargo/tokio-util@0.7.20 — MIT
 Upstream: https://github.com/tokio-rs/tokio
-LICENSE → notice-205
+LICENSE → notice-204
 
 cargo/tokio@1.54.2 — MIT
 Upstream: https://github.com/tokio-rs/tokio
-LICENSE → notice-205
+LICENSE → notice-204
 
 cargo/toml@1.2.3+spec-1.1.0 — MIT OR Apache-2.0
 Upstream: https://github.com/toml-rs/toml
-LICENSE-APACHE → notice-172
-LICENSE-MIT → notice-173
+LICENSE-APACHE → notice-171
+LICENSE-MIT → notice-172
 [README.md] Licensed under either of
 [src/map.rs] Copyright 2017 Serde Developers
 [src/map.rs] Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or
 
 cargo/toml_datetime@1.1.3+spec-1.1.0 — MIT OR Apache-2.0
 Upstream: https://github.com/toml-rs/toml
-LICENSE-APACHE → notice-172
-LICENSE-MIT → notice-173
+LICENSE-APACHE → notice-171
+LICENSE-MIT → notice-172
 [README.md] Licensed under either of
 
 cargo/toml_parser@1.1.7+spec-1.1.0 — MIT OR Apache-2.0
 Upstream: https://github.com/toml-rs/toml
-LICENSE-APACHE → notice-172
-LICENSE-MIT → notice-173
+LICENSE-APACHE → notice-171
+LICENSE-MIT → notice-172
 [README.md] Licensed under either of
 
 cargo/toml_writer@1.2.0+spec-1.1.0 — MIT OR Apache-2.0
 Upstream: https://github.com/toml-rs/toml
-LICENSE-APACHE → notice-172
-LICENSE-MIT → notice-173
+LICENSE-APACHE → notice-171
+LICENSE-MIT → notice-172
 [README.md] Licensed under either of
 
 cargo/tower-http@0.6.11 — MIT
 Upstream: https://github.com/tower-rs/tower-http
-LICENSE → notice-206
+LICENSE → notice-205
 
 cargo/tower-layer@0.3.3 — MIT
 Upstream: https://github.com/tower-rs/tower
-LICENSE → notice-207
+LICENSE → notice-206
 
 cargo/tower-service@0.3.3 — MIT
 Upstream: https://github.com/tower-rs/tower
-LICENSE → notice-207
+LICENSE → notice-206
 
 cargo/tower@0.5.3 — MIT
 Upstream: https://github.com/tower-rs/tower
-LICENSE → notice-207
+LICENSE → notice-206
 
 cargo/tracing-core@0.1.37 — MIT
 Upstream: https://github.com/tokio-rs/tracing
-LICENSE → notice-208
-src/spin/LICENSE → notice-209
+LICENSE → notice-207
+src/spin/LICENSE → notice-208
 
 cargo/tracing@0.1.45 — MIT
 Upstream: https://github.com/tokio-rs/tracing
-LICENSE → notice-208
+LICENSE → notice-207
 
 cargo/tray-icon@0.27.0 — MIT OR Apache-2.0
 Upstream: https://github.com/tauri-apps/tray-icon
 LICENSE-APACHE → notice-5
 LICENSE-MIT → notice-132
-LICENSE.spdx → notice-210
+LICENSE.spdx → notice-209
 [src/counter.rs] Copyright 2022-2022 Tauri Programme within The Commons Conservancy
 [src/counter.rs] SPDX-License-Identifier: Apache-2.0
 [src/counter.rs] SPDX-License-Identifier: MIT
 
 cargo/try-lock@0.2.5 — MIT
 Upstream: https://github.com/seanmonstar/try-lock
-LICENSE → notice-211
+LICENSE → notice-210
 
 cargo/typeid@1.0.3 — MIT OR Apache-2.0
 Upstream: https://github.com/dtolnay/typeid
@@ -1828,23 +1824,23 @@ LICENSE-MIT → notice-4
 
 cargo/typenum@1.20.1 — MIT OR Apache-2.0
 Upstream: https://github.com/paholg/typenum
-LICENSE → notice-212
-LICENSE-APACHE → notice-213
-LICENSE-MIT → notice-214
+LICENSE → notice-211
+LICENSE-APACHE → notice-212
+LICENSE-MIT → notice-213
 [README.md] Licensed under either of
 
 cargo/unicode-ident@1.0.27 — (MIT OR Apache-2.0) AND Unicode-3.0
 Upstream: https://github.com/dtolnay/unicode-ident
 LICENSE-APACHE → notice-13
 LICENSE-MIT → notice-4
-LICENSE-UNICODE → notice-215
+LICENSE-UNICODE → notice-214
 
 cargo/unicode-normalization@0.1.26 — (MIT OR Apache-2.0) AND Unicode-3.0
 Upstream: https://github.com/unicode-rs/unicode-normalization
-COPYRIGHT → notice-216
+COPYRIGHT → notice-215
 LICENSE-APACHE → notice-5
 LICENSE-MIT → notice-93
-LICENSE-UNICODE → notice-215
+LICENSE-UNICODE → notice-214
 [scripts/unicode.py] Copyright 2011-2018 The Rust Project Developers. See the COPYRIGHT
 [scripts/unicode.py] Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or
 [src/decompose.rs] Copyright 2012-2015 The Rust Project Developers. See the COPYRIGHT
@@ -1853,7 +1849,7 @@ LICENSE-UNICODE → notice-215
 
 cargo/unicode-segmentation@1.14.0 — MIT OR Apache-2.0
 Upstream: https://github.com/unicode-rs/unicode-segmentation
-COPYRIGHT → notice-216
+COPYRIGHT → notice-215
 LICENSE-APACHE → notice-5
 LICENSE-MIT → notice-93
 [src/grapheme.rs] Copyright 2012-2014 The Rust Project Developers. See the COPYRIGHT
@@ -1863,7 +1859,7 @@ LICENSE-MIT → notice-93
 
 cargo/untrusted@0.9.0 — ISC
 Upstream: https://github.com/briansmith/untrusted
-LICENSE.txt → notice-217
+LICENSE.txt → notice-216
 [src/input.rs] Copyright 2015-2021 Brian Smith.
 [src/input.rs] copyright notice and this permission notice appear in all copies.
 [tests/tests.rs] Copyright 2015-2019 Brian Smith.
@@ -1880,30 +1876,30 @@ LICENSE-MIT → notice-107
 
 cargo/urlpattern@0.6.0 — MIT
 Upstream: https://github.com/denoland/rust-urlpattern
-LICENSE → notice-218
+LICENSE → notice-217
 [.rustfmt.toml] Copyright 2018-2021 the Deno authors. All rights reserved. MIT license.
 
 cargo/utf8_iter@1.1.0 — Apache-2.0 OR MIT
 Upstream: https://github.com/hsivonen/utf8_iter
-COPYRIGHT → notice-219
+COPYRIGHT → notice-218
 LICENSE-APACHE → notice-68
-LICENSE-MIT → notice-220
+LICENSE-MIT → notice-219
 [src/basic.rs] Copyright Mozilla Foundation
 [src/basic.rs] Licensed under the Apache License (Version 2.0), or the MIT license,
 [src/indices.rs] licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 
 cargo/utf_types@1.0.0 — Apache-2.0 OR MIT
 Upstream: https://github.com/hsivonen/utf_types
-COPYRIGHT → notice-221
+COPYRIGHT → notice-220
 LICENSE-APACHE → notice-68
-LICENSE-MIT → notice-220
+LICENSE-MIT → notice-219
 [src/lib.rs] Copyright Mozilla Foundation
 [src/lib.rs] Licensed under the Apache License (Version 2.0), or the MIT license,
 
 cargo/uuid@1.29.3 — Apache-2.0 OR MIT
 Upstream: https://github.com/uuid-rs/uuid
 LICENSE-APACHE → notice-5
-LICENSE-MIT → notice-222
+LICENSE-MIT → notice-221
 [README.md] Licensed under either of
 [src/builder.rs] Copyright 2013-2014 The Rust Project Developers.
 [src/builder.rs] Copyright 2018 The Uuid Project Developers.
@@ -1911,13 +1907,13 @@ LICENSE-MIT → notice-222
 
 cargo/vcpkg@0.2.15 — MIT/Apache-2.0
 Upstream: https://github.com/mcgoo/vcpkg-rs
-LICENSE-APACHE → notice-223
-LICENSE-MIT → notice-224
+LICENSE-APACHE → notice-222
+LICENSE-MIT → notice-223
 
 cargo/version_check@0.9.5 — MIT/Apache-2.0
 Upstream: https://github.com/SergioBenitez/version_check
 LICENSE-APACHE → notice-5
-LICENSE-MIT → notice-225
+LICENSE-MIT → notice-224
 
 cargo/walkdir@2.5.1 — Unlicense/MIT
 Upstream: https://github.com/BurntSushi/walkdir
@@ -1927,12 +1923,12 @@ UNLICENSE → notice-9
 
 cargo/want@0.3.2 — MIT
 Upstream: https://github.com/seanmonstar/want
-LICENSE → notice-226
+LICENSE → notice-225
 
 cargo/web-time@1.1.0 — MIT OR Apache-2.0
 Upstream: https://github.com/daxpedda/web-time
-LICENSE-APACHE → notice-227
-LICENSE-MIT → notice-228
+LICENSE-APACHE → notice-226
+LICENSE-MIT → notice-227
 [README.md] Licensed under either of
 
 cargo/web_atoms@0.3.0 — MIT OR Apache-2.0
@@ -1946,15 +1942,15 @@ LICENSE-MIT → notice-94
 cargo/window-vibrancy@0.8.1 — Apache-2.0 OR MIT
 Upstream: https://github.com/tauri-apps/tauri-plugin-vibrancy
 LICENSE-APACHE → notice-5
-LICENSE-MIT → notice-229
-LICENSE.spdx → notice-230
+LICENSE-MIT → notice-228
+LICENSE.spdx → notice-229
 [examples/tao.rs] Copyright 2019-2022 Tauri Programme within The Commons Conservancy
 [examples/tao.rs] SPDX-License-Identifier: Apache-2.0
 [examples/tao.rs] SPDX-License-Identifier: MIT
 
 cargo/winnow@1.0.5 — MIT
 Upstream: https://github.com/winnow-rs/winnow
-LICENSE-MIT → notice-231
+LICENSE-MIT → notice-230
 
 cargo/writeable@0.6.4 — Unicode-3.0
 Upstream: https://github.com/unicode-org/icu4x
@@ -1963,8 +1959,8 @@ LICENSE → notice-105
 cargo/wry@0.58.2 — Apache-2.0 OR MIT
 Upstream: https://github.com/tauri-apps/wry
 LICENSE-APACHE → notice-5
-LICENSE-MIT → notice-232
-LICENSE.spdx → notice-233
+LICENSE-MIT → notice-231
+LICENSE.spdx → notice-232
 [build.rs] Copyright 2020-2023 Tauri Programme within The Commons Conservancy
 [build.rs] SPDX-License-Identifier: Apache-2.0
 [build.rs] SPDX-License-Identifier: MIT
@@ -1973,7 +1969,7 @@ LICENSE.spdx → notice-233
 cargo/xattr@1.7.0 — MIT OR Apache-2.0
 Upstream: https://github.com/Stebalien/xattr
 LICENSE-APACHE → notice-5
-LICENSE-MIT → notice-200
+LICENSE-MIT → notice-199
 
 cargo/yoke-derive@0.8.4 — Unicode-3.0
 Upstream: https://github.com/unicode-org/icu4x
@@ -1994,7 +1990,7 @@ LICENSE → notice-105
 cargo/zeroize@1.9.2 — Apache-2.0 OR MIT
 Upstream: https://github.com/RustCrypto/utils
 LICENSE-APACHE → notice-68
-LICENSE-MIT → notice-234
+LICENSE-MIT → notice-233
 [README.md] Licensed under either of:
 
 cargo/zerotrie@0.2.5 — Unicode-3.0
@@ -2011,7 +2007,7 @@ LICENSE → notice-105
 
 cargo/zip@2.6.1 — MIT
 Upstream: https://github.com/zip-rs/zip2.git
-LICENSE → notice-235
+LICENSE → notice-234
 
 cargo/zmij@1.0.23 — MIT
 Upstream: https://github.com/dtolnay/zmij
@@ -2019,29 +2015,26 @@ LICENSE-MIT → notice-4
 
 cargo/zopfli@0.8.4 — Apache-2.0
 Upstream: https://github.com/zopfli-rs/zopfli
-COPYING → notice-236
+COPYING → notice-235
 
 generic/SQLite@3.50.2 — LicenseRef-Public-Domain
 Upstream: https://www.sqlite.org/copyright.html
-libsqlite3-sys@0.35.0/sqlite3/sqlite3.c → notice-237
+libsqlite3-sys@0.35.0/sqlite3/sqlite3.c → notice-236
 
-generic/pinyin-data@0.15.0 — MIT
-Upstream: https://github.com/mozillazg/pinyin-data
-NOTICE.txt (verified upstream evidence) → notice-238
-SOURCES.txt → notice-239
-Unihan 16.0.0 (https://www.unicode.org/license.txt) → notice-240
-[pinyin@0.11.0/pinyin-data/pinyin.txt] # version: 0.15.0
-# source: https://github.com/mozillazg/pinyin-data
+generic/Unihan@16.0.0 — Unicode-3.0
+Upstream: https://www.unicode.org/Public/16.0.0/ucd/Unihan.zip
+SOURCES.txt → notice-237
+UNICODE-LICENSE.txt → notice-238
 
 generic/rust-std@1.101.0 — MIT
 Upstream: https://github.com/rust-lang/rust/tree/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library
 Rust standard library · MIT option
-LICENSE-MIT → notice-241
+LICENSE-MIT → notice-239
 
 npm/@tauri-apps/api@2.13.0 — Apache-2.0 OR MIT
 Upstream: git+https://github.com/tauri-apps/tauri.git
 LICENSE-APACHE-2.0 → notice-75
-LICENSE-MIT → notice-197
+LICENSE-MIT → notice-196
 [app.cjs] Copyright 2019-2024 Tauri Programme within The Commons Conservancy
 [app.cjs] SPDX-License-Identifier: Apache-2.0
 [app.cjs] SPDX-License-Identifier: MIT
@@ -2049,34 +2042,32 @@ LICENSE-MIT → notice-197
 
 npm/lucide-react@0.577.0 — ISC
 Upstream: https://github.com/lucide-icons/lucide.git
-LICENSE → notice-242
-dist/esm/icons/copyright.js.map → notice-243
+LICENSE → notice-240
+dist/esm/icons/copyright.js.map → notice-241
 
 npm/react-dom@19.3.1 — MIT
 Upstream: https://github.com/react/react.git
-LICENSE → notice-244
+LICENSE → notice-242
 [cjs/react-dom-client.production.js] Copyright (c) Meta Platforms, Inc. and affiliates.
 
 npm/react@19.3.1 — MIT
 Upstream: https://github.com/react/react.git
-LICENSE → notice-244
+LICENSE → notice-242
 [cjs/react-compiler-runtime.development.js] Copyright (c) Meta Platforms, Inc. and affiliates.
 
 npm/scheduler@0.28.0 — MIT
 Upstream: https://github.com/react/react.git
-LICENSE → notice-244
+LICENSE → notice-242
 [cjs/scheduler-unstable_mock.development.js] Copyright (c) Meta Platforms, Inc. and affiliates.
 
 npm/vite@7.3.8 — MIT
 Upstream: git+https://github.com/vitejs/vite.git
 Runtime fragment: vite/modulepreload-polyfill
-LICENSE.md (Vite core license) → notice-245
+LICENSE.md (Vite core license) → notice-243
 [dist/node/chunks/config.js] Vite injects the modulepreload polyfill into the built frontend.
 
 Evidence gaps
-- pinyin-data inputs: The upstream MIT declaration is included. Unicode License v3 is supplied for the Unihan 16.0.0 inputs. Additional attribution for the other merged input tables remains under review. See pinyin-data/NOTICE.txt reproduced in these notices.
-- inventory: Cargo normal/build and npm production closures are resolved inputs. The Vite modulepreload polyfill is listed as a runtime fragment. The final Mach-O and bundled frontend were not inspected by this generator.
-- objc2 and its related packages: The accompanying upstream LICENSE.md identifies the license choices and links to their terms without listing per-crate copyright holders. It also records uncertainty about redistribution of Apple SDK-derived bindings.
+- inventory: The resolved build inputs are broader than the linked binary. The release pipeline separately checks the app contents, system libraries and bundled frontend.
 - cargo/selectors@0.41.0: This published crate omits a top-level license file. The MPL-2.0 text in this document and the exact crate source are supplied.
 
 ===== MPL-2.0 =====
@@ -4452,6 +4443,38 @@ https://opensource.org/license/zlib
 See the reproduced upstream declaration for package-specific choices and
 its note about SDK-derived bindings. Apple SDK terms are available at
 https://www.apple.com/legal/sla/docs/xcode.pdf
+
+FolderWeave selects the MIT license for each of these Rust crates.
+The upstream LICENSE.md is reproduced verbatim, including its SDK caveat.
+No separate copyright line is supplied in that file. The credit above
+identifies the project and does not replace any upstream notices.
+This macOS application calls the system frameworks. Neither a copy of
+the SDK nor a source distribution of these bindings is supplied.
+MIT permission and warranty terms (https://opensource.org/license/mit):
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 
 ===== notice-27 =====
@@ -11903,31 +11926,6 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ===== notice-142 =====
-cargo/pinyin@0.11.0/LICENSE
-
-The MIT License (MIT)
-
-Copyright (c) 2016 mozillazg
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-===== notice-143 =====
 cargo/plist@1.10.5/LICENCE
 
 Copyright (c) 2015 Edward Barnard
@@ -11950,7 +11948,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== notice-144 =====
+===== notice-143 =====
 cargo/png@0.18.1/LICENSE-MIT
 
 Copyright (c) 2015 nwin
@@ -11979,7 +11977,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== notice-145 =====
+===== notice-144 =====
 cargo/powerfmt@0.2.1/LICENSE-Apache
 
 
@@ -12185,7 +12183,7 @@ cargo/powerfmt@0.2.1/LICENSE-Apache
    See the License for the specific language governing permissions and
    limitations under the License.
 
-===== notice-146 =====
+===== notice-145 =====
 cargo/powerfmt@0.2.1/LICENSE-MIT
 
 Copyright (c) 2023 Jacob Pratt et al.
@@ -12208,7 +12206,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== notice-147 =====
+===== notice-146 =====
 cargo/precomputed-hash@0.1.1/LICENSE
 
 MIT License
@@ -12233,7 +12231,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== notice-148 =====
+===== notice-147 =====
 cargo/quick-xml@0.42.0/LICENSE-MIT.md
 
 The MIT License (MIT)
@@ -12260,7 +12258,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-===== notice-149 =====
+===== notice-148 =====
 cargo/raw-window-handle@0.6.2/LICENSE-MIT.md
 
 MIT License
@@ -12285,7 +12283,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== notice-150 =====
+===== notice-149 =====
 cargo/raw-window-handle@0.6.2/LICENSE-ZLIB.md
 
 Copyright (c) 2020 Osspial
@@ -12300,7 +12298,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 
 3. This notice may not be removed or altered from any source distribution.
 
-===== notice-151 =====
+===== notice-150 =====
 cargo/regex-syntax@0.8.12/src/unicode_tables/LICENSE-UNICODE
 
 UNICODE, INC. LICENSE AGREEMENT - DATA FILES AND SOFTWARE
@@ -12361,7 +12359,7 @@ shall not be used in advertising or otherwise to promote the sale,
 use or other dealings in these Data Files or Software without prior
 written authorization of the copyright holder.
 
-===== notice-152 =====
+===== notice-151 =====
 cargo/reqwest@0.13.5/LICENSE-APACHE
 
                               Apache License
@@ -12566,7 +12564,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-===== notice-153 =====
+===== notice-152 =====
 cargo/reqwest@0.13.5/LICENSE-MIT
 
 Copyright (c) 2016-2026 Sean McArthur
@@ -12589,7 +12587,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-===== notice-154 =====
+===== notice-153 =====
 cargo/rfd@0.15.4/LICENSE
 
 MIT License
@@ -12614,7 +12612,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== notice-155 =====
+===== notice-154 =====
 cargo/ring@0.17.14/LICENSE
 
 *ring* uses an "ISC" license, like BoringSSL used to use, for new code
@@ -12627,7 +12625,7 @@ license. In each case, the license info is at the top of the file.
 See src/polyfill/once_cell/LICENSE-APACHE and src/polyfill/once_cell/LICENSE-MIT
 for the license to code that was sourced from the once_cell project.
 
-===== notice-156 =====
+===== notice-155 =====
 cargo/ring@0.17.14/LICENSE-BoringSSL
 
 
@@ -12903,7 +12901,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-===== notice-157 =====
+===== notice-156 =====
 cargo/ring@0.17.14/LICENSE-other-bits
 
 Copyright 2015-2025 Brian Smith.
@@ -12920,7 +12918,7 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION
 OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
 CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-===== notice-158 =====
+===== notice-157 =====
 cargo/ring@0.17.14/src/polyfill/once_cell/LICENSE-MIT
 
 Permission is hereby granted, free of charge, to any
@@ -12947,7 +12945,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== notice-159 =====
+===== notice-158 =====
 cargo/ring@0.17.14/third_party/fiat/LICENSE
 
 The Apache License, Version 2.0 (Apache-2.0)
@@ -12966,7 +12964,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-===== notice-160 =====
+===== notice-159 =====
 cargo/rustc-demangle@0.1.28/LICENSE-MIT
 
 Copyright (c) 2014 Alex Crichton
@@ -12996,7 +12994,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-===== notice-161 =====
+===== notice-160 =====
 cargo/rustix@1.1.6/COPYRIGHT
 
 Short version for non-lawyers:
@@ -13029,7 +13027,7 @@ is licensed under:
 
 at your option.
 
-===== notice-162 =====
+===== notice-161 =====
 cargo/rustls-pki-types@1.16.0/LICENSE-APACHE
 
                               Apache License
@@ -13234,7 +13232,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-===== notice-163 =====
+===== notice-162 =====
 cargo/rustls-pki-types@1.16.0/LICENSE-MIT
 
 Copyright (c) 2023 Dirkjan Ochtman <dirkjan@ochtman.nl>
@@ -13263,7 +13261,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== notice-164 =====
+===== notice-163 =====
 cargo/rustls-platform-verifier@0.7.1/LICENSE-APACHE
 cargo/serialize-to-javascript-impl@0.1.2/LICENSE-APACHE
 cargo/serialize-to-javascript@0.1.2/LICENSE-APACHE
@@ -13470,7 +13468,7 @@ cargo/serialize-to-javascript@0.1.2/LICENSE-APACHE
    See the License for the specific language governing permissions and
    limitations under the License.
 
-===== notice-165 =====
+===== notice-164 =====
 cargo/rustls-platform-verifier@0.7.1/LICENSE-MIT
 
 MIT License
@@ -13495,7 +13493,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== notice-166 =====
+===== notice-165 =====
 cargo/rustls-webpki@0.103.17/LICENSE
 
 Except as otherwise noted, this project is licensed under the following
@@ -13518,7 +13516,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 The files under third-party/chromium are licensed as described in
 third-party/chromium/LICENSE.
 
-===== notice-167 =====
+===== notice-166 =====
 cargo/same-file@1.0.6/LICENSE-MIT
 
 The MIT License (MIT)
@@ -13543,7 +13541,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-===== notice-168 =====
+===== notice-167 =====
 cargo/schemars@0.8.22/LICENSE
 cargo/schemars_derive@0.8.22/LICENSE
 
@@ -13569,7 +13567,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== notice-169 =====
+===== notice-168 =====
 cargo/scopeguard@1.2.0/LICENSE-MIT
 
 Copyright (c) 2016-2019 Ulrik Sverdrup "bluss" and scopeguard developers
@@ -13598,7 +13596,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== notice-170 =====
+===== notice-169 =====
 cargo/security-framework-sys@2.17.0/LICENSE-MIT
 cargo/security-framework@3.7.0/LICENSE-MIT
 
@@ -13623,7 +13621,7 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-===== notice-171 =====
+===== notice-170 =====
 cargo/security-framework@3.7.0/THIRD_PARTY
 
 This project contains documentation adapted from Apple Inc.'s Security Framework
@@ -13730,7 +13728,7 @@ This file contains Original Code and/or Modifications of Original Code as define
 
 The Original Code and all software distributed under the License are distributed on an 'AS IS' basis, WITHOUT WARRANTY OF ANY KIND, EITHER EXPRESS OR IMPLIED, AND APPLE HEREBY DISCLAIMS ALL SUCH WARRANTIES, INCLUDING WITHOUT LIMITATION, ANY WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, QUIET ENJOYMENT OR NON-INFRINGEMENT.  Please see the License for the specific language governing rights and limitations under the License."
 
-===== notice-172 =====
+===== notice-171 =====
 cargo/serde_spanned@1.1.3/LICENSE-APACHE
 cargo/toml@1.2.3+spec-1.1.0/LICENSE-APACHE
 cargo/toml_datetime@1.1.3+spec-1.1.0/LICENSE-APACHE
@@ -13939,7 +13937,7 @@ cargo/toml_writer@1.2.0+spec-1.1.0/LICENSE-APACHE
    See the License for the specific language governing permissions and
    limitations under the License.
 
-===== notice-173 =====
+===== notice-172 =====
 cargo/serde_spanned@1.1.3/LICENSE-MIT
 cargo/toml@1.2.3+spec-1.1.0/LICENSE-MIT
 cargo/toml_datetime@1.1.3+spec-1.1.0/LICENSE-MIT
@@ -13966,7 +13964,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== notice-174 =====
+===== notice-173 =====
 cargo/serde_with@3.25.0/LICENSE-MIT
 cargo/serde_with_macros@3.25.0/LICENSE-MIT
 
@@ -13996,7 +13994,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== notice-175 =====
+===== notice-174 =====
 cargo/serialize-to-javascript-impl@0.1.2/LICENSE-MIT
 cargo/serialize-to-javascript@0.1.2/LICENSE-MIT
 
@@ -14022,7 +14020,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== notice-176 =====
+===== notice-175 =====
 cargo/sha1@0.10.7/LICENSE-MIT
 
 Copyright (c) 2006-2009 Graydon Hoare
@@ -14053,7 +14051,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== notice-177 =====
+===== notice-176 =====
 cargo/sha2@0.11.3/LICENSE-MIT
 
 Copyright (c) 2016-2026 The RustCrypto Project Developers
@@ -14085,7 +14083,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== notice-178 =====
+===== notice-177 =====
 cargo/shlex@2.0.1/LICENSE-APACHE
 
 Copyright 2015 Nicholas Allegra (comex).
@@ -14102,7 +14100,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-===== notice-179 =====
+===== notice-178 =====
 cargo/shlex@2.0.1/LICENSE-MIT
 
 The MIT License (MIT)
@@ -14127,7 +14125,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-===== notice-180 =====
+===== notice-179 =====
 cargo/simd-adler32@0.3.10/LICENSE.md
 
 MIT License
@@ -14152,7 +14150,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== notice-181 =====
+===== notice-180 =====
 cargo/siphasher@1.0.5/COPYING
 
 Copyright 2012-2016 The Rust Project Developers.
@@ -14163,7 +14161,7 @@ http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
 <LICENSE-MIT or http://opensource.org/licenses/MIT>, at your
 option.
 
-===== notice-182 =====
+===== notice-181 =====
 cargo/siphasher@1.0.5/LICENSE-MIT
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -14184,7 +14182,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== notice-183 =====
+===== notice-182 =====
 cargo/slab@0.4.12/LICENSE
 
 Copyright (c) 2019 Carl Lerche
@@ -14213,7 +14211,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== notice-184 =====
+===== notice-183 =====
 cargo/smallvec@1.16.7/LICENSE-MIT
 
 Copyright (c) 2018 The Servo Project Developers
@@ -14242,7 +14240,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== notice-185 =====
+===== notice-184 =====
 cargo/stable_deref_trait@1.2.1/LICENSE-MIT
 
 Copyright (c) 2017 Robert Grosse
@@ -14271,12 +14269,12 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== notice-186 =====
+===== notice-185 =====
 cargo/static_vcruntime@3.0.0/LICENSE
 
 MIT OR Apache-2.0 OR Zlib
 
-===== notice-187 =====
+===== notice-186 =====
 cargo/static_vcruntime@3.0.0/LICENSE-MIT
 
 MIT License
@@ -14289,7 +14287,7 @@ The above copyright notice and this permission notice (including the next paragr
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-===== notice-188 =====
+===== notice-187 =====
 cargo/static_vcruntime@3.0.0/LICENSE-ZLIB
 
 Copyright (c) 2021 Chris Denton.
@@ -14304,7 +14302,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 
 3. This notice may not be removed or altered from any source distribution.
 
-===== notice-189 =====
+===== notice-188 =====
 cargo/strsim@0.11.1/LICENSE
 
 The MIT License (MIT)
@@ -14331,7 +14329,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== notice-190 =====
+===== notice-189 =====
 cargo/subtle@2.6.1/LICENSE
 
 Copyright (c) 2016-2017 Isis Agora Lovecruft, Henry de Valence. All rights reserved.
@@ -14364,7 +14362,7 @@ LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
 NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-===== notice-191 =====
+===== notice-190 =====
 cargo/swift-rs@1.0.9/LICENSE-APACHE
 
                                  Apache License
@@ -14569,7 +14567,7 @@ cargo/swift-rs@1.0.9/LICENSE-APACHE
    See the License for the specific language governing permissions and
    limitations under the License.
 
-===== notice-192 =====
+===== notice-191 =====
 cargo/swift-rs@1.0.9/LICENSE-MIT
 
 Copyright (c) 2023 The swift-rs Developers
@@ -14592,7 +14590,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== notice-193 =====
+===== notice-192 =====
 cargo/synstructure@0.14.0/LICENSE
 
 Copyright 2016 Nika Layzell
@@ -14603,7 +14601,7 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-===== notice-194 =====
+===== notice-193 =====
 cargo/system-configuration-sys@0.6.0/LICENSE-MIT
 cargo/system-configuration@0.8.0/LICENSE-MIT
 
@@ -14633,7 +14631,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== notice-195 =====
+===== notice-194 =====
 cargo/tao@0.38.0/LICENSE.spdx
 
 SPDXVersion: SPDX-2.1
@@ -14655,7 +14653,7 @@ PackageDownloadLocation: git+https://github.com/tauri-apps/tao.git
 PackageDownloadLocation: git+ssh://github.com/tauri-apps/tao.git
 Creator: Person: Daniel Thompson-Yvetot
 
-===== notice-196 =====
+===== notice-195 =====
 cargo/tar@0.4.47/LICENSE-MIT
 
 Copyright (c) The tar-rs Project Contributors
@@ -14684,7 +14682,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== notice-197 =====
+===== notice-196 =====
 cargo/tauri-build@2.8.1/LICENSE-MIT
 cargo/tauri-codegen@2.8.1/LICENSE-MIT
 cargo/tauri-macros@2.8.1/LICENSE-MIT
@@ -14718,7 +14716,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== notice-198 =====
+===== notice-197 =====
 cargo/tauri-plugin-updater@2.14.1/LICENSE.spdx
 
 SPDXVersion: SPDX-2.1
@@ -14742,7 +14740,7 @@ PackageDownloadLocation: git+https://github.com/tauri-apps/tauri.git
 PackageDownloadLocation: git+ssh://github.com/tauri-apps/tauri.git
 Creator: Person: Daniel Thompson-Yvetot
 
-===== notice-199 =====
+===== notice-198 =====
 cargo/tauri-winres@0.3.7/LICENSE
 
 The MIT License (MIT)
@@ -14774,7 +14772,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== notice-200 =====
+===== notice-199 =====
 cargo/tempfile@3.27.0/LICENSE-MIT
 cargo/xattr@1.7.0/LICENSE-MIT
 
@@ -14804,7 +14802,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== notice-201 =====
+===== notice-200 =====
 cargo/tendril@0.5.1/LICENSE-MIT
 
 Copyright (c) 2015 Keegan McAllister
@@ -14833,7 +14831,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== notice-202 =====
+===== notice-201 =====
 cargo/time-core@0.1.9/LICENSE-MIT
 cargo/time-macros@0.2.32/LICENSE-MIT
 cargo/time@0.3.55/LICENSE-MIT
@@ -14858,7 +14856,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== notice-203 =====
+===== notice-202 =====
 cargo/tokio-rustls@0.26.6/LICENSE-APACHE
 
                               Apache License
@@ -15063,7 +15061,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-===== notice-204 =====
+===== notice-203 =====
 cargo/tokio-rustls@0.26.6/LICENSE-MIT
 
 Copyright (c) 2017 quininer kel
@@ -15092,7 +15090,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== notice-205 =====
+===== notice-204 =====
 cargo/tokio-util@0.7.20/LICENSE
 cargo/tokio@1.54.2/LICENSE
 
@@ -15118,7 +15116,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== notice-206 =====
+===== notice-205 =====
 cargo/tower-http@0.6.11/LICENSE
 
 Copyright (c) 2019-2021 Tower Contributors
@@ -15147,7 +15145,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== notice-207 =====
+===== notice-206 =====
 cargo/tower-layer@0.3.3/LICENSE
 cargo/tower-service@0.3.3/LICENSE
 cargo/tower@0.5.3/LICENSE
@@ -15178,7 +15176,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== notice-208 =====
+===== notice-207 =====
 cargo/tracing-core@0.1.37/LICENSE
 cargo/tracing@0.1.45/LICENSE
 
@@ -15208,7 +15206,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== notice-209 =====
+===== notice-208 =====
 cargo/tracing-core@0.1.37/src/spin/LICENSE
 
 The MIT License (MIT)
@@ -15233,7 +15231,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== notice-210 =====
+===== notice-209 =====
 cargo/tray-icon@0.27.0/LICENSE.spdx
 
 SPDXVersion: SPDX-2.1
@@ -15256,7 +15254,7 @@ PackageDownloadLocation: git+https://github.com/tauri-apps/tray-icon.git
 PackageDownloadLocation: git+ssh://github.com/tauri-apps/tray-icon.git
 Creator: Person: Daniel Thompson-Yvetot
 
-===== notice-211 =====
+===== notice-210 =====
 cargo/try-lock@0.2.5/LICENSE
 
 Copyright (c) 2018-2023 Sean McArthur
@@ -15280,12 +15278,12 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-===== notice-212 =====
+===== notice-211 =====
 cargo/typenum@1.20.1/LICENSE
 
 MIT OR Apache-2.0
 
-===== notice-213 =====
+===== notice-212 =====
 cargo/typenum@1.20.1/LICENSE-APACHE
 
                               Apache License
@@ -15490,7 +15488,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-===== notice-214 =====
+===== notice-213 =====
 cargo/typenum@1.20.1/LICENSE-MIT
 
 The MIT License (MIT)
@@ -15515,7 +15513,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== notice-215 =====
+===== notice-214 =====
 cargo/unicode-ident@1.0.27/LICENSE-UNICODE
 cargo/unicode-normalization@0.1.26/LICENSE-UNICODE
 
@@ -15559,7 +15557,7 @@ not be used in advertising or otherwise to promote the sale, use or other
 dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 
-===== notice-216 =====
+===== notice-215 =====
 cargo/unicode-normalization@0.1.26/COPYRIGHT
 cargo/unicode-segmentation@1.14.0/COPYRIGHT
 
@@ -15571,7 +15569,7 @@ at your option. All files in the project carrying such
 notice may not be copied, modified, or distributed except
 according to those terms.
 
-===== notice-217 =====
+===== notice-216 =====
 cargo/untrusted@0.9.0/LICENSE.txt
 
 // Copyright 2015-2016 Brian Smith.
@@ -15588,7 +15586,7 @@ cargo/untrusted@0.9.0/LICENSE.txt
 // ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-===== notice-218 =====
+===== notice-217 =====
 cargo/urlpattern@0.6.0/LICENSE
 
 MIT License
@@ -15613,7 +15611,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== notice-219 =====
+===== notice-218 =====
 cargo/utf8_iter@1.1.0/COPYRIGHT
 
 Copyright Mozilla Foundation
@@ -15659,7 +15657,7 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 <http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
 <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
 
-===== notice-220 =====
+===== notice-219 =====
 cargo/utf8_iter@1.1.0/LICENSE-MIT
 cargo/utf_types@1.0.0/LICENSE-MIT
 
@@ -15689,7 +15687,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== notice-221 =====
+===== notice-220 =====
 cargo/utf_types@1.0.0/COPYRIGHT
 
 Copyright Mozilla Foundation
@@ -15713,7 +15711,7 @@ limitations under the Licenses.
 Test code is dedicated to the Public Domain when so designated (see
 the individual files for PD/CC0-dedicated sections).
 
-===== notice-222 =====
+===== notice-221 =====
 cargo/uuid@1.29.3/LICENSE-MIT
 
 Copyright (c) 2014 The Rust Project Developers
@@ -15743,7 +15741,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== notice-223 =====
+===== notice-222 =====
 cargo/vcpkg@0.2.15/LICENSE-APACHE
 
                               Apache License
@@ -15948,7 +15946,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-===== notice-224 =====
+===== notice-223 =====
 cargo/vcpkg@0.2.15/LICENSE-MIT
 
 Copyright (c) 2017 Jim McGrath
@@ -15977,7 +15975,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== notice-225 =====
+===== notice-224 =====
 cargo/version_check@0.9.5/LICENSE-MIT
 
 The MIT License (MIT)
@@ -16000,7 +15998,7 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-===== notice-226 =====
+===== notice-225 =====
 cargo/want@0.3.2/LICENSE
 
 Copyright (c) 2018-2019 Sean McArthur
@@ -16023,7 +16021,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-===== notice-227 =====
+===== notice-226 =====
 cargo/web-time@1.1.0/LICENSE-APACHE
 
                                  Apache License
@@ -16228,7 +16226,7 @@ cargo/web-time@1.1.0/LICENSE-APACHE
    See the License for the specific language governing permissions and
    limitations under the License.
 
-===== notice-228 =====
+===== notice-227 =====
 cargo/web-time@1.1.0/LICENSE-MIT
 
 MIT License
@@ -16253,7 +16251,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== notice-229 =====
+===== notice-228 =====
 cargo/window-vibrancy@0.8.1/LICENSE-MIT
 
 MIT License
@@ -16278,7 +16276,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== notice-230 =====
+===== notice-229 =====
 cargo/window-vibrancy@0.8.1/LICENSE.spdx
 
 SPDXVersion: SPDX-2.1
@@ -16301,7 +16299,7 @@ PackageDownloadLocation: git+https://github.com/tauri-apps/window-vibrancy.git
 PackageDownloadLocation: git+ssh://github.com/tauri-apps/window-vibrancy.git
 Creator: Person: Daniel Thompson-Yvetot
 
-===== notice-231 =====
+===== notice-230 =====
 cargo/winnow@1.0.5/LICENSE-MIT
 
 Permission is hereby granted, free of charge, to any person obtaining
@@ -16323,7 +16321,7 @@ LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-===== notice-232 =====
+===== notice-231 =====
 cargo/wry@0.58.2/LICENSE-MIT
 
 MIT License
@@ -16348,7 +16346,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== notice-233 =====
+===== notice-232 =====
 cargo/wry@0.58.2/LICENSE.spdx
 
 SPDXVersion: SPDX-2.1
@@ -16372,7 +16370,7 @@ PackageDownloadLocation: git+https://github.com/tauri-apps/wry.git
 PackageDownloadLocation: git+ssh://github.com/tauri-apps/wry.git
 Creator: Person: Daniel Thompson-Yvetot
 
-===== notice-234 =====
+===== notice-233 =====
 cargo/zeroize@1.9.2/LICENSE-MIT
 
 Copyright (c) 2018-2026 The RustCrypto Project Developers
@@ -16401,7 +16399,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== notice-235 =====
+===== notice-234 =====
 cargo/zip@2.6.1/LICENSE
 
 The MIT License (MIT)
@@ -16429,7 +16427,7 @@ SOFTWARE.
 Some files in the "tests/data" subdirectory of this repository are under other
 licences; see files named LICENSE.*.txt for details.
 
-===== notice-236 =====
+===== notice-235 =====
 cargo/zopfli@0.8.4/COPYING
 
                                  Apache License
@@ -16634,7 +16632,7 @@ cargo/zopfli@0.8.4/COPYING
    See the License for the specific language governing permissions and
    limitations under the License.
 
-===== notice-237 =====
+===== notice-236 =====
 generic/SQLite@3.50.2/libsqlite3-sys@0.35.0/sqlite3/sqlite3.c
 
 ** The author disclaims copyright to this source code.  In place of
@@ -16645,76 +16643,21 @@ generic/SQLite@3.50.2/libsqlite3-sys@0.35.0/sqlite3/sqlite3.c
 **    May you share freely, never taking more than you give.
 **
 
+===== notice-237 =====
+generic/Unihan@16.0.0/SOURCES.txt
+
+Unihan 16.0.0 — Unicode License v3
+Source: https://www.unicode.org/Public/16.0.0/ucd/Unihan.zip
+Archive SHA-256: b8f000df69de7828d21326a2ffea462b04bc7560022989f7cc704f10521ef3e0
+Input: Unihan_Readings.txt (kMandarin, kHanyuPinyin, kHanyuPinlu, kTGHZ2013, kXHC1983)
+FolderWeave converts the readings to a compact, tone-free offline index.
+The generated index is identified by its SHA-256 in sbom.json.
+Generator: crates/weave-app/tools/generate-unihan-pinyin.py
+See the accompanying Unicode copyright and permission notice.
+
+
 ===== notice-238 =====
-generic/pinyin-data@0.15.0/NOTICE.txt (verified upstream evidence)
-
-pinyin-data 0.15.0 (pinyin.txt included in pinyin 0.11.0)
-SPDX-License-Identifier: MIT
-Repository: https://github.com/mozillazg/pinyin-data
-Revision: fa9761fff402f8560196b1ba085c437c52b56d7c (v0.15.0)
-Data SHA-256: 6170ab4ff7c9740fe765b1d35e6d3ad43554dd02874199388db513c44dcddf9d
-LICENSE SHA-256: 9c048697be2502a16e8bcb282d5d465a07295b2def0ffb05a269c5d39dbe1586
-The MIT license below is the upstream project declaration.
-The upstream merge_unihan.py reads Unihan-derived kHanyuPinyin, kXHC1983,
-kMandarin, kTGHZ2013 and kHanyuPinlu, plus nonCJKUI, kMandarin_8105,
-kMandarin_overwrite, GBK_PUA, kanji and overwrite tables. Separate terms
-for the source datasets require independent review before distribution.
-Merge script: https://github.com/mozillazg/pinyin-data/blob/fa9761fff402f8560196b1ba085c437c52b56d7c/merge_unihan.py
-Data sources and attributions: https://github.com/mozillazg/pinyin-data/blob/fa9761fff402f8560196b1ba085c437c52b56d7c/README.md
-
-The MIT License (MIT)
-
-Copyright (c) 2016 mozillazg
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-
-===== notice-239 =====
-generic/pinyin-data@0.15.0/SOURCES.txt
-
-Source inventory for pinyin-data 0.15.0
-https://github.com/mozillazg/pinyin-data/tree/fa9761fff402f8560196b1ba085c437c52b56d7c
-The first five files are Unihan 16.0.0 mappings (Unicode License v3).
-The remaining six files are upstream corrections and additions under
-the project's MIT declaration. These include GB 18030 private use
-mappings, additional characters, common readings for the 2013 list
-of 8105 characters, Japanese-created kanji and manual corrections.
-These are source references, not separate grants by the compilers of
-any referenced work. The upstream merge script does not read zdic.txt
-or cc_cedict.txt directly. Only the merged data is used by pinyin.
-Input filename and SHA-256 at the recorded revision:
-
-kHanyuPinyin.txt  2c4c24310caa91ff81e960ec674f2102664dbbd1e686c30c204cc78aaa27b9d9
-kXHC1983.txt  7ade5b5750c92d39dec2151075ebcca323afe6af452349f54438d950b1dd4eeb
-kMandarin.txt  313ca5491f88ad2e1c934319e879ee1a35724f6cf838ca3ab660c488cd5ab7ff
-kTGHZ2013.txt  83be5ecdfe0b8fcc1202ae45882a2f983c013db87ba68369d94a4dad775382bb
-kHanyuPinlu.txt  260ef08aef066ae5e798ed9933e305094d03a87a5d0bcbced6d740cb9084f2f8
-nonCJKUI.txt  f2b290f0e74c7797fa38528f7ee26638b48d70154e92445921c698261aecc9dc
-kMandarin_8105.txt  1b1546f6e190c0f1cbf23e3bb436b41c3ace16f852be4daebc2c7295636628a4
-kMandarin_overwrite.txt  2aeaffe532e90cb7f56af9121a016d2b2041712b0f18bb0e03a5040d78a1ea22
-GBK_PUA.txt  9eb3deae21f7c9612901dd0099dc890948bda96a360a9315b3906ff65f163a46
-kanji.txt  03767485ced0da00f7c2b50413d3b78a2450ab0d914c2eef8933e98cd2ad8ebf
-overwrite.txt  24eace6c32e766a26346d6cd769e89758c172712bdb1daed901816c2e647dd21
-
-
-===== notice-240 =====
-generic/pinyin-data@0.15.0/Unihan 16.0.0 (https://www.unicode.org/license.txt)
+generic/Unihan@16.0.0/UNICODE-LICENSE.txt
 
 UNICODE LICENSE V3
 
@@ -16757,7 +16700,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 
 
-===== notice-241 =====
+===== notice-239 =====
 generic/rust-std@1.101.0/LICENSE-MIT
 
 Copyright (c) The Rust Project Contributors
@@ -16787,7 +16730,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-===== notice-242 =====
+===== notice-240 =====
 npm/lucide-react@0.577.0/LICENSE
 
 ISC License
@@ -16830,12 +16773,12 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== notice-243 =====
+===== notice-241 =====
 npm/lucide-react@0.577.0/dist/esm/icons/copyright.js.map
 
 {"version":3,"file":"copyright.js","sources":["../../../src/icons/copyright.ts"],"sourcesContent":["import createLucideIcon from '../createLucideIcon';\nimport { IconNode } from '../types';\n\nexport const __iconNode: IconNode = [\n  ['circle', { cx: '12', cy: '12', r: '10', key: '1mglay' }],\n  ['path', { d: 'M14.83 14.83a4 4 0 1 1 0-5.66', key: '1i56pz' }],\n];\n\n/**\n * @component @name Copyright\n * @description Lucide SVG icon component, renders SVG Element with children.\n *\n * @preview ![img](data:image/svg+xml;base64,PHN2ZyAgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIgogIHdpZHRoPSIyNCIKICBoZWlnaHQ9IjI0IgogIHZpZXdCb3g9IjAgMCAyNCAyNCIKICBmaWxsPSJub25lIgogIHN0cm9rZT0iIzAwMCIgc3R5bGU9ImJhY2tncm91bmQtY29sb3I6ICNmZmY7IGJvcmRlci1yYWRpdXM6IDJweCIKICBzdHJva2Utd2lkdGg9IjIiCiAgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIgogIHN0cm9rZS1saW5lam9pbj0icm91bmQiCj4KICA8Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSIxMCIgLz4KICA8cGF0aCBkPSJNMTQuODMgMTQuODNhNCA0IDAgMSAxIDAtNS42NiIgLz4KPC9zdmc+Cg==) - https://lucide.dev/icons/copyright\n * @see https://lucide.dev/guide/packages/lucide-react - Documentation\n *\n * @param {Object} props - Lucide icons props and any valid SVG attribute\n * @returns {JSX.Element} JSX Element\n *\n */\nconst Copyright = createLucideIcon('copyright', __iconNode);\n\nexport default Copyright;\n"],"names":[],"mappings":";;;;;;;;;AAGO,CAAA,CAAA,CAAA,CAAA,CAAA,CAAM,UAAA,CAAA,CAAA,CAAuB;AAAA,CAAA,CAClC,CAAC,QAAA,CAAA,CAAU,CAAA,CAAE,EAAA,CAAA,CAAI,CAAA,CAAA,CAAA,CAAA,EAAM,CAAA,CAAA,CAAA,CAAI,IAAA,CAAA,CAAM,CAAA,EAAG,CAAA,CAAA,CAAA,CAAA,CAAA,CAAM,GAAA,CAAA,CAAK,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,EAAU,CAAA;AAAA,CAAA,CACzD,CAAC,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAQ,CAAA,CAAE,GAAG,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAiC,CAAA,CAAA,CAAA,CAAA,CAAK,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,GAAU;AAChE,CAAA;AAaA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAM,SAAA,CAAA,CAAA,CAAY,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAiB,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,EAAa,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAA,CAAU,CAAA;;"}
 
-===== notice-244 =====
+===== notice-242 =====
 npm/react-dom@19.3.1/LICENSE
 npm/react@19.3.1/LICENSE
 npm/scheduler@0.28.0/LICENSE
@@ -16862,7 +16805,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== notice-245 =====
+===== notice-243 =====
 npm/vite@7.3.8/LICENSE.md (Vite core license)
 
 # Vite core license

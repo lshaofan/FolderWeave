@@ -14,3 +14,35 @@ https://opensource.org/license/zlib
 See the reproduced upstream declaration for package-specific choices and
 its note about SDK-derived bindings. Apple SDK terms are available at
 https://www.apple.com/legal/sla/docs/xcode.pdf
+
+FolderWeave selects the MIT license for each of these Rust crates.
+The upstream LICENSE.md is reproduced verbatim, including its SDK caveat.
+No separate copyright line is supplied in that file. The credit above
+identifies the project and does not replace any upstream notices.
+This macOS application calls the system frameworks. Neither a copy of
+the SDK nor a source distribution of these bindings is supplied.
+MIT permission and warranty terms (https://opensource.org/license/mit):
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.

@@ -286,16 +286,65 @@ test("两个国内镜像都拒绝草稿，beta.1 不能成为稳定更新", () =
 
 test("beta.1 只在指定分支手动送审 arm64，不生成更新包或 Release", () => {
   const yaml = readFileSync(join(root, ".github/workflows/release.yml"), "utf8");
-  const job = yaml.split("\n  notarize-beta-arm64:\n")[1]?.split("\n  build-macos:")[0];
+  const job = yaml.split("\n  signed-arm64:\n")[1]?.split("\n  build-macos:")[0];
   assert.ok(job);
   for (const guard of ["github.event_name == 'workflow_dispatch'", "github.ref == 'refs/heads/feature/beta-1-arm64'",
     "needs.preflight.outputs.version == '0.2.0-beta.1'", "inputs.require_macos_signing", "!inputs.skip_macos_notarization",
     "!inputs.create_draft_release", "contents: read", "--require-signing", "beta-legal.mjs", "aarch64-apple-darwin",
     "SHA256SUMS.txt", "stapler validate", "--static"]) assert.ok(job.includes(guard), guard);
+  assert.ok(job.includes("CREATE_UPDATER_TARBALL: ${{ needs.preflight.outputs.version == '0.2.0' && '1' || '0' }}"));
+  assert.ok(job.includes("if: needs.preflight.outputs.version == '0.2.0'"));
   const exact = job.match(/run: (test "\$GITHUB_REF" = [^\n]+)/)[1];
   for (const branch of ["feature/beta-1-arm64", "feature/BETA-1-arm64", "main"]) {
     const result = spawnSync("bash", ["-c", exact], { env: { GITHUB_REF: "refs/heads/" + branch } });
     assert.equal(result.status, branch === "feature/beta-1-arm64" ? 0 : 1);
   }
-  assert.doesNotMatch(job, /gh release|x86_64|CREATE_UPDATER_TARBALL|APPLE_SKIP_NOTARIZATION/);
+  assert.doesNotMatch(job, /gh release|x86_64|APPLE_SKIP_NOTARIZATION/);
+});
+
+test("v0.2.0 仅在精确标签上生成经公证和更新签名的 arm64 包", () => {
+  const yaml = readFileSync(join(root, ".github/workflows/release.yml"), "utf8");
+  for (const name of ["build-macos", "build-windows", "publish"]) {
+    assert.ok(yaml.split("  " + name + ":\n")[1].split("    name:")[0].includes("needs.preflight.outputs.version != '0.2.0'"));
+  }
+  const job = yaml.split("\n  signed-arm64:\n")[1].split("\n  build-macos:")[0];
+  assert.ok(job.includes("github.ref == 'refs/tags/v0.2.0'"));
+  assert.ok(job.includes("needs.preflight.outputs.version == '0.2.0'"));
+  assert.match(job, /--require-signing[\s\S]*stapler validate[\s\S]*tauri signer sign[\s\S]*generate-updater-manifest[\s\S]*shasum -a 256 -c/);
+  assert.match(job, /test -n "\$TAURI_SIGNING_PRIVATE_KEY"/);
+  assert.doesNotMatch(job, /APPLE_SKIP_NOTARIZATION|x86_64|gh release create/);
+});
+
+test("CNB 替换清单后校验和只对应实际下载的国内清单", async () => {
+  const { cnbChecksums } = await import("../scripts/sync-cnb-release.mjs");
+  const fixture = "a".repeat(64) + "  installer.dmg\n" + "b".repeat(64) + "  latest.json\n";
+  const expected = "a".repeat(64) + "  installer.dmg\nba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  latest-cn.json\n";
+  assert.equal(cnbChecksums(fixture, "abc"), expected);
+  assert.equal(cnbChecksums(fixture.split("\n")[0], "abc"), expected);
+});
+
+test("CNB 正式版全部附件确认后才切换 Latest，上传失败保留草稿", async () => {
+  const { stageStableRelease } = await import("../scripts/sync-cnb-release.mjs");
+  const payload = buildCnbReleasePayload({ tag: "v0.2.0" });
+  for (const fail of [false, true]) {
+    const events = [];
+    const attempt = stageStableRelease(payload, async draft => {
+      assert.equal(draft.draft, true);
+      assert.equal(draft.make_latest, "false");
+      events.push("draft");
+      return { id: "42" };
+    }, async id => {
+      assert.equal(id, "42");
+      events.push("upload");
+      if (fail) throw Error("upload failed");
+    }, async (id, final) => {
+      assert.equal(id, "42");
+      assert.equal(final.draft, false);
+      assert.equal(final.make_latest, "true");
+      events.push("publish");
+    });
+    if (fail) await assert.rejects(attempt, /upload failed/);
+    else await attempt;
+    assert.deepEqual(events, fail ? ["draft", "upload"] : ["draft", "upload", "publish"]);
+  }
 });

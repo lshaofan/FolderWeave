@@ -52,7 +52,7 @@ Build `tests/inbox-v1.json` by hand with a synthetic code snippet, a pending ite
 
 Recreate `tests/graph-edits-v1.json` by hand using the graph edit DTOs. Use fictional nodes n1 and n2 and edge e1, add a child and rename a node, assign a color and a tag, rewire a hidden two-way edge, then provide a one-line code sample and a dummy file token. The fixture is original, contains no real tokens, user data or third-party assets, and may be redistributed with this repository.
 
-The search and overview fixtures in `tests/` use invented file names and metadata. Recreate them by hand from the versioned Rust and TypeScript contracts. The Chinese query corpus uses synthetic strings. The offline matcher uses the MIT-licensed `pinyin` and `fast2s` crates and the existing `regex` engine. Retain dependency notices with distributions.
+The search and overview fixtures in `tests/` use invented file names and metadata. Recreate them by hand from the versioned Rust and TypeScript contracts. The Chinese query corpus uses synthetic strings. The offline matcher uses the [Unicode Unihan index](crates/weave-app/data/README.md), the `fast2s` crate, and the existing `regex` engine. Retain dependency notices with distributions.
 
 ## Public files and private work
 

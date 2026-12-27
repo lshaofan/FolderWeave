@@ -23,7 +23,7 @@ test("锁文件、图标、授权、工具链变动必须触发人工复核", ()
 
 test("受审候选在交给签名步骤前核对完整包，并固定 Rust 版本", () => {
   const workflow = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
-  const job = workflow.split("\n  notarize-beta-arm64:\n")[1].split("\n  build-macos:")[0];
+  const job = workflow.split("\n  signed-arm64:\n")[1].split("\n  build-macos:")[0];
   assert.match(job, /rustup toolchain install "\$version"/);
   assert.match(job, /inputs.json'\).compiler.commit/);
   assert.match(job, /RUSTUP_TOOLCHAIN=\$version/);
@@ -65,4 +65,12 @@ test("关于页的编译产物必须导出完整原文，拒绝替换、截断�
   await assert.rejects(verifyNoticeChunk(chunk(source).replace(/};$/, "} from './other.js';")), /静态/);
   await assert.rejects(verifyNoticeChunk(chunk(source).replace(/;export\{e as default};$/, ",x=fn();export{e as default};")), /静态/);
   await assert.rejects(verifyNoticeChunk("const e=fn();export{e as default};"), /静态/);
+});
+
+test("分发仅允许应用资源，拒绝 SDK、绑定源码及多余动态库", async () => {
+  const { checkDistributionPath } = await import("../scripts/check-legal-bundle.mjs");
+  for (const name of ["Resources/en.lproj/InfoPlist.strings", "MacOS/folderweave", "Resources/Legal/LICENSE"])
+    checkDistributionPath(name);
+  for (const name of ["Resources/MacOSX.sdk/foo.h", "Resources/Legal/objc2.rs", "Frameworks/Other.dylib", "Resources/Legal/sources/objc2-1.0.crate"])
+    assert.throws(() => checkDistributionPath(name), /分发/);
 });

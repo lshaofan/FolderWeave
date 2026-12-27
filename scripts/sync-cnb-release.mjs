@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
@@ -66,6 +67,11 @@ export function rewriteUpdaterManifestForCnb(manifest, { repoSlug, tag }) {
   };
 }
 
+export function cnbChecksums(original, manifestText) {
+  const entries = original.trimEnd().split(/\r?\n/).filter(line => !/ [ *]latest(?:-cn)?\.json$/.test(line));
+  return [...entries, createHash("sha256").update(manifestText).digest("hex") + "  latest-cn.json", ""].join("\n");
+}
+
 async function cnbRequest(url, { token, method = "GET", body } = {}) {
   const headers = {
     Accept: "application/json",
@@ -87,27 +93,38 @@ async function cnbRequest(url, { token, method = "GET", body } = {}) {
   return { ok: response.ok, status: response.status, json, text };
 }
 
+async function patchRelease(repoSlug, token, releaseId, payload) {
+  const patchUrl = `${API_BASE}/${repoSlug}/-/releases/${encodeURIComponent(releaseId)}`;
+  const updated = await cnbRequest(patchUrl, {
+    token,
+    method: "PATCH",
+    body: {
+      name: payload.name,
+      body: payload.body,
+      draft: payload.draft,
+      prerelease: payload.prerelease,
+      make_latest: payload.make_latest,
+    },
+  });
+  if (!updated.ok) {
+    throw new Error(`更新 CNB Release 失败 (${updated.status})：${updated.text.slice(0, 300)}`);
+  }
+}
+
+export async function stageStableRelease(payload, ensure, upload, publish) {
+  const release = await ensure({ ...payload, draft: true, make_latest: "false" });
+  await upload(release.id);
+  await publish(release.id, payload);
+}
+
 async function ensureCnbRelease({ repoSlug, token, payload }) {
   const tagUrl = `${API_BASE}/${repoSlug}/-/releases/tags/${encodeURIComponent(payload.tag_name)}`;
   const existing = await cnbRequest(tagUrl, { token });
   if (existing.ok && existing.json?.id) {
     const releaseId = existing.json.id;
-    const patchUrl = `${API_BASE}/${repoSlug}/-/releases/${encodeURIComponent(releaseId)}`;
-    const updated = await cnbRequest(patchUrl, {
-      token,
-      method: "PATCH",
-      body: {
-        name: payload.name,
-        body: payload.body,
-        draft: payload.draft,
-        prerelease: payload.prerelease,
-        make_latest: payload.make_latest,
-      },
-    });
-    if (!updated.ok) {
-      throw new Error(`更新 CNB Release 失败 (${updated.status})：${updated.text.slice(0, 300)}`);
-    }
-    return updated.json ?? existing.json;
+    if (payload.draft && existing.json.draft !== true) throw Error("不覆盖已公开的 CNB 版本");
+    await patchRelease(repoSlug, token, releaseId, payload);
+    return existing.json;
   }
 
   const createUrl = `${API_BASE}/${repoSlug}/-/releases`;
@@ -218,29 +235,53 @@ async function main() {
   // 若上游已产出 Tauri 更新清单 latest.json，自动生成指向 CNB 国内直链的 latest-cn.json 一并上传。
   const latestJsonPath = join(assetsDir, "latest.json");
   const existingNames = readdirSync(assetsDir).filter((name) => !name.startsWith("."));
-  if (existingNames.includes("latest.json") && !existingNames.includes("latest-cn.json")) {
+  if (existingNames.includes("latest.json")) {
     const manifest = JSON.parse(readFileSync(latestJsonPath, "utf8"));
+    if (tag === "v0.2.0") {
+      const archive = "FolderWeave-0.2.0-macos-arm64.app.tar.gz";
+      const target = manifest.platforms?.["darwin-aarch64"];
+      if (manifest.version !== "0.2.0" || !target || Object.keys(manifest.platforms).length !== 1 ||
+        target.url !== "https://github.com/lshaofan/FolderWeave/releases/download/v0.2.0/" + archive ||
+        !target.signature || target.signature !== readFileSync(join(assetsDir, archive + ".sig"), "utf8").trim())
+        throw Error("Apple Silicon 更新清单与附件不匹配");
+    }
     const cnManifest = rewriteUpdaterManifestForCnb(manifest, { repoSlug, tag });
     writeFileSync(join(assetsDir, "latest-cn.json"), JSON.stringify(cnManifest, null, 2) + "\n", "utf8");
   }
 
+  const sums = join(assetsDir, "SHA256SUMS.txt");
+  if (existingNames.includes("latest.json") && existingNames.includes("SHA256SUMS.txt")) {
+    const text = readFileSync(join(assetsDir, "latest-cn.json"), "utf8");
+    writeFileSync(sums, cnbChecksums(readFileSync(sums, "utf8"), text), "utf8");
+  }
+
   const files = readdirSync(assetsDir)
     .filter((name) => !name.startsWith(".") && name !== "latest.json")
-    .sort()
+    .sort((a, b) => Number(a === "latest-cn.json") - Number(b === "latest-cn.json"))
     .map((name) => join(assetsDir, name));
   if (files.length === 0) {
     throw new Error(`未在目录 ${assetsDir} 中找到可上传的安装包文件。`);
   }
 
   const payload = buildCnbReleasePayload({ tag, title, body, prerelease, targetCommitish });
-  const release = await ensureCnbRelease({ repoSlug, token, payload });
-  const releaseId = release.id;
-  console.log(`CNB Release 已就绪：${WEB_BASE}/${repoSlug}/-/releases/tag/${tag} (id=${releaseId})`);
-
-  for (const filePath of files) {
-    const downloadUrl = await uploadCnbReleaseAsset({ repoSlug, token, releaseId, filePath });
-    console.log(`已上传 CNB 附件：${basename(filePath)} -> ${downloadUrl}`);
+  const ensure = options => ensureCnbRelease({ repoSlug, token, payload: options });
+  const upload = async releaseId => {
+    for (const filePath of files) {
+      const downloadUrl = await uploadCnbReleaseAsset({ repoSlug, token, releaseId, filePath });
+      console.log(`已上传 CNB 附件：${basename(filePath)} -> ${downloadUrl}`);
+    }
+  };
+  if (tag === "v0.2.0") {
+    const stem = "FolderWeave-0.2.0-macos-arm64";
+    const required = [stem + ".dmg", stem + ".app.tar.gz", stem + ".app.tar.gz.sig",
+      "SHA256SUMS.txt", "THIRD-PARTY-NOTICES.txt", "sbom.json", "latest-cn.json"];
+    if (!existingNames.includes("latest.json") || prerelease || files.length !== required.length || !files.every(file => required.includes(basename(file))))
+      throw Error("Apple Silicon 正式版附件不完整或渠道错误");
+    await stageStableRelease(payload, ensure, upload, (id, final) => patchRelease(repoSlug, token, id, final));
+  } else {
+    await upload((await ensure(payload)).id);
   }
+  console.log(`CNB Release 已就绪：${WEB_BASE}/${repoSlug}/-/releases/tag/${tag}`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

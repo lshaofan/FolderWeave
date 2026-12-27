@@ -13,7 +13,7 @@ official FolderWeave releases.
 
 Third-Party Notices:
 See docs/license-audit.md for the scope of the dependency inventory.
-The Apple Silicon 0.2.0-beta.1 candidate includes license texts, notices and
+The Apple Silicon release includes license texts, notices and
 sbom.json under Contents/Resources/Legal in FolderWeave.app. Corresponding
 MPL-2.0 sources are available there in sources/ as original Cargo .crate
 archives (gzip-compressed tar). See THIRD-PARTY-NOTICES.txt for details.

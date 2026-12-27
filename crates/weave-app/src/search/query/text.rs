@@ -1,24 +1,19 @@
-use super::fuzzy;
-use super::{check, AtomicBool, CatalogError};
-use pinyin::ToPinyinMulti;
+use super::{check, fuzzy, pinyin, AtomicBool, CatalogError};
 
 pub(super) struct Term {
     text: String,
     simplified: String,
-    pinyin: bool,
+    pinyin: Option<String>,
     fuzzy: Option<fuzzy::Pattern>,
 }
 
 impl Term {
     pub(super) fn new(text: String, quoted: bool) -> Self {
-        let pinyin = !quoted
-            && (2..=63).contains(&text.len())
-            && text.bytes().all(|byte| byte.is_ascii_lowercase());
         let simplified = fast2s::convert(&text);
-        let fuzzy = if quoted {
-            None
+        let (pinyin, fuzzy) = if quoted {
+            (None, None)
         } else {
-            fuzzy::Pattern::new(&simplified)
+            (pinyin::pattern(&text), fuzzy::Pattern::new(&simplified))
         };
         Self {
             text,
@@ -73,12 +68,12 @@ impl Term {
             let end = start + self.simplified.chars().count();
             return Ok(Some((16, scalar_range(value, start, end))));
         }
-        if self.pinyin {
+        if let Some(pattern) = &self.pinyin {
             for (rank, initials) in [(24, false), (32, true)] {
                 if rank >= cutoff {
                     break;
                 }
-                if let Some(range) = pinyin(value, &self.text, initials, cancelled)? {
+                if let Some(range) = match_pinyin(value, pattern.as_bytes(), initials, cancelled)? {
                     return Ok(Some((rank, range)));
                 }
             }
@@ -120,9 +115,9 @@ fn scalar_range(value: &str, start: usize, end: usize) -> [usize; 2] {
     [0, 0]
 }
 
-fn pinyin(
+fn match_pinyin(
     value: &str,
-    pattern: &str,
+    pattern: &[u8],
     initials: bool,
     cancelled: &AtomicBool,
 ) -> Result<Option<[usize; 2]>, CatalogError> {
@@ -135,7 +130,7 @@ fn pinyin(
         if index % 1024 == 0 {
             check(cancelled)?;
         }
-        let Some(readings) = ch.to_pinyin_multi() else {
+        let Some(readings) = pinyin::readings(ch) else {
             active = 0;
             continue;
         };
@@ -145,8 +140,7 @@ fn pinyin(
         while states != 0 {
             let offset = states.trailing_zeros() as usize;
             states &= states - 1;
-            for pronunciation in readings {
-                let syllable = pronunciation.plain();
+            for syllable in readings.clone() {
                 let variant = if initials { &syllable[..1] } else { syllable };
                 if !pattern[offset..].starts_with(variant) {
                     continue;

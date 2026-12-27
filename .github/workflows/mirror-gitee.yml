@@ -79,7 +79,7 @@ jobs:
   mirror-release:
     name: Mirror Release Notes to Gitee
     needs: mirror-git
-    if: ${{ github.event_name == 'release' || inputs.sync_release_tag != '' }}
+    if: ${{ (github.event_name == 'release' && github.event.release.tag_name != 'v0.2.0') || inputs.sync_release_tag != '' }}
     runs-on: ubuntu-latest
     steps:
       - name: Check Gitee token availability

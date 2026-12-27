@@ -20,7 +20,6 @@ tempfile = "3"
 ignore = "0.4"
 url = "2"
 unicode-normalization = "0.1"
-pinyin = { version = "0.11", default-features = false, features = ["plain", "heteronym"] }
 fast2s = "0.3.1"
 regex = "1"
 sha1 = "0.10"

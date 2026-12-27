@@ -162,7 +162,7 @@ B02 搜索和 B06 目录总览依赖 B01 文件身份。B03 在 B02 授权范围
 3. 试 `cq ext:txt !旧版`、`建筑`、`清单 type:file ext:csv`，选中结果回车定位。筛选器同步表达式，可切换「包含」与「排除」编辑重复条件和排除词。日期用 UTC 日，示例 `modified:2026-01-01..2026-12-31`。大小用 1024 进制，例如 `size:>=2MB`。标签、项目和状态示例为 `tag:"已 核对" project:设计部 status:inProgress`。用 `regex:"["` 触发错误，改为 `regex:"^重庆"` 后恢复。按停止取消。最多 32 个条件，显示最优的 100 项。精确优先，支持拼音、简繁与一次编辑容错。
 4. 新建项目后创建两张同名画布，再次打开项目，按各自 ID 切换。只读状态不得创建。B06 落地画布身份和选择，节点、关系和引用编辑由后续任务承担。
 
-锁定的 `pinyin`、`fast2s` 和 `regex` 在本机执行，不下载词典。合成夹具见 [授权与结果](../tests/search-v1.json)、[查询语料](../tests/search-query-v1.json)和[视图与画布](../tests/overview-v1.json)。定向执行 `cargo test --locked --offline -p weave-app -p folderweave -- search overview` 和 `pnpm --dir desktop test src/Search.test.tsx src/Overview.test.tsx`。当前安装包仅验 Apple Silicon，按[安装说明](installation.md)沿用原生构建目录，不为多 Agent 重建独立缓存。
+[Unicode Unihan 拼音索引](../crates/weave-app/data/README.md)、`fast2s` 和 `regex` 在本机执行，不下载词典。合成夹具见 [授权与结果](../tests/search-v1.json)、[查询语料](../tests/search-query-v1.json)和[视图与画布](../tests/overview-v1.json)。定向执行 `cargo test --locked --offline -p weave-app -p folderweave -- search overview` 和 `pnpm --dir desktop test src/Search.test.tsx src/Overview.test.tsx`。当前安装包仅验 Apple Silicon，按[安装说明](installation.md)沿用原生构建目录，不为多 Agent 重建独立缓存。
 
 ### Apple Silicon 本机复验
 

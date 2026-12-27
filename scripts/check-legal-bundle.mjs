@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compiler, compareNotices, verifyBundle } from "./legal-policy.mjs";
@@ -34,8 +34,24 @@ export async function verifyNoticeChunk(source) {
   compareNotices(declaration.initializer.text);
 }
 
+// 分发的是 macOS 应用。只允许已审核的资源和 MPL 源码包，拒绝 SDK、绑定源码与额外库。
+export function checkDistributionPath(name) {
+  if (["Info.plist", "MacOS/folderweave", "CodeResources", "_CodeSignature/CodeResources",
+    "Resources/icon.icns", "Resources/en.lproj/InfoPlist.strings", "Resources/zh-Hans.lproj/InfoPlist.strings",
+    "Resources/Legal/LICENSE", "Resources/Legal/NOTICE", "Resources/Legal/THIRD-PARTY-NOTICES.txt",
+    "Resources/Legal/sbom.json"].includes(name)) return;
+  if (/^Resources\/Legal\/sources\/(?:option-ext|cssparser|cssparser-macros|dtoa-short|selectors)-[0-9.]+\.crate$/.test(name)) return;
+  throw Error("未审核的分发内容 " + name);
+}
+
 async function check(app) {
   const contents = join(app, "Contents");
+  for (const name of readdirSync(contents, { recursive: true })) {
+    const entry = lstatSync(join(contents, name));
+    if (entry.isDirectory()) continue;
+    if (!entry.isFile()) throw Error("分发目录中包含链接或特殊文件");
+    checkDistributionPath(name);
+  }
   const legal = join(contents, "Resources/Legal");
   verifyBundle(legal);
   const version = JSON.parse(readFileSync(new URL("../package.json", import.meta.url))).version;

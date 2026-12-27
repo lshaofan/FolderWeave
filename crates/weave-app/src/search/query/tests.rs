@@ -118,6 +118,32 @@ fn chinese_variants_pinyin_and_exact_ranking() {
 }
 
 #[test]
+fn pinyin_umlaut_aliases_and_initials_keep_scalar_highlights() {
+    let name = "🗂绿色旅行.pdf";
+    let entry = entry(name);
+    let fields = [("name", name.into())];
+    let cancelled = AtomicBool::new(false);
+    let search = |query| {
+        Query::parse(query)
+            .unwrap()
+            .matches(&entry, "示例", &fields, &cancelled)
+            .unwrap()
+    };
+    let ascii = search("lvselvxing").unwrap();
+    assert_eq!(ascii.ranges, [[1, 5]]);
+    for query in ["lüselüxing", "LÜSELÜXING", "lu\u{308}selu\u{308}xing"] {
+        let hit = search(query).expect(query);
+        assert_eq!(hit.rank, ascii.rank);
+        assert_eq!(hit.ranges, [[1, 5]]);
+    }
+    let initials = search("lslx").unwrap();
+    assert!(ascii.rank < initials.rank);
+    assert_eq!(initials.ranges, [[1, 5]]);
+    assert!(search("\"lüselüxing\"").is_none());
+    assert!(search("!lvselvxing").is_none());
+}
+
+#[test]
 fn project_attributes_filter_without_entering_full_text() {
     let name = "元件.pdf";
     let entry = entry(name);
