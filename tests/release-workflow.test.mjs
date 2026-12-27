@@ -292,8 +292,8 @@ test("beta.1 只在指定分支手动送审 arm64，不生成更新包或 Releas
     "needs.preflight.outputs.version == '0.2.0-beta.1'", "inputs.require_macos_signing", "!inputs.skip_macos_notarization",
     "!inputs.create_draft_release", "contents: read", "--require-signing", "beta-legal.mjs", "aarch64-apple-darwin",
     "SHA256SUMS.txt", "stapler validate", "--static"]) assert.ok(job.includes(guard), guard);
-  assert.ok(job.includes("CREATE_UPDATER_TARBALL: ${{ needs.preflight.outputs.version == '0.2.0' && '1' || '0' }}"));
-  assert.ok(job.includes("if: needs.preflight.outputs.version == '0.2.0'"));
+  assert.ok(job.includes("CREATE_UPDATER_TARBALL: ${{ needs.preflight.outputs.prerelease == 'false' && '1' || '0' }}"));
+  assert.ok(job.includes("if: needs.preflight.outputs.prerelease == 'false'"));
   const exact = job.match(/run: (test "\$GITHUB_REF" = [^\n]+)/)[1];
   for (const branch of ["feature/beta-1-arm64", "feature/BETA-1-arm64", "main"]) {
     const result = spawnSync("bash", ["-c", exact], { env: { GITHUB_REF: "refs/heads/" + branch } });
@@ -305,11 +305,11 @@ test("beta.1 只在指定分支手动送审 arm64，不生成更新包或 Releas
 test("v0.2.0 仅在精确标签上生成经公证和更新签名的 arm64 包", () => {
   const yaml = readFileSync(join(root, ".github/workflows/release.yml"), "utf8");
   for (const name of ["build-macos", "build-windows", "publish"]) {
-    assert.ok(yaml.split("  " + name + ":\n")[1].split("    name:")[0].includes("needs.preflight.outputs.version != '0.2.0'"));
+    assert.ok(yaml.split("  " + name + ":\n")[1].split("    name:")[0].includes("needs.preflight.outputs.prerelease == 'true'"));
   }
   const job = yaml.split("\n  signed-arm64:\n")[1].split("\n  build-macos:")[0];
-  assert.ok(job.includes("github.ref == 'refs/tags/v0.2.0'"));
-  assert.ok(job.includes("needs.preflight.outputs.version == '0.2.0'"));
+  assert.ok(job.includes("github.ref == format('refs/tags/{0}', needs.preflight.outputs.tag)"));
+  assert.ok(job.includes("needs.preflight.outputs.prerelease == 'false'"));
   assert.match(job, /--require-signing[\s\S]*stapler validate[\s\S]*tauri signer sign[\s\S]*generate-updater-manifest[\s\S]*shasum -a 256 -c/);
   assert.match(job, /test -n "\$TAURI_SIGNING_PRIVATE_KEY"/);
   assert.doesNotMatch(job, /APPLE_SKIP_NOTARIZATION|x86_64|gh release create/);
@@ -346,5 +346,91 @@ test("CNB 正式版全部附件确认后才切换 Latest，上传失败保留草
     if (fail) await assert.rejects(attempt, /upload failed/);
     else await attempt;
     assert.deepEqual(events, fail ? ["draft", "upload"] : ["draft", "upload", "publish"]);
+  }
+});
+
+test("稳定标签自动验签、公开、调用国内镜像并回读两源", () => {
+  const workflow = readFileSync(join(root, ".github/workflows/release.yml"), "utf8");
+  assert.match(workflow, /verify-updater.sh[\s\S]*publish-stable:[\s\S]*mirror-stable:[\s\S]*uses: .\/\.github\/workflows\/mirror-cnb.yml/);
+  assert.match(workflow, /publish-stable:[\s\S]*github.event_name == 'push' && github.ref_type == 'tag'/);
+  const mirror = readFileSync(join(root, ".github/workflows/mirror-cnb.yml"), "utf8");
+  assert.match(mirror, /workflow_call:/);
+  assert.match(mirror, /verify-channel.mjs cn/);
+  assert.ok(!mirror.includes("git fetch origin main develop --tags"));
+});
+
+test("两源回读全部附件，拒绝错误平台和被替换的远端文件", async t => {
+  const { releaseFiles, verifyChannel } = await import("../scripts/verify-channel.mjs");
+  const dir = mkdtempSync(join(tmpdir(), "fw-check-release-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const site of ["cn", "gh"]) {
+    const cn = site === "cn";
+    const prefix = cn ? "https://cnb.cool/code-bird/FolderWeave/-/releases/" : "https://github.com/lshaofan/FolderWeave/releases/";
+    const files = releaseFiles("0.2.1", cn);
+    const target = {signature:"ok", url:prefix + "download/v0.2.1/" + files[1]};
+    for (const f of files) writeFileSync(join(dir, f), "ok");
+    const manifest = {version:"0.2.1", platforms:{"darwin-aarch64":target}};
+    writeFileSync(join(dir, files[5]), JSON.stringify(manifest));
+    const seen = [];
+    const download = async url => {
+      seen.push(url);
+      return new Response(readFileSync(join(dir, url.split("/").pop())));
+    };
+    await verifyChannel(site, dir, "0.2.1", download);
+    assert.equal(new Set(seen).size, 7);
+    assert.equal(seen[0], prefix + "latest/download/" + files[5]);
+    await assert.rejects(verifyChannel(site, dir, "0.2.1", async () => new Response("bad")), /校验失败/);
+    manifest.platforms["windows-x86_64"] = target;
+    writeFileSync(join(dir, files[5]), JSON.stringify(manifest));
+    await assert.rejects(verifyChannel(site, dir, "0.2.1", download), /平台/);
+  }
+});
+
+test("正式标签发布检查 main、草稿摘要与重复发布，失败时不公开", {skip: process.platform === "win32"}, async t => {
+  const { releaseFiles, digest } = await import("../scripts/verify-channel.mjs");
+  const version = "0.2.1", tag = "v0.2.1";
+  const dir = mkdtempSync(join(tmpdir(), "fw-publish-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, "scripts"));
+  mkdirSync(join(dir, "desktop"));
+  for (const name of ["publish-stable", "verify-channel", "check-release-version"]) {
+    const script = "scripts/" + name + ".mjs";
+    writeFileSync(join(dir, script), readFileSync(join(root, script)));
+  }
+  for (const name of ["package.json", "desktop/package.json"]) writeFileSync(join(dir, name), JSON.stringify({version}));
+  writeFileSync(join(dir, "Cargo.toml"), '[workspace.package]\nversion = "' + version + '"\n');
+  const files = releaseFiles(version);
+  const pkg = join(dir, "pkg");
+  mkdirSync(pkg);
+  for (const file of files) writeFileSync(join(pkg, file), "fixture");
+  const assets = files.map(name => ({ name, state: "uploaded", digest: "sha256:" + digest("fixture") }));
+  const ghPath = join(dir, "gh");
+  writeFileSync(ghPath, [
+    "#!/bin/sh",
+    'case "$1 $2" in',
+    '  "api repos/{owner}/{repo}/commits/main") echo "$MAIN_SHA" ;;',
+    '  "api repos/{owner}/{repo}/commits/"*) echo tagsha ;;',
+    '  "api repos/{owner}/{repo}/releases/latest") if [ -s "$LOG" ]; then echo "$AFTER"; else echo "$LATEST"; fi ;;',
+    '  "release create") echo create >> "$LOG" ;;',
+    '  "release view") echo "$DRAFT" ;;',
+    '  "release edit") echo edit >> "$LOG" ;;',
+    '  *) exit 1 ;;',
+    "esac", "",
+  ].join("\n"), {mode:0o700});
+  for (const mode of ["ok","stale","wrong","missing","same","manual","newer"]) {
+    const log = join(dir, "log");
+    writeFileSync(log, "");
+    const env = { PATH:dir, LOG:log, MAIN_SHA:mode === "stale" ? "other" : "tagsha",
+      GITHUB_SHA:"tagsha", GITHUB_REF:"refs/tags/" + tag, GITHUB_REPOSITORY:"lshaofan/FolderWeave",
+      GITHUB_EVENT_NAME: mode === "manual" ? "workflow_dispatch" : "push",
+      LATEST: JSON.stringify({tag_name:mode === "same" ? tag : "v0.1.2"}),
+      AFTER: JSON.stringify({tag_name:mode === "newer" ? "v99.0.0" : "v0.1.2"}),
+      DRAFT: JSON.stringify({isDraft:true,isPrerelease:false,assets:mode === "missing" ? [] :
+        mode === "wrong" ? assets.map(a => ({...a,digest:"bad"})) : assets}) };
+    const run = arg => spawnSync(process.execPath, ["scripts/publish-stable.mjs", arg], {cwd:dir,env,encoding:"utf8"});
+    assert.equal(run("--check-ref").status === 0, !["stale","manual"].includes(mode));
+    const result = run(pkg);
+    assert.equal(result.status === 0, mode === "ok", mode + result.stderr);
+    assert.equal(readFileSync(log, "utf8"), mode === "ok" ? "create\nedit\n" : ["wrong","missing","newer"].includes(mode) ? "create\n" : "");
   }
 });

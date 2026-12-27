@@ -86,7 +86,7 @@ function inspect(app, expectedArch, target) {
   if (info.CFBundleIconFile !== "icon.icns") throw new Error("应用图标路径错误");
   const icon = lstatSync(join(contents, "Resources", info.CFBundleIconFile));
   if (!icon.isFile() || icon.size === 0) throw new Error("应用图标资源无效");
-  if (["0.2.0-beta.1", "0.2.0"].includes(version)) {
+  if (!version.startsWith("0.1.")) {
     if (expectedArch !== "arm64") throw new Error("此版本只提供 Apple Silicon 版本");
     verifyBuildPaths(readFileSync(executable), process.env, target);
     const legal = join(contents, "Resources", "Legal");
@@ -259,7 +259,7 @@ function build({ arches, output }) {
     const { target } = architectures[arch];
     ensureBuildSpace();
     const targetArgs = target === host ? [] : ["--target", target];
-    const beta = metadata.packages.some(pkg => pkg.name === "folderweave" && ["0.2.0-beta.1", "0.2.0"].includes(pkg.version));
+    const beta = metadata.packages.some(pkg => pkg.name === "folderweave" && !pkg.version.startsWith("0.1."));
     if (beta && (arches.length !== 1 || arch !== "arm64")) throw new Error("本轮仅构建 Apple Silicon");
     if (beta) requireReviewedCompiler(rustc);
     const scratch = beta ? mkdtempSync(join(root, "desktop", "src-tauri", ".beta-legal-")) : null;

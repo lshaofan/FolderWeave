@@ -85,8 +85,8 @@ jobs:
        github.ref == 'refs/heads/feature/beta-1-arm64' &&
        needs.preflight.outputs.version == '0.2.0-beta.1' &&
        inputs.require_macos_signing && !inputs.skip_macos_notarization && !inputs.create_draft_release) ||
-      (github.ref == 'refs/tags/v0.2.0' && needs.preflight.outputs.version == '0.2.0' &&
-       (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
+      (github.ref == format('refs/tags/{0}', needs.preflight.outputs.tag) && needs.preflight.outputs.prerelease == 'false' &&
+       github.event_name == 'push' && github.repository == 'lshaofan/FolderWeave')
     permissions:
       contents: read
     runs-on: macos-15
@@ -127,9 +127,14 @@ jobs:
           node scripts/beta-legal.mjs "$APP/Contents/Resources/Legal"
           node scripts/check-legal-bundle.mjs "$APP"
           node --input-type=module -e 'import { verifyBuildPaths } from "./scripts/installer-macos.mjs"; import { readFileSync } from "node:fs"; verifyBuildPaths(readFileSync(process.env.APP + "/Contents/MacOS/folderweave"), process.env, "target")'
+      - name: Verify stable tag against main before signing
+        if: needs.preflight.outputs.prerelease == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/publish-stable.mjs --check-ref
       - name: Require Developer ID and notarize both artifacts
         env:
-          CREATE_UPDATER_TARBALL: ${{ needs.preflight.outputs.version == '0.2.0' && '1' || '0' }}
+          CREATE_UPDATER_TARBALL: ${{ needs.preflight.outputs.prerelease == 'false' && '1' || '0' }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -146,7 +151,7 @@ jobs:
           cp "$APP/Contents/Resources/Legal/"{sbom.json,THIRD-PARTY-NOTICES.txt} target/release-artifacts/
           node scripts/check-legal-bundle.mjs "$APP"
       - name: Sign the stable updater and validate the platform
-        if: needs.preflight.outputs.version == '0.2.0'
+        if: needs.preflight.outputs.prerelease == 'false'
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -160,8 +165,10 @@ jobs:
       - name: Assemble release files
         run: |
           set -euo pipefail
-          if [ "$RELEASE_VERSION" = 0.2.0 ]; then
-            RELEASE_NOTES_FILE=docs/v0.2.0.md node scripts/generate-updater-manifest.mjs target/release-artifacts
+          if [[ "$RELEASE_VERSION" != *-* ]]; then
+            test -s "docs/v$RELEASE_VERSION.md"
+            bash scripts/verify-updater.sh "target/release-artifacts/FolderWeave-$RELEASE_VERSION-macos-arm64.app.tar.gz" "$RELEASE_VERSION"
+            RELEASE_NOTES_FILE="docs/v$RELEASE_VERSION.md" node scripts/generate-updater-manifest.mjs target/release-artifacts
             node -e 'const m=require("./target/release-artifacts/latest.json"); if(m.version!==process.env.RELEASE_VERSION || Object.keys(m.platforms).join()!=="darwin-aarch64") process.exit(1)'
           fi
           cd target/release-artifacts
@@ -176,7 +183,7 @@ jobs:
 
   build-macos:
     # 此批次只进入 Apple Silicon 签名任务。
-    if: needs.preflight.outputs.version != '0.2.0-beta.1' && needs.preflight.outputs.version != '0.2.0'
+    if: needs.preflight.outputs.version != '0.2.0-beta.1' && startsWith(needs.preflight.outputs.version, '0.1.') && needs.preflight.outputs.prerelease == 'true'
     name: Build macOS (${{ matrix.arch }})
     needs: preflight
     runs-on: macos-15-intel
@@ -296,7 +303,7 @@ jobs:
 
   build-windows:
     # 此批次只进入 Apple Silicon 签名任务。
-    if: needs.preflight.outputs.version != '0.2.0-beta.1' && needs.preflight.outputs.version != '0.2.0'
+    if: needs.preflight.outputs.version != '0.2.0-beta.1' && startsWith(needs.preflight.outputs.version, '0.1.') && needs.preflight.outputs.prerelease == 'true'
     name: Build Windows (x64 NSIS)
     needs: preflight
     runs-on: windows-latest
@@ -370,7 +377,7 @@ jobs:
 
   publish:
     # 此批次只进入 Apple Silicon 签名任务。
-    if: needs.preflight.outputs.version != '0.2.0-beta.1' && needs.preflight.outputs.version != '0.2.0'
+    if: needs.preflight.outputs.version != '0.2.0-beta.1' && startsWith(needs.preflight.outputs.version, '0.1.') && needs.preflight.outputs.prerelease == 'true'
     name: Checksums & Draft Release
     needs:
       - preflight
@@ -457,3 +464,57 @@ jobs:
               --notes-file "$NOTES_FILE"
           fi
           rm -f "$NOTES_FILE"
+
+  publish-stable:
+    needs: [preflight, signed-arm64]
+    if: github.event_name == 'push' && github.ref_type == 'tag' && needs.preflight.outputs.prerelease == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-stable
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-${{ needs.preflight.outputs.version }}-arm64
+          path: stable
+      - name: Publish validated GitHub assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/publish-stable.mjs stable
+
+  verify-stable:
+    needs: [preflight, publish-stable]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-${{ needs.preflight.outputs.version }}-arm64
+          path: stable
+      - name: Check public GitHub downloads
+        run: node scripts/verify-channel.mjs gh stable "${{ needs.preflight.outputs.version }}"
+
+  mirror-stable:
+    needs: [preflight, verify-stable]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/mirror-cnb.yml
+    with:
+      sync_release_tag: ${{ needs.preflight.outputs.tag }}
+    secrets:
+      CNB_TOKEN: ${{ secrets.CNB_TOKEN }}

@@ -233,15 +233,17 @@ async function main() {
   const body = notesPath ? readFileSync(notesPath, "utf8") : (process.env.RELEASE_BODY ?? "");
 
   // 若上游已产出 Tauri 更新清单 latest.json，自动生成指向 CNB 国内直链的 latest-cn.json 一并上传。
+  const stableArm = /^v\d+\.\d+\.\d+$/.test(tag) && !tag.startsWith("v0.1.");
+  const version = tag.slice(1);
   const latestJsonPath = join(assetsDir, "latest.json");
   const existingNames = readdirSync(assetsDir).filter((name) => !name.startsWith("."));
   if (existingNames.includes("latest.json")) {
     const manifest = JSON.parse(readFileSync(latestJsonPath, "utf8"));
-    if (tag === "v0.2.0") {
-      const archive = "FolderWeave-0.2.0-macos-arm64.app.tar.gz";
+    if (stableArm) {
+      const archive = `FolderWeave-${version}-macos-arm64.app.tar.gz`;
       const target = manifest.platforms?.["darwin-aarch64"];
-      if (manifest.version !== "0.2.0" || !target || Object.keys(manifest.platforms).length !== 1 ||
-        target.url !== "https://github.com/lshaofan/FolderWeave/releases/download/v0.2.0/" + archive ||
+      if (manifest.version !== version || !target || Object.keys(manifest.platforms).length !== 1 ||
+        target.url !== `https://github.com/lshaofan/FolderWeave/releases/download/${tag}/` + archive ||
         !target.signature || target.signature !== readFileSync(join(assetsDir, archive + ".sig"), "utf8").trim())
         throw Error("Apple Silicon 更新清单与附件不匹配");
     }
@@ -271,8 +273,8 @@ async function main() {
       console.log(`已上传 CNB 附件：${basename(filePath)} -> ${downloadUrl}`);
     }
   };
-  if (tag === "v0.2.0") {
-    const stem = "FolderWeave-0.2.0-macos-arm64";
+  if (stableArm) {
+    const stem = `FolderWeave-${version}-macos-arm64`;
     const required = [stem + ".dmg", stem + ".app.tar.gz", stem + ".app.tar.gz.sig",
       "SHA256SUMS.txt", "THIRD-PARTY-NOTICES.txt", "sbom.json", "latest-cn.json"];
     if (!existingNames.includes("latest.json") || prerelease || files.length !== required.length || !files.every(file => required.includes(basename(file))))

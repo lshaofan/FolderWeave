@@ -10,6 +10,13 @@ on:
   release:
     types:
       - published
+  workflow_call:
+    inputs:
+      sync_release_tag:
+        required: true
+        type: string
+    secrets:
+      CNB_TOKEN: { required: true }
   workflow_dispatch:
     inputs:
       sync_release_tag:
@@ -66,7 +73,7 @@ jobs:
           export GIT_ASKPASS="$ASKPASS"
           export GIT_TERMINAL_PROMPT=0
           REMOTE_URL="https://cnb.cool/${CNB_REPO}.git"
-          git fetch origin main develop --tags
+          git fetch --force origin main develop --tags
           for branch in main develop; do
             if git show-ref --verify --quiet "refs/remotes/origin/${branch}"; then
               git push "$REMOTE_URL" "refs/remotes/origin/${branch}:refs/heads/${branch}" --force-with-lease \
@@ -87,8 +94,8 @@ jobs:
           HAS_TOKEN: ${{ secrets.CNB_TOKEN != '' }}
         run: |
           if [ "$HAS_TOKEN" != "true" ]; then
-            echo "未配置 CNB_TOKEN Secret，跳过 CNB Release 同步。"
-            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "缺少 CNB_TOKEN，无法同步版本" >&2
+            exit 1
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
@@ -128,7 +135,8 @@ jobs:
           '
 
           gh release download "$TARGET_TAG" --dir cnb-assets --clobber
-          if [ "$TARGET_TAG" = v0.2.0 ]; then
+          if [[ "$TARGET_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$TARGET_TAG" != v0.1.* ]]; then
+            test "$(gh release view --json tagName --jq .tagName)" = "$TARGET_TAG"
             (cd cnb-assets && sha256sum --strict --check SHA256SUMS.txt)
           fi
 
@@ -143,3 +151,11 @@ jobs:
           RELEASE_TARGET: ${{ steps.meta.outputs.target }}
           RELEASE_NOTES_FILE: release-notes.md
         run: node scripts/sync-cnb-release.mjs cnb-assets
+
+      - name: Check public CNB downloads
+        env:
+          TARGET_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          if [[ "$TARGET_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$TARGET_TAG" != v0.1.* ]]; then
+            node scripts/verify-channel.mjs cn cnb-assets "${TARGET_TAG#v}"
+          fi

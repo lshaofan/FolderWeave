@@ -67,7 +67,7 @@ jobs:
           export GIT_ASKPASS="$ASKPASS"
           export GIT_TERMINAL_PROMPT=0
           REMOTE_URL="https://gitee.com/${GITEE_OWNER}/${GITEE_REPO}.git"
-          git fetch origin main develop --tags
+          git fetch --force origin main develop --tags
           for branch in main develop; do
             if git show-ref --verify --quiet "refs/remotes/origin/${branch}"; then
               git push "$REMOTE_URL" "refs/remotes/origin/${branch}:refs/heads/${branch}" --force-with-lease \
