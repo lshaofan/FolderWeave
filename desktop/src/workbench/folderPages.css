@@ -18,6 +18,20 @@
   display: grid;
   gap: 4px;
   justify-items: start;
+  /* 连线锚定整个目录。统计、分页和悬停控件也属于该节点。 */
+  pointer-events: auto;
+  padding: 4px 8px;
+  border: 1px solid var(--hub-branch, var(--line));
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.hub-branch-left .hub-page-child { justify-items: end; }
+
+.hub-page-child .hub-pcanvas-node-pill:not(:hover, .hub-pcanvas-node-pill--selected, .hub-multi-selected, .hub-drop-target-active) {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
 }
 
 .hub-folder-page--list {

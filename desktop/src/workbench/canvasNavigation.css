@@ -44,7 +44,8 @@
 .hub-branch-left .hub-pcanvas-tree-row { flex-direction: row-reverse; }
 .hub-branch-left .hub-pcanvas-tree-children { padding: 0 16px 0 0; margin: 0 26px 0 0; }
 .hub-branch-left .hub-pcanvas-tree-children::before { right: -26px; left: auto; }
-.hub-branch-left .hub-pcanvas-tree-children::after { right: 0; left: auto; }
+.hub-branch-left .hub-pcanvas-tree-row:not(:only-child)::after { right: -16px; left: auto; }
+.hub-branch-left .hub-pcanvas-pill-wrap { flex-direction: row-reverse; }
 .hub-branch-left .hub-pcanvas-tree-row::before { right: -16px; left: auto; }
 .hub-pcanvas-stage .hub-card-position { width: 20px; height: 20px; }
 .hub-free-card[data-position-locked=true] .hub-free-card-head { cursor: default; }

@@ -4,8 +4,7 @@
   :root[data-follow-system='true'] { --hub-branch-tint: 10%; }
 }
 .hub-pcanvas-folder-branch[data-branch-color] .hub-pcanvas-tree-row::before { background: var(--hub-branch); }
-.hub-pcanvas-folder-branch[data-branch-color] .hub-pcanvas-tree-children::before,
-.hub-pcanvas-folder-branch[data-branch-color] .hub-pcanvas-tree-children::after { background: var(--hub-branch); }
+.hub-pcanvas-folder-branch[data-branch-color] .hub-pcanvas-tree-children::before { background: var(--hub-branch); }
 [data-branch-color] > .hub-pcanvas-folder-root:not(.hub-pcanvas-card--focused),
 [data-branch-color] .hub-pcanvas-node-pill:not(:hover, .hub-pcanvas-node-pill--selected, .hub-multi-selected, .hub-drop-target-active),
 .hub-thumb-tile[data-branch-color]:not(:hover, .hub-thumb-tile--selected) {
@@ -38,7 +37,7 @@ button.hub-node-note:hover { background: var(--hover); color: var(--accent); }
 :root[data-high-contrast='true'] [data-branch-color] .hub-pcanvas-node-pill--selected { outline: 2px solid var(--accent); }
 @media (forced-colors: active) {
   [data-branch-color] { --hub-branch: CanvasText !important; }
-  .hub-pcanvas-tree-row::before, .hub-pcanvas-tree-children::before, .hub-pcanvas-tree-children::after {
+  .hub-pcanvas-tree-row::before, .hub-pcanvas-tree-children::before, .hub-pcanvas-tree-row::after {
     forced-color-adjust: none;
   }
 }

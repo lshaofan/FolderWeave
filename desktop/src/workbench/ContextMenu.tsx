@@ -86,6 +86,12 @@ function MenuPanel({
               className={`hub-ctx-item ${item.danger ? 'hub-ctx-item--danger' : ''} ${
                 isOpen ? 'hub-ctx-item--active' : ''
               }`}
+              onMouseDown={e => {
+                // macOS WebKit 默认把焦点移给外层可聚焦画布，触发外部 focusin 提前卸载菜单。
+                if (e.button !== 0) return
+                e.preventDefault()
+                e.currentTarget.focus({ preventScroll: true })
+              }}
               onClick={e => {
                 e.stopPropagation()
                 if (item.disabled) return

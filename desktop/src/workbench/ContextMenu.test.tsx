@@ -103,3 +103,22 @@ it('鼠标悬停后点击父菜单仍可选择子项', () => {
   expect(select).toHaveBeenCalledTimes(1)
   expect(screen.queryByRole('menu')).toBeNull()
 })
+
+it('WebKit 鼠标按下不会把焦点还给外层画布，子菜单只在点击时执行一次', () => {
+  const select = vi.fn()
+  render(<section tabIndex={-1}><FolderMenu select={select} /></section>)
+  const press = (label: string) => {
+    const target = screen.getByText(label)
+    // macOS 不会自动聚焦按下的按钮，默认动作会转而聚焦可聚焦的祖先。
+    if (fireEvent.mouseDown(target, { button: 0 })) target.closest('section')!.focus()
+    expect(screen.queryByText(label)).toBe(target)
+    expect(document.activeElement).toBe(target.closest('button'))
+    expect(select).not.toHaveBeenCalled()
+    fireEvent.mouseUp(target)
+    fireEvent.click(target)
+  }
+  press('新建')
+  press('文件夹')
+  expect(select).toHaveBeenCalledTimes(1)
+  expect(screen.queryByRole('menu')).toBeNull()
+})

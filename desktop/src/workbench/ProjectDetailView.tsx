@@ -714,12 +714,13 @@ export function ProjectDetailView({
     e: React.MouseEvent<HTMLElement>,
     item: SelectedCanvasItem,
     entry?: HubDirEntry,
+    trigger: HTMLElement = e.currentTarget,
   ) => {
     e.preventDefault()
     e.stopPropagation()
     if (selectedItems.length > 1 && selectedKeySet.has(item.key)) {
       setCtxMenu({
-        trigger: e.currentTarget,
+        trigger,
         x: e.clientX,
         y: e.clientY,
         items: buildBatchContextMenu(selectedItems, {
@@ -732,7 +733,7 @@ export function ProjectDetailView({
       return
     }
     setCtxMenu({
-      trigger: e.currentTarget,
+      trigger,
       x: e.clientX,
       y: e.clientY,
       items:
@@ -2649,7 +2650,15 @@ export function ProjectDetailView({
             isTopicHit
           return (
             <div key={childKey} className="hub-pcanvas-tree-row" {...branchAttrs(colorMeta, folderId, entry.relPath)}>
-              <div className={isFolder ? 'hub-page-child' : undefined}>
+              <div className={isFolder ? 'hub-page-child' : undefined}
+                onContextMenu={isFolder ? e => {
+                  if ((e.target as HTMLElement).closest('button, input, select, textarea, a')) {
+                    e.stopPropagation()
+                    return
+                  }
+                  const title = e.currentTarget.querySelector<HTMLElement>('.hub-pcanvas-node-pill')
+                  openItemContextMenu(e, itemObj, entry, title ?? e.currentTarget)
+                } : undefined}>
               <div className="hub-pcanvas-pill-wrap" data-canvas-node-key={`node:${childKey}`}
                 data-share-directory={nodeMeta.hidden ? undefined : childKey} data-share-folder={folderId}>
                 <button
@@ -2935,7 +2944,7 @@ export function ProjectDetailView({
     const target = e.target as HTMLElement
     if (
       target.closest(
-        'button, input, textarea, select, a, .hub-free-card, .hub-pcanvas-card, .hub-pcanvas-center, .hub-pcanvas-folder-root, .hub-pcanvas-node-pill, .hub-pcanvas-outline, .hub-pcanvas-zoombar, .hub-preview-minimized-pill',
+        'button, input, textarea, select, a, .hub-free-card, .hub-pcanvas-card, .hub-pcanvas-center, .hub-page-child, .hub-pcanvas-folder-root, .hub-pcanvas-node-pill, .hub-pcanvas-outline, .hub-pcanvas-zoombar, .hub-preview-minimized-pill',
       )
     ) {
       return
@@ -3534,7 +3543,7 @@ export function ProjectDetailView({
             if (
               readOnly || scope ||
               target.closest(
-                'button, input, textarea, select, a, .hub-free-card, .hub-pcanvas-card, .hub-pcanvas-center, .hub-pcanvas-folder-root, .hub-pcanvas-pill-wrap, .hub-pcanvas-outline, .hub-pcanvas-zoombar, .hub-free-card',
+                'button, input, textarea, select, a, .hub-free-card, .hub-pcanvas-card, .hub-pcanvas-center, .hub-page-child, .hub-pcanvas-folder-root, .hub-pcanvas-pill-wrap, .hub-pcanvas-outline, .hub-pcanvas-zoombar, .hub-free-card',
               )
             ) {
               return

@@ -4317,7 +4317,9 @@ input[type='checkbox'].hub-switch:checked::after {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  --tree-gap: 6px;
+  --tree-trunk: var(--hub-branch, color-mix(in srgb, var(--line), var(--muted) 35%));
+  gap: var(--tree-gap);
   margin-left: 26px;
   padding-left: 16px;
 }
@@ -4332,19 +4334,20 @@ input[type='checkbox'].hub-switch:checked::after {
   background: color-mix(in srgb, var(--line), var(--muted) 35%);
 }
 
-.hub-pcanvas-tree-children::after {
+/* 每行只画到相邻行，首尾止于节点中心。目录统计和展开的子树会改变行高。 */
+.hub-pcanvas-tree-row:not(:only-child)::after {
   content: '';
   position: absolute;
-  left: 0;
-  top: 15px;
-  bottom: 15px;
+  left: -16px;
+  top: calc(-1 * var(--tree-gap));
+  bottom: 0;
   width: 1.5px;
-  background: color-mix(in srgb, var(--line), var(--muted) 35%);
+  background: var(--tree-trunk);
+  pointer-events: none;
 }
 
-.hub-pcanvas-tree-children--single::after {
-  display: none;
-}
+.hub-pcanvas-tree-row:first-child::after { top: 50%; }
+.hub-pcanvas-tree-row:last-child::after { bottom: calc(50% - 1px); }
 
 .hub-pcanvas-tree-row {
   position: relative;

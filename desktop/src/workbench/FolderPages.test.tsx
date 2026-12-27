@@ -377,3 +377,21 @@ it.each(['翻页', '分组', '刷新'])('%s后退出局部聚焦，不恢复旧�
   fireEvent.keyDown(window, { key: 'Backspace', metaKey: true })
   expect(screen.queryByRole('dialog')).toBeNull()
 })
+
+it('子目录边缘和统计区使用本目录菜单，双击不创建画布便签', async () => {
+  const { mount } = setup()
+  await mount()
+  const title = await screen.findByText('子目录', { selector: '.hub-pcanvas-node-name' })
+  const card = title.closest<HTMLElement>('.hub-page-child')!
+  fireEvent.click(card.querySelector('.hub-page-unread')!)
+  await waitFor(() => expect(card.querySelector('.hub-page-summary')).toBeTruthy())
+  for (const part of [card, card.querySelector('.hub-page-summary')!]) {
+    fireEvent.contextMenu(part)
+    expect(screen.getByRole('menuitem', { name: /添加备注/ })).toBeTruthy()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(document.activeElement).toBe(title.closest('button'))
+    await act(async () => { fireEvent.doubleClick(part) })
+    expect(screen.queryByText('画布便笺')).toBeNull()
+  }
+  expect(send.mock.calls.some(([cmd]) => cmd === 'hub_project_canvas_meta_save')).toBe(false)
+})
