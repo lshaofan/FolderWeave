@@ -1,3 +1,4 @@
+import { standardLibrary, compiler, validateInputs, currentInputs, compareNotices, verifyBundle } from "./legal-policy.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
@@ -5,7 +6,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const release = "0.2.0-beta.1";
+const release = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
 const target = "aarch64-apple-darwin";
 const mplCrates = ["cssparser", "cssparser-macros", "dtoa-short", "option-ext", "selectors"];
 // 这五个固定发布修订的 LICENSE.md 已从同一上游逐字节核对，内容相同。
@@ -228,6 +229,7 @@ function includeObjc2License(component) {
   requireEvidence(sha256(document) === objc2LicenseDigest, "objc2 上游许可文件与已核对的 SHA-256 不符");
   component.upstreamLicense = `${component.repository}/blob/${revision}/LICENSE.md`;
   component.documents.set("LICENSE.md", document.toString("utf8"));
+  component.documents.set("ATTRIBUTION.txt", readFileSync(join(root, "resources/legal/objc2/ATTRIBUTION.txt"), "utf8"));
 }
 
 function includeCompanionNotices(rust) {
@@ -278,6 +280,7 @@ function addBundledComponents(rust) {
     requireEvidence(pinyinLicense && licenseBoundary >= 0 && sha256(notice.slice(licenseBoundary + 2)) === declaredLicenseDigest,
       "pinyin-data 许可原文或 SHA-256 证据不完整");
     pinyinLegal.push(["NOTICE.txt (verified upstream evidence)", notice]);
+    pinyinLegal.push(["SOURCES.txt", readFileSync(join(root, "resources/legal/pinyin-data/SOURCES.txt"), "utf8")]);
     const unicode = readFileSync(join(root, "resources/legal/pinyin-data/UNICODE-LICENSE.txt"), "utf8");
     requireEvidence(pinyinHeader[1] === "0.15.0" && sha256(unicode) === "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96",
       "需重新核对拼音数据与 Unicode 许可来源");
@@ -318,7 +321,7 @@ function bomComponent(component) {
   if (component.checksum) row.hashes = [{ alg: "SHA-256", content: component.checksum }];
   if (component.repository) row.externalReferences = [{ type: "website", url: component.repository.replace(/^git\+/, "") }];
   if (component.upstreamLicense) row.externalReferences.push({ type: "license", url: component.upstreamLicense });
-  row.properties = [{ name: "folderweave:inventory-scope", value: component.ecosystem === "cargo"
+  row.properties = [{ name: "folderweave:inventory-scope", value: component.standardLibrary ? "Rust standard library" : component.ecosystem === "cargo"
     ? "normal and build dependency closure" : component.runtimeFragment ? `runtime fragment: ${component.runtimeFragment}`
       : component.ecosystem === "npm" ? "production dependency closure" : "embedded source or data" }];
   if (component.integrity) row.properties.push({ name: "folderweave:pnpm-lock-integrity", value: `sha512-${component.integrity}` });
@@ -327,9 +330,10 @@ function bomComponent(component) {
   return row;
 }
 
-function writeLegal(output) {
+function writeLegal(output, propose) {
   requireEvidence(!lstatSync(output, { throwIfNoEntry: false }), "Legal 输出路径已存在，须指定新目录");
   const read = (path) => readFileSync(join(root, path));
+  if (!propose) validateInputs();
   const cargoLock = read("Cargo.lock");
   const pnpmLock = read("pnpm-lock.yaml");
   const rust = rustComponents(cargoLockEntries(cargoLock.toString("utf8")));
@@ -354,7 +358,8 @@ function writeLegal(output) {
     "selectors 的源码许可或修订已变化");
   selectors.upstreamLicense = `https://github.com/servo/stylo/blob/${revision}/selectors/lib.rs`;
   includeCompanionNotices(rust);
-  const components = [...rust, ...npm, ...addBundledComponents(rust)].sort((a, b) =>
+  const toolchain = standardLibrary(cargoLockEntries(read("resources/legal/rust/library-Cargo.lock.txt").toString("utf8")));
+  const components = [...rust, ...npm, ...toolchain, ...addBundledComponents(rust)].sort((a, b) =>
     compare(`${a.ecosystem}/${a.name}@${a.version}`, `${b.ecosystem}/${b.name}@${b.version}`));
   const mplText = rust.find(component => component.name === "cssparser").documents.get("LICENSE");
   requireEvidence(mplText?.startsWith("Mozilla Public License Version 2.0"), "缺少 MPL-2.0 正文");
@@ -365,6 +370,8 @@ function writeLegal(output) {
   }
   const contents = [
     `FolderWeave ${release} — third-party notices for ${target}`,
+    read("resources/legal/ASSETS.txt").toString("utf8").trimEnd(),
+    `Rust standard library ${compiler.version} — https://github.com/rust-lang/rust/blob/${compiler.commit}/library/Cargo.lock`,
     "MPL-2.0 source code is supplied in FolderWeave.app/Contents/Resources/Legal/sources/ as checksum-verified, unmodified Cargo registry archives. Each file name identifies the published component and version.",
   ];
   const texts = new Map([[mplText, { id: "MPL-2.0", origins: [], text: mplText }]]);
@@ -373,6 +380,7 @@ function writeLegal(output) {
     const label = `${component.ecosystem}/${component.name}@${component.version}`;
     const evidence = [`${label} — ${component.license ?? "independent license unverified"}`];
     if (component.repository) evidence.push(`Upstream: ${component.repository}`);
+    if (component.standardLibrary) evidence.push("Rust standard library · MIT option");
     if (component.runtimeFragment) evidence.push(`Runtime fragment: ${component.runtimeFragment}`);
     if (component.upstreamLicense) evidence.push(`Verified upstream license at crate revision: ${component.upstreamLicense}`);
     if (component.sourceArchive) evidence.push(`MPL-2.0 source: ${component.sourceArchive}`);
@@ -400,11 +408,14 @@ function writeLegal(output) {
     contents.push([`===== ${id} =====`, ...origins, "", text].join("\n"));
   }
   const notices = contents.join("\n\n") + "\n";
+  if (!propose) compareNotices(notices);
   const sbom = {
     bomFormat: "CycloneDX", specVersion: "1.6", version: 1,
     metadata: { component: { type: "application", name: "FolderWeave", version: release, licenses: [{ expression: "Apache-2.0" }] },
       properties: [
         { name: "folderweave:target", value: target },
+        { name: "folderweave:rustc-commit", value: compiler.commit },
+        { name: "folderweave:rust-library-lock:sha256", value: sha256(read("resources/legal/rust/library-Cargo.lock.txt")) },
         { name: "folderweave:Cargo.lock:sha256", value: sha256(cargoLock) },
         { name: "folderweave:pnpm-lock.yaml:sha256", value: sha256(pnpmLock) },
         ...gaps.map(({ subject, evidence }) => ({ name: "folderweave:evidence-gap", value: `${subject}: ${evidence}` })),
@@ -420,12 +431,19 @@ function writeLegal(output) {
   mkdirSync(join(output, "sources"));
   for (const [name, contents] of files) writeFileSync(join(output, name), contents, { flag: "wx" });
   for (const [name, contents] of archives) writeFileSync(join(output, "sources", name), contents, { flag: "wx" });
-  console.log(`Legal 已生成，Rust ${rust.length} 项，npm ${npm.length} 项，MPL 源码归档 ${archives.size} 项，证据缺口 ${gaps.length} 项`);
+  if (propose) {
+    writeFileSync(join(output, "inputs.json"), JSON.stringify(currentInputs(), null, 2) + "\n", { flag: "wx" });
+    writeFileSync(join(output, "sbom.sha256"), sha256(sbomText) + "\n", { flag: "wx" });
+  } else {
+    verifyBundle(output);
+  }
+  console.log(`Legal 已生成，Rust ${rust.length} 项，标准库 ${toolchain.length} 项，npm ${npm.length} 项，MPL 源码归档 ${archives.size} 项，证据缺口 ${gaps.length} 项`);
 }
 
 try {
-  requireEvidence(process.argv.length === 3, "用法：node scripts/beta-legal.mjs <全新输出目录>");
-  writeLegal(resolve(process.argv[2]));
+  const propose = process.argv[2] === "--propose";
+  requireEvidence(process.argv.length === (propose ? 4 : 3), "用法：node scripts/beta-legal.mjs [--propose] <全新输出目录>");
+  writeLegal(resolve(process.argv.at(-1)), propose);
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

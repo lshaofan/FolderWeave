@@ -1,0 +1,23 @@
+Source inventory for pinyin-data 0.15.0
+https://github.com/mozillazg/pinyin-data/tree/fa9761fff402f8560196b1ba085c437c52b56d7c
+The first five files are Unihan 16.0.0 mappings (Unicode License v3).
+The remaining six files are upstream corrections and additions under
+the project's MIT declaration. These include GB 18030 private use
+mappings, additional characters, common readings for the 2013 list
+of 8105 characters, Japanese-created kanji and manual corrections.
+These are source references, not separate grants by the compilers of
+any referenced work. The upstream merge script does not read zdic.txt
+or cc_cedict.txt directly. Only the merged data is used by pinyin.
+Input filename and SHA-256 at the recorded revision:
+
+kHanyuPinyin.txt  2c4c24310caa91ff81e960ec674f2102664dbbd1e686c30c204cc78aaa27b9d9
+kXHC1983.txt  7ade5b5750c92d39dec2151075ebcca323afe6af452349f54438d950b1dd4eeb
+kMandarin.txt  313ca5491f88ad2e1c934319e879ee1a35724f6cf838ca3ab660c488cd5ab7ff
+kTGHZ2013.txt  83be5ecdfe0b8fcc1202ae45882a2f983c013db87ba68369d94a4dad775382bb
+kHanyuPinlu.txt  260ef08aef066ae5e798ed9933e305094d03a87a5d0bcbced6d740cb9084f2f8
+nonCJKUI.txt  f2b290f0e74c7797fa38528f7ee26638b48d70154e92445921c698261aecc9dc
+kMandarin_8105.txt  1b1546f6e190c0f1cbf23e3bb436b41c3ace16f852be4daebc2c7295636628a4
+kMandarin_overwrite.txt  2aeaffe532e90cb7f56af9121a016d2b2041712b0f18bb0e03a5040d78a1ea22
+GBK_PUA.txt  9eb3deae21f7c9612901dd0099dc890948bda96a360a9315b3906ff65f163a46
+kanji.txt  03767485ced0da00f7c2b50413d3b78a2450ab0d914c2eef8933e98cd2ad8ebf
+overwrite.txt  24eace6c32e766a26346d6cd769e89758c172712bdb1daed901816c2e647dd21

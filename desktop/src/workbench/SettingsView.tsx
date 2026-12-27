@@ -12,7 +12,6 @@ import {
   FolderCog,
   FolderTree,
   HardDrive,
-  Info,
   Lock,
   Palette,
   Plus,
@@ -49,6 +48,7 @@ import {
   loadClosePromptRemembered,
   saveClosePromptRemembered,
 } from '../bridge/windowControl'
+import { AboutSettings } from './AboutSettings'
 import { UpdaterPanel } from './UpdaterPanel'
 import type { PreferenceUpdate } from './useWorkspacePreferences'
 import type { ThemePersistence } from '../theme/useThemePreferences'
@@ -132,7 +132,7 @@ const NAV_GROUPS: readonly NavGroup[] = [
       { id: 'importExport', zh: '导入 / 导出', en: 'Import / Export' },
       { id: 'safetyPreview', zh: '安全与预览', en: 'Safety & Preview' },
       { id: 'softwareUpdate', zh: '软件更新', en: 'Software Updates' },
-      { id: 'diagnosticsAbout', zh: '脱敏诊断与关于', en: 'Diagnostics & About' },
+      { id: 'diagnosticsAbout', zh: '关于织档', en: 'About FolderWeave' },
     ],
   },
 ]
@@ -1965,82 +1965,13 @@ export function SettingsView({
         )
 
       case 'diagnosticsAbout':
-        return (
-          <div className="hub-settings-section" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div>
-              <h2 style={{ margin: '0 0 4px', fontSize: 18, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                <Info size={18} />
-                {zh ? '脱敏诊断与关于' : 'Diagnostics & About'}
-              </h2>
-            </div>
-
-            <div className="hub-card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
-                  <strong style={{ fontSize: 18 }}>{zh ? '织档 FolderWeave' : 'FolderWeave'}</strong>
-                  <span className="hub-badge">v{currentVersion}</span>
-                </div>
-                <button
-                  type="button"
-                  className="hub-btn"
-                  onClick={() => selectSection('softwareUpdate')}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 }}
-                >
-                  <RefreshCw size={13} aria-hidden="true" />
-                  {availableUpdate?.latestVersion
-                    ? zh
-                      ? `有新版本 v${availableUpdate.latestVersion}`
-                      : `Update v${availableUpdate.latestVersion}`
-                    : zh
-                      ? '检查软件更新'
-                      : 'Check for Updates'}
-                </button>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 8, fontSize: 12 }}>
-                {(
-                  [
-                    zh ? '纯本地运行 · 零主动联网' : '100% Local · Zero Active Networking',
-                    zh ? '零遥测 · 零账号绑定' : 'Zero Telemetry · No Account Required',
-                    zh ? '零 Git 写入 · 只读观察仓库' : 'Zero Git Writes · Read-Only Git',
-                    zh ? '默认资料整理不改动原件' : 'Default Organize Never Modifies Originals',
-                  ] as const
-                ).map(item => (
-                  <div
-                    key={item}
-                    style={{
-                      padding: '8px 10px',
-                      borderRadius: 6,
-                      background: 'var(--shell)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 6,
-                    }}
-                  >
-                    <CheckCircle2 size={14} style={{ color: 'var(--success)', flexShrink: 0 }} />
-                    <span>{item}</span>
-                  </div>
-                ))}
-              </div>
-
-              <div style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.6 }}>
-                {zh
-                  ? '如需排查预览引擎、索引健康或导出已自动脱敏的诊断报告（默认隐藏路径、文件名、正文与凭据），可进入下方平台诊断中心。'
-                  : 'Open the redacted diagnostics center to inspect runtime health and export sanitized reports.'}
-              </div>
-
-              <div>
-                <button
-                  type="button"
-                  className="hub-btn hub-btn-primary"
-                  onClick={() => onOpenLegacySuite('platform')}
-                >
-                  {zh ? '脱敏诊断与平台偏好' : 'Redacted Diagnostics & Platform Preferences'}
-                </button>
-              </div>
-            </div>
-          </div>
-        )
+        return <AboutSettings
+          language={language}
+          currentVersion={currentVersion}
+          latestVersion={availableUpdate?.latestVersion}
+          onOpenUpdates={() => selectSection('softwareUpdate')}
+          onOpenDiagnostics={() => onOpenLegacySuite('platform')}
+        />
     }
   }
 

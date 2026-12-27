@@ -1,0 +1,10 @@
+# Preserve upstream notices verbatim, including whitespace in license texts.
+resources/legal/reviewed/THIRD-PARTY-NOTICES.txt text eol=lf whitespace=-blank-at-eol,-space-before-tab
+resources/legal/**/*.txt text eol=lf
+resources/legal/**/*.md text eol=lf
+resources/legal/reviewed/*.json text eol=lf
+LICENSE text eol=lf
+NOTICE text eol=lf
+
+# Mixed CRLF and LF are intentional in the combined upstream texts.
+resources/legal/reviewed/THIRD-PARTY-NOTICES.txt -text !eol

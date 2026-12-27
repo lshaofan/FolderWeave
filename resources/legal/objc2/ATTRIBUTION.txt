@@ -1,0 +1,16 @@
+Apple platform bindings
+https://github.com/madsmtm/objc2
+
+Mads Marquart and the objc2 contributors are credited for the project.
+Individual package manifests and the license declaration at each locked
+revision are authoritative. This attribution does not assign ownership.
+The Foundation, AppKit and WebKit APIs are provided by the user's system.
+The application does not distribute the Apple SDK itself.
+
+The following license terms are linked by the upstream declaration:
+https://opensource.org/license/MIT
+https://www.apache.org/licenses/LICENSE-2.0
+https://opensource.org/license/zlib
+See the reproduced upstream declaration for package-specific choices and
+its note about SDK-derived bindings. Apple SDK terms are available at
+https://www.apple.com/legal/sla/docs/xcode.pdf

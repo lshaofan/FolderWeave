@@ -1,0 +1,35 @@
+{
+  "compiler": {
+    "version": "1.101.0",
+    "commit": "4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25"
+  },
+  "files": {
+    "Cargo.lock": "3b81029241ecde002b65da45cdbfde0ef5a6595e7e149db1c773ec36b6509373",
+    "LICENSE": "050754eb4f59aeedc9b4379f5d8b3bdee224f328b97abbb23cba0ce984131126",
+    "NOTICE": "e8a208c722547481ea6bfc0d97171de526757a03903cfb704b26b4818ac42bc2",
+    "desktop/public/favicon.ico": "c52c28033c696022a326246aed622859681136708d460506af551a447d137451",
+    "desktop/public/favicon.svg": "08312618198482a17a268ac61e6dbc61ce95e943796379a514b071ee4e0c5b99",
+    "desktop/src-tauri/icons/128x128.png": "2ae4419e2552c32df2449eee992c38b479d71cd42df807ada62480b6566b359a",
+    "desktop/src-tauri/icons/128x128@2x.png": "f39550eb672d057c967f7cbf204eda5620bc9ae90c7017a08b21b3ef50767086",
+    "desktop/src-tauri/icons/32x32.png": "b99ad93bacca88e35ee028e723d7f966410f44cc99bed5f58011dfd0d1dd9876",
+    "desktop/src-tauri/icons/icon.icns": "ca9ce8de3cbb6b35c9b3c9c3597bfbd36d24215f3646ad19fb4fa42f3462e55d",
+    "desktop/src-tauri/icons/icon.ico": "66ba8ff224b43454854ff1bcc37f0bf3c4771dce8ba65e7b084534a517da1f30",
+    "desktop/src-tauri/icons/icon.png": "64c8c114ad873351226977d0a2a8dcc731d1ef83efa5c71277de0954949c0e96",
+    "desktop/src-tauri/icons/tray-macos.png": "5cb4cdfa5411d6017440342a1d009ce81060cdab1cf06b9fa446fc55833d1629",
+    "desktop/src/mark.svg": "b01cbf9dc154b5f5ed1365cd621193603ffabdfd0ab25d4066229f658d0bfa03",
+    "pnpm-lock.yaml": "6f7c8092421bcfc726863b33b6246dd1c8acf2180754aa4b2f9578df7b9f5bdb",
+    "resources/legal/ASSETS.txt": "9645e034abaf52a4acd15e6f3020e9fe84d17f9faa9a6b3294df42816449c776",
+    "resources/legal/objc2/ATTRIBUTION.txt": "23685239131e504ff21fd4bd781fdfdc4f1683b8b3f97990c7219b54e0ff42ac",
+    "resources/legal/objc2/LICENSE.md": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
+    "resources/legal/pinyin-data/NOTICE.txt": "98969c04996ca428b3649671510f573ce7626d99c8c53765820c402c397d1a49",
+    "resources/legal/pinyin-data/SOURCES.txt": "30354b1b1b056b6cdc47965a45a6de12146748ce0ab345eb78060b41a511a946",
+    "resources/legal/pinyin-data/UNICODE-LICENSE.txt": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96",
+    "resources/legal/rust/addr2line-MIT.txt": "e99d88d232bf57d70f0fb87f6b496d44b6653f99f8a63d250a54c61ea4bcde40",
+    "resources/legal/rust/gimli-MIT.txt": "7b63ecd5f1902af1b63729947373683c32745c16a10e8e6292e2e2dcd7e90ae0",
+    "resources/legal/rust/hashbrown-MIT.txt": "ff8f68cb076caf8cefe7a6430d4ac086ce6af2ca8ce2c4e5a2004d4552ef52a2",
+    "resources/legal/rust/library-Cargo.lock.txt": "e3007071f73ee4fddcf817e4a19c1ecea766b590c9a5469980341aa79473914e",
+    "resources/legal/rust/rust-std-MIT.txt": "b71bd43a069ca0641a9ecfe585ca7b3c53b5cc1608f8b68321168698e28b5ea1",
+    "resources/legal/rust/rustc-demangle-MIT.txt": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397",
+    "resources/macos/dmg-background.png": "67c25cdcb0e390946a1e36083602f9ea1a29ac474773c897832d3a45d9975f14"
+  }
+}

@@ -4,21 +4,33 @@
 
 ## v0.2.0-beta.1 · Apple Silicon
 
+### 维护方法
+
+用户入口见[第三方软件声明](../THIRD_PARTY_NOTICES.md)。本轮 Apple 芯片目标使用 Rust 1.101.0，编译器修订和每个输入的摘要见[审核基线](../resources/legal/reviewed/inputs.json)。原有 333 项输入增加了 rust-std、addr2line、gimli、hashbrown 和 rustc-demangle 的五条独立记录。签名前核对 Vite 输出的声明文本与包内全文，Mach-O 中核对前端资源文件名。
+
+1. 使用锁定的 pnpm 软件包和已缓存的 Cargo 目标依赖。执行 `pnpm legal:check` 做离线输入核对，执行 `node scripts/beta-legal.mjs <全新目录>` 生成正式材料并与已审核内容比对。正式生成不更新基线。
+2. 改动依赖、版本、工具链、图标或授权时，在仓库外或忽略的临时目录执行 `pnpm legal:propose <全新目录>`。提议目录仅供比对，不能用作签名输入。逐项核对来源、版本、许可证选择、版权、同版源码和新增义务，检查 SBOM 增删及来源。根据运行平台与功能特性，更新 `scripts/legal-policy.mjs` 的标准库映射及原始许可。不得把新增条目直接视作已授权。
+3. 经复核再把候选目录的 `inputs.json`、`sbom.sha256`、`THIRD-PARTY-NOTICES.txt` 一起更新到 `resources/legal/reviewed/`。保留上游文本的原始字节和换行。执行 `FOLDERWEAVE_BETA_LEGAL_TEST_DIR="$PWD/.local/legal-test" node --test tests/beta-legal.test.mjs tests/legal-policy.test.mjs`，确认源码摘要、损坏拒绝及新旧文本一致。临时目录由执行者清理。
+4. GitHub 预检核对输入，arm64 签名任务另外锁定 rustc 修订，先运行生成测试，再核对实际应用的动态库、二进制内的 Rust 来源标记、前端资源和离线许可分块。未审核输入或缺失材料将阻断签名。公证后还要核对安装镜像内的签名、票据和整个 Legal 目录。上述检查不代替人工核实授权或完整链接图。未覆盖的平台需另建对应材料。
+5. 发布前重新检查所有待核实项。内部候选与常规 Apple 芯片签名均须核验随包材料。本轮签名成功不会自动发布。生成器的 Evidence gaps 保留上游未明确之处和清单覆盖范围，不能仅凭测试通过宣布权利完整。
+
 ### 复核记录
+
+- Rust 标准库采用 [Rust 编译器固定修订](https://github.com/rust-lang/rust/blob/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/Cargo.lock)对应的锁文件。rust-std 采用对应修订 LICENSE-MIT，addr2line 0.27.1、gimli 0.34.0、hashbrown 0.17.1 采用各自同版上游 LICENSE-MIT，rustc-demangle 0.1.28 采用本机 Rust 1.100.1 COPYRIGHT-library.html 中同组件同版本的 MIT 文本。更新版本须重新比对来源和文件。
 
 - selectors 0.41.0 的 Cargo 归档与 [Stylo 锁定修订的源码头](https://github.com/servo/stylo/blob/34d25f741765a0bdb894f8271852e633299352d8/selectors/lib.rs)均指向 MPL 2.0。生成器检查版本、修订和源码头，随包附完整许可与同版源码归档。
 - [拼音表上游说明](https://github.com/mozillazg/pinyin-data/blob/fa9761fff402f8560196b1ba085c437c52b56d7c/README.md)指明五份 Unihan 表来自 Unicode 16.0.0，已补入 [Unicode 许可原文](../resources/legal/pinyin-data/UNICODE-LICENSE.txt)，来源为 [Unicode 官方许可](https://www.unicode.org/license.txt)。另外六张表包括校订、私用区、非统一汉字、日制汉字和常用字读音资料，未找到逐表独立的权利声明。保留上游 MIT 文本和未决项。
 - [Apple SDK 协议](https://www.apple.com/legal/sla/docs/xcode.pdf)对 SDK 的使用与再分发分别约定。候选只交付编译后的程序和清单所列材料，未随附 Apple SDK。未找到能直接解决 objc2 作者所述派生绑定问题的专项声明。公证通过也不能作为许可结论。
-- 现用图标可追溯到 Git 提交 `75b4b52`，拖拽安装背景可追溯到 `4411f1d`。仓库历史只能证明引入记录。仍需核对原始素材授权。
+- 现用图标可追溯到 Git 提交 `75b4b52`，拖拽安装背景可追溯到 `4411f1d`。7 个图标已匹配项目的 A 方案设计交付件。2026-12-27 项目方确认安装镜像背景为项目制作或生成，可随项目分发。
 
 ### 清单与随包材料
 
-- 离线入口为 `node scripts/beta-legal.mjs <尚不存在的输出目录>`。使用最终锁、目标平台、custom-protocol 特性及缓存。普通依赖和构建依赖合并统计，共 323 个外部 Rust 包、两个工作区库，另列主程序。这个范围大于最终链接进可执行文件的代码范围。
+- 离线入口为 `node scripts/beta-legal.mjs <尚不存在的输出目录>`。使用最终锁、目标平台、custom-protocol 特性及缓存。普通依赖和构建依赖合并统计，共 323 个外部 Rust 包、两个工作区库，另列主程序。另有 5 项标准库来源补充记录。这个范围大于最终链接进可执行文件的代码范围。
 - 前端生产依赖包括 @tauri-apps/api、React、React DOM、scheduler、lucide-react，另列 Vite 注入的 modulepreload 运行时代码。保留 Lucide ISC 和 Feather MIT。分别记录 SQLite 3.50.2、pinyin-data 0.15.0。
 - 应用内 `Contents/Resources/Legal/` 提供 LICENSE、NOTICE、THIRD-PARTY-NOTICES.txt、CycloneDX 格式 sbom.json 和 sources/。后者提供 option-ext、cssparser、cssparser-macros、dtoa-short、selectors 的同版 Cargo 源码包，可用 tar 解开，散列按 Cargo.lock 核验。覆盖构建期依赖不代表五个包全部链接进成品。
 - 13 个 objc2 相关包对应的五个锁定修订提供相同的[上游声明](../resources/legal/objc2/LICENSE.md)，SHA-256 为 `7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54`。原文说明 Apple SDK 派生代码的分发存在不确定性，仍需核实对外分发条件及版权声明。保留归档与上游表达式差异，不将作者名擅自改为版权行。
 - 拼音数据按 [v0.15.0 上游修订](https://github.com/mozillazg/pinyin-data/tree/fa9761fff402f8560196b1ba085c437c52b56d7c) 比对，pinyin.txt 与依赖内文件逐字节一致。[本地许可副本](../resources/legal/pinyin-data/NOTICE.txt) 含数据和许可摘要。上游[合并脚本](https://github.com/mozillazg/pinyin-data/blob/fa9761fff402f8560196b1ba085c437c52b56d7c/merge_unihan.py)直接读取 11 张表，其中包括 Unihan 派生数据，未直接读取同仓库的 zdic.txt 和 cc_cedict.txt。项目级 MIT 声明已经收录，其他输入的独立归属见上文。
-- 复核采用配套许可文本的项目，以候选 SBOM 和通知中的 Evidence gaps 及固定上游修订为准。项目图标沿用原资源，DMG 背景来自 `resources/macos/dmg-background.png`，对外前需核实原始授权记录。品牌评审稿不进入发布包。
+- 复核采用配套许可文本的项目，以候选 SBOM 和通知中的 Evidence gaps 及固定上游修订为准。项目图标沿用原资源，DMG 背景来自 `resources/macos/dmg-background.png`，来源记录见上文。品牌评审稿不进入发布包。
 - 完成补证后重新生成安装包、摘要和通知，复核实际二进制与前端生成代码。缺少可核实的许可材料时保留内部候选。
 
 <details>

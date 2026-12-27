@@ -70,7 +70,7 @@ jobs:
           pnpm test:contribution
           pnpm test:preview
           pnpm test:volume
-          node --test tests/v1-redlines.test.mjs tests/release-workflow.test.mjs
+          node --test tests/v1-redlines.test.mjs tests/release-workflow.test.mjs tests/legal-policy.test.mjs
 
       - name: Frontend tests and production bundle
         run: |
@@ -103,19 +103,25 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin
+      - name: Install reviewed Rust toolchain
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./resources/legal/reviewed/inputs.json').compiler.version")"
+          rustup toolchain install "$version" --profile minimal --target aarch64-apple-darwin
+          echo "RUSTUP_TOOLCHAIN=$version" >> "$GITHUB_ENV"
       - name: Build arm64 and embed locked legal materials
         run: |
           set -euo pipefail
+          test "$(rustc -vV | awk '/^commit-hash:/ {print $2}')" = "$(node -p "require('./resources/legal/reviewed/inputs.json').compiler.commit")"
           pnpm install --frozen-lockfile
           cargo fetch --locked --target aarch64-apple-darwin
           export CARGO_NET_OFFLINE=true
+          FOLDERWEAVE_BETA_LEGAL_TEST_DIR="$RUNNER_TEMP/legal-tests" node --test tests/beta-legal.test.mjs
           export CARGO_ENCODED_RUSTFLAGS="$(node --input-type=module -e 'import { betaBuildEnv } from "./scripts/installer-macos.mjs"; process.stdout.write(betaBuildEnv("target").CARGO_ENCODED_RUSTFLAGS)')"
           pnpm --dir desktop tauri build --bundles app --ci --no-sign --target aarch64-apple-darwin -- --locked
           test "$(lipo -archs "$APP/Contents/MacOS/folderweave")" = arm64
           node scripts/beta-legal.mjs "$APP/Contents/Resources/Legal"
+          node scripts/check-legal-bundle.mjs "$APP"
           node --input-type=module -e 'import { verifyBuildPaths } from "./scripts/installer-macos.mjs"; import { readFileSync } from "node:fs"; verifyBuildPaths(readFileSync(process.env.APP + "/Contents/MacOS/folderweave"), process.env, "target")'
       - name: Require Developer ID and notarize both artifacts
         env:
@@ -181,6 +187,13 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
+      - name: Pin reviewed Apple Silicon toolchain
+        if: matrix.arch == 'arm64'
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./resources/legal/reviewed/inputs.json').compiler.version")"
+          rustup toolchain install "$version" --profile minimal --target aarch64-apple-darwin
+          echo "RUSTUP_TOOLCHAIN=$version" >> "$GITHUB_ENV"
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
         with:
@@ -201,6 +214,15 @@ jobs:
 
       - name: Build Tauri macOS app bundle (${{ matrix.arch }})
         run: pnpm --dir desktop tauri build --bundles app --ci --no-sign --target ${{ matrix.target }} -- --locked
+
+      - name: Verify Apple Silicon notices before signing
+        if: matrix.arch == 'arm64'
+        run: |
+          set -euo pipefail
+          app=target/aarch64-apple-darwin/release/bundle/macos/FolderWeave.app
+          cargo fetch --locked --target aarch64-apple-darwin
+          node scripts/beta-legal.mjs "$app/Contents/Resources/Legal"
+          node scripts/check-legal-bundle.mjs "$app"
 
       - name: Sign, notarize, staple and package DMG & updater tarball (${{ matrix.arch }})
         env:

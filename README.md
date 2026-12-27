@@ -49,4 +49,4 @@
 
 织档采用 [Apache License 2.0](LICENSE) 开源。桌面应用基于 [Tauri](https://github.com/tauri-apps/tauri)、[Rust](https://github.com/rust-lang/rust) 和 [React](https://github.com/facebook/react) 构建，使用 [SQLite](https://www.sqlite.org/) 存储本地数据，界面图标来自 [Lucide](https://github.com/lucide-icons/lucide)。
 
-感谢这些项目的维护者和贡献者。第三方组件保留各自的许可与版权声明，详见[项目声明](NOTICE)和[第三方组件许可](docs/license-audit.md)。
+感谢这些项目的维护者和贡献者。第三方组件保留各自的许可与版权声明，详见[项目声明](NOTICE)和[第三方组件许可](THIRD_PARTY_NOTICES.md)。

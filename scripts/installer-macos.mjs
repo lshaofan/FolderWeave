@@ -1,3 +1,4 @@
+import { compiler, requireReviewedCompiler, verifyBundle } from "./legal-policy.mjs";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { spawn, spawnSync } from "node:child_process";
@@ -94,6 +95,8 @@ function inspect(app, expectedArch, target) {
       if (!entry.isFile() || !entry.size) throw new Error("缺少发布声明 " + file);
     }
     verifyBetaSources(legal, version);
+    verifyBundle(legal);
+    if (!readFileSync(executable).includes(compiler.commit)) throw Error("程序未匹配已审核的 Rust 编译器");
   }
   return { version, executable };
 }
@@ -249,7 +252,8 @@ export function macBuildPlan(args) {
 }
 
 function build({ arches, output }) {
-  const host = /^host: (\S+)$/m.exec(run("rustc", ["-vV"]))?.[1];
+  const rustc = run("rustc", ["-vV"]);
+  const host = /^host: (\S+)$/m.exec(rustc)?.[1];
   const metadata = JSON.parse(run("cargo", ["metadata", "--no-deps", "--locked", "--offline", "--format-version", "1"]));
   for (const arch of arches) {
     const { target } = architectures[arch];
@@ -257,6 +261,7 @@ function build({ arches, output }) {
     const targetArgs = target === host ? [] : ["--target", target];
     const beta = metadata.packages.some(pkg => pkg.name === "folderweave" && pkg.version === "0.2.0-beta.1");
     if (beta && (arches.length !== 1 || arch !== "arm64")) throw new Error("本轮仅构建 Apple Silicon");
+    if (beta) requireReviewedCompiler(rustc);
     const scratch = beta ? mkdtempSync(join(root, "desktop", "src-tauri", ".beta-legal-")) : null;
     try {
       const config = [];
@@ -278,7 +283,9 @@ function build({ arches, output }) {
       if (scratch) rmSync(scratch, { recursive: true });
     }
     const targetDirectory = target === host ? metadata.target_directory : join(metadata.target_directory, target);
-    pack(arch, join(targetDirectory, "release", "bundle", "macos", "FolderWeave.app"), output, metadata.target_directory);
+    const app = join(targetDirectory, "release", "bundle", "macos", "FolderWeave.app");
+    if (beta) run(process.execPath, ["scripts/check-legal-bundle.mjs", app], { stdio: "inherit" });
+    pack(arch, app, output, metadata.target_directory);
   }
   ensureBuildSpace();
 }

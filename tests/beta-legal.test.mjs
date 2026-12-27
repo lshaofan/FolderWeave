@@ -12,7 +12,7 @@ const script = join(root, "scripts", "beta-legal.mjs");
 
 test("Beta Legal 生成离线依赖清单、真实声明和精确 MPL 源码", {
   skip: !process.env.FOLDERWEAVE_BETA_LEGAL_TEST_DIR,
-}, () => {
+}, async () => {
   const trial = process.env.FOLDERWEAVE_BETA_LEGAL_TEST_DIR;
   mkdirSync(trial, { recursive: true });
   const output = join(mkdtempSync(join(trial, "test-")), "Legal");
@@ -26,10 +26,17 @@ test("Beta Legal 生成离线依赖清单、真实声明和精确 MPL 源码", {
   assert.deepEqual(readFileSync(join(output, "NOTICE")), readFileSync(join(root, "NOTICE")));
   const sbomText = readFileSync(join(output, "sbom.json"), "utf8");
   const sbom = JSON.parse(sbomText);
-  assert.equal(sbom.metadata.component.version, "0.2.0-beta.1");
+  assert.equal(sbom.metadata.component.version, JSON.parse(readFileSync(join(root, "package.json"))).version);
   const byName = new Map(sbom.components.map((component) => [component.name, component]));
   for (const name of ["@tauri-apps/api", "lucide-react", "react", "react-dom", "scheduler", "ring", "zopfli", "libsqlite3-sys", "pinyin-data", "SQLite"]) {
     assert.ok(byName.has(name), name);
+  }
+  for (const [name, version] of [["rust-std", "1.101.0"], ["addr2line", "0.27.1"], ["gimli", "0.34.0"],
+    ["hashbrown", "0.17.1"], ["rustc-demangle", "0.1.28"]]) {
+    const entry = sbom.components.find(c => c.name === name && c.version === version);
+    assert.ok(entry, name);
+    assert.equal(entry.licenses[0].expression, "MIT");
+    assert.ok(entry.properties.some(p => p.value.includes("Rust standard library")));
   }
   const vite = byName.get("vite");
   assert.equal(vite.version, "7.3.8");
@@ -65,6 +72,11 @@ test("Beta Legal 生成离线依赖清单、真实声明和精确 MPL 源码", {
   }
   const objc2License = readFileSync(join(root, "resources", "legal", "objc2", "LICENSE.md"), "utf8");
   assert.ok(notices.includes(objc2License));
+  for (const marker of ["Copyright (c) 2014 Alex Crichton", "Copyright (c) The Rust Project Contributors",
+      "GBK_PUA.txt", "kanji.txt", "dmg-background.png", "kMandarin_8105.txt", "Rust standard library"]) {
+    assert.ok(notices.includes(marker), marker);
+  }
+  assert.equal(notices, readFileSync(join(root, "resources/legal/reviewed/THIRD-PARTY-NOTICES.txt"), "utf8"));
   assert.equal(notices.split(objc2License).length, 2);
   const pinyinResource = join(root, "resources", "legal", "pinyin-data", "NOTICE.txt");
   assert.ok(existsSync(pinyinResource));
@@ -91,6 +103,15 @@ test("Beta Legal 生成离线依赖清单、真实声明和精确 MPL 源码", {
   assert.match(repeated.stderr, /已存在/);
   assert.equal(readFileSync(join(output, "sbom.json"), "utf8"), sbomText);
   verifyBetaSources(output, sbom.metadata.component.version);
+  const { verifyBundle } = await import("../scripts/legal-policy.mjs");
+  for (const file of ["sbom.json", "THIRD-PARTY-NOTICES.txt", "NOTICE", "LICENSE"]) {
+    const path = join(output, file);
+    const bytes = readFileSync(path);
+    writeFileSync(path, Buffer.concat([bytes, Buffer.from("x")]));
+    assert.throws(() => verifyBundle(output), /声明|SBOM/);
+    writeFileSync(path, bytes);
+  }
+  verifyBundle(output);
   const source = join(output, "sources", readdirSync(join(output, "sources"))[0]);
   const tampered = readFileSync(source);
   tampered[0] ^= 1;

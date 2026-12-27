@@ -1,0 +1,12 @@
+FolderWeave application assets
+
+The application icons (including icon.icns, icon.ico and tray-macos.png)
+and resources/macos/dmg-background.png are project assets. The project
+owner confirmed that the installer background was created for the project
+and may be distributed with it. The seven icons match the project's
+original design deliverables. See the project's LICENSE and NOTICE.
+This statement does not grant trademark rights.
+
+Interface icons from lucide-react and Feather are covered separately by
+their respective notices below. System fonts and the macOS SDK are not
+bundled with FolderWeave.

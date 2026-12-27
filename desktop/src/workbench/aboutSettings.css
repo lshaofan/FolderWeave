@@ -1,0 +1,152 @@
+.folderweave-about.hub-settings-section {
+  gap: 24px;
+}
+
+.folderweave-about-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  height: auto;
+  padding: 0;
+}
+
+.folderweave-about-header h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.folderweave-about .hub-btn {
+  justify-self: start;
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.folderweave-about .hub-btn svg {
+  flex-shrink: 0;
+}
+
+.folderweave-about p {
+  margin: 0;
+  max-inline-size: 65ch;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.folderweave-about .folderweave-about-version {
+  margin-block-start: 2px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.folderweave-about-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding-block-start: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.folderweave-about-group h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.folderweave-about-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.folderweave-about-field .hub-input {
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.folderweave-about-address {
+  max-inline-size: 27rem;
+  margin-block: 4px 8px;
+}
+
+.folderweave-about-disclosure > summary,
+.folderweave-about-full > summary {
+  padding: 8px;
+  border-radius: var(--hub-radius-sm);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.folderweave-about-disclosure > summary:hover,
+.folderweave-about-full > summary:hover {
+  background: var(--hover);
+}
+
+.folderweave-about-disclosure > summary:focus-visible,
+.folderweave-about-full > summary:focus-visible,
+.folderweave-about-document:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.folderweave-about-disclosure > p,
+.folderweave-about-notice-body {
+  margin-block-start: 8px;
+}
+
+.folderweave-about-disclosure > [role='alert'] {
+  color: var(--danger);
+}
+
+.folderweave-about-notice-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.folderweave-about-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.folderweave-about .folderweave-about-match-count {
+  font-size: 12px;
+}
+
+.folderweave-about-document {
+  max-block-size: min(26rem, 55vh);
+  margin: 4px 0 0;
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--hub-radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: 12px / 1.6 ui-monospace, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+@container (max-width: 400px) {
+  .folderweave-about-header {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .folderweave-about-header .hub-btn {
+    grid-column: 1 / -1;
+  }
+
+  .folderweave-about-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

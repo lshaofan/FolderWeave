@@ -76,6 +76,53 @@ it('moves stages by their identity and edits the chosen default progress', () =>
   })
 })
 
+it('shows the running version, local privacy and copyable project address in Chinese', () => {
+  const { onOpenLegacySuite } = settings('diagnosticsAbout', { language: 'zh', currentVersion: '2.7.1-test.9' })
+  expect(screen.getByRole('heading', { name: '关于织档' })).toBeTruthy()
+  expect(screen.getByText('版本 2.7.1-test.9')).toBeTruthy()
+  expect(screen.getByText(/文件和项目资料都在本地处理/)).toBeTruthy()
+  const address = screen.getByRole<HTMLInputElement>('textbox', { name: '项目地址' })
+  expect(address.value).toBe('https://github.com/lshaofan/FolderWeave')
+  expect(address.readOnly).toBe(true)
+  fireEvent.focus(address)
+  expect([address.selectionStart, address.selectionEnd]).toEqual([0, address.value.length])
+  expect(document.querySelector('.folderweave-about a[href]')).toBeNull()
+  expect(screen.getByText(/TERMS AND CONDITIONS FOR USE, REPRODUCTION/)).toBeTruthy()
+  expect(screen.getByText(/trademarks or original brand assets/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '打开脱敏诊断' }))
+  expect(onOpenLegacySuite).toHaveBeenCalledWith('platform')
+  fireEvent.click(screen.getByRole('button', { name: '检查软件更新' }))
+  expect(screen.getByRole('button', { name: '软件更新', current: 'page' })).toBeTruthy()
+})
+
+it('loads offline notices when expanded and locates license text by component', async () => {
+  settings('diagnosticsAbout', { currentVersion: '2.7.1-test.9' })
+  expect(screen.queryByRole('searchbox')).toBeNull()
+  fireEvent.click(screen.getByText('Third-party licenses and notices', { selector: 'summary' }))
+  const search = await screen.findByRole('searchbox', { name: 'Search components or licenses' })
+  expect(screen.getByText(/^FolderWeave \S+ — third-party notices for aarch64-apple-darwin$/)).toBeTruthy()
+  expect(screen.queryByText(/^FolderWeave 2\.7\.1-test\.9 — third-party notices/)).toBeNull()
+  fireEvent.change(search, { target: { value: 'npm/react@' } })
+  expect(screen.getByRole('option', { name: /^npm\/react@/ })).toBeTruthy()
+  expect(screen.queryByRole('option', { name: /^npm\/react-dom@/ })).toBeNull()
+  const component = screen.getByRole('region', { name: 'Component license and notices' })
+  expect(component.textContent).toContain('===== notice-')
+  expect(component.textContent).toContain('Permission is hereby granted')
+  expect(component.querySelector('a[href]')).toBeNull()
+
+  fireEvent.change(search, { target: { value: 'cargo/selectors@' } })
+  expect(screen.getByRole('region', { name: 'Component license and notices' }).textContent).toContain('Mozilla Public License Version 2.0')
+
+  fireEvent.change(search, { target: { value: 'missing_component_123456' } })
+  expect(screen.getByRole('combobox', { name: 'Component' })).toHaveProperty('disabled', true)
+  expect(screen.getByRole('status').textContent).toBe('No matching components')
+  expect(screen.queryByRole('region', { name: 'Component license and notices' })).toBeNull()
+  expect(screen.queryByRole('region', { name: 'Full third-party notices' })).toBeNull()
+  fireEvent.click(screen.getByText('Full third-party notices', { selector: 'summary' }))
+  expect((await screen.findByRole('region', { name: 'Full third-party notices' })).textContent)
+    .toMatch(/^FolderWeave .*third-party notices for /)
+})
+
 it.each(['HANDOFF_BASE_MISMATCH', 'HANDOFF_CHECKSUM', 'TRANSFER_RESTORE_CONFLICT'])(
   'shows the applicable local backup recovery instructions for %s', async code => {
     const state = createDefaultHubState('s')
