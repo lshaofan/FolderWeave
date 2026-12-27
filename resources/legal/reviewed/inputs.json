@@ -4,7 +4,7 @@
     "commit": "4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25"
   },
   "files": {
-    "Cargo.lock": "506bb74cee12a8f50dd53daa66a8b820dd2755e1a833563157018fb5cfb248d8",
+    "Cargo.lock": "c0f02d242b0bda8cb9601bd2e061cb4cdef1e2d8878f78db953c60bed5f3d9f0",
     "LICENSE": "050754eb4f59aeedc9b4379f5d8b3bdee224f328b97abbb23cba0ce984131126",
     "NOTICE": "c9a58620279142c6bb366616a1f4c651acf2882beb4abf918835de6976e571d7",
     "crates/weave-app/data/unihan-pinyin-16.0.0.bin": "869655b404cf1d8173609bb0d05b87e6c84244956e4051f196733aba7fb183a5",
