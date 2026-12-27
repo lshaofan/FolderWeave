@@ -1,7 +1,9 @@
 //! D11 图片相册与 EXIF/GPS 隐私保护、D12 本地影音容器头探测与时间码区间校验（Q47、Q142）。
 //! 纯离线二进制头解析：默认隐藏 GPS 坐标（`show_gps: false`），绝无联网、人脸识别或在线地理编码。
 
+mod duration;
 pub use crate::PreviewFormatError;
+pub use duration::checked_duration_ms;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -126,7 +128,7 @@ pub fn inspect_image_header(bytes: &[u8]) -> Result<ImageMetadata, PreviewFormat
         return parse_png_header(bytes);
     }
     if bytes.len() >= 2 && bytes[0] == 0xFF && bytes[1] == 0xD8 {
-        return parse_jpeg_header(bytes);
+        return parse_jpeg_header(bytes, false);
     }
     if bytes.len() >= 6 && (bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")) {
         return parse_gif_header(bytes);
@@ -266,7 +268,45 @@ fn parse_webp_header(bytes: &[u8]) -> Result<ImageMetadata, PreviewFormatError> 
     })
 }
 
-fn parse_jpeg_header(bytes: &[u8]) -> Result<ImageMetadata, PreviewFormatError> {
+/// 批量改名只接受 JPEG ExifIFD 的原始拍摄日。不解析 GPS，不回退到 IFD0 修改时间。
+pub fn jpeg_original_date(bytes: &[u8]) -> Option<String> {
+    if !bytes.starts_with(&[0xff, 0xd8]) || bytes.len() > 512 * 1024 {
+        return None;
+    }
+    let value = parse_jpeg_header(bytes, true).ok()?.captured_at?;
+    let b = value.as_bytes();
+    if b.len() != 19
+        || !b.iter().enumerate().all(|(i, v)| match i {
+            4 | 7 | 13 | 16 => *v == b':',
+            10 => *v == b' ',
+            _ => v.is_ascii_digit(),
+        })
+    {
+        return None;
+    }
+    let year = value[..4].parse::<u16>().ok()?;
+    let month = value[5..7].parse::<u8>().ok()?;
+    let day = value[8..10].parse::<u8>().ok()?;
+    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
+    let end = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        1..=12 => 31,
+        _ => return None,
+    };
+    (year > 0
+        && (1..=end).contains(&day)
+        && &value[11..13] < "24"
+        && &value[14..16] < "60"
+        && &value[17..19] < "60")
+        .then(|| value[..10].replace(':', "-"))
+}
+
+fn parse_jpeg_header(
+    bytes: &[u8],
+    original_only: bool,
+) -> Result<ImageMetadata, PreviewFormatError> {
     let mut pos = 2usize;
     let mut width = 0u32;
     let mut height = 0u32;
@@ -319,7 +359,7 @@ fn parse_jpeg_header(bytes: &[u8]) -> Result<ImageMetadata, PreviewFormatError> 
             height = u16::from_be_bytes([payload[1], payload[2]]) as u32;
             width = u16::from_be_bytes([payload[3], payload[4]]) as u32;
         } else if marker == 0xE1 && payload.starts_with(b"Exif\0\0") {
-            parse_tiff_exif(&payload[6..], &mut exif);
+            parse_tiff_exif(&payload[6..], &mut exif, original_only);
         }
 
         pos += seg_len;
@@ -351,7 +391,7 @@ struct ExifFields {
     gps: Option<GpsCoordinates>,
 }
 
-fn parse_tiff_exif(tiff: &[u8], out: &mut ExifFields) {
+fn parse_tiff_exif(tiff: &[u8], out: &mut ExifFields, original_only: bool) {
     if tiff.len() < 8 {
         return;
     }
@@ -373,6 +413,9 @@ fn parse_tiff_exif(tiff: &[u8], out: &mut ExifFields) {
     let mut fallback_datetime = None;
 
     for entry in parse_ifd_entries(tiff, ifd0_offset, little_endian) {
+        if original_only && entry.tag != 0x8769 {
+            continue;
+        }
         match entry.tag {
             0x0112 => {
                 // Orientation
@@ -387,6 +430,9 @@ fn parse_tiff_exif(tiff: &[u8], out: &mut ExifFields) {
                 }
             }
             0x8769 => {
+                if original_only && (entry.field_type != 4 || entry.count != 1) {
+                    continue;
+                }
                 // ExifIFDPointer
                 exif_ifd_offset = entry.read_u32_value(little_endian).map(|v| v as usize);
             }
@@ -402,11 +448,17 @@ fn parse_tiff_exif(tiff: &[u8], out: &mut ExifFields) {
     if let Some(offset) = exif_ifd_offset {
         for entry in parse_ifd_entries(tiff, offset, little_endian) {
             if entry.tag == 0x9003 {
+                if original_only && entry.count != 20 {
+                    continue;
+                }
                 if let Some(dt) = entry.read_ascii_value(tiff) {
                     out.captured_at = Some(dt);
                 }
             }
         }
+    }
+    if original_only {
+        return;
     }
     if out.captured_at.is_none() {
         out.captured_at = fallback_datetime;
@@ -993,6 +1045,27 @@ mod tests {
         out
     }
 
+    #[test]
+    fn rename_date_only_uses_valid_original_not_datetime_or_gps() {
+        let date = |value: &[u8]| {
+            let mut bytes = b"\xff\xd8\xff\xe1\x00HExif\0\0II*\0\x08\0\0\0\x01\0\x69\x87\x04\0\x01\0\0\0\x1a\0\0\0\0\0\0\0\x01\0\x03\x90\x02\0\x14\0\0\0\x2c\0\0\0\0\0\0\0".to_vec();
+            bytes.extend_from_slice(value);
+            bytes.extend_from_slice(b"\xff\xc0\0\x0b\x08\0\x08\0\x08\x01\x01\x11\0\xff\xd9");
+            jpeg_original_date(&bytes)
+        };
+        assert_eq!(
+            date(b"2024:02:29 00:15:59\0").as_deref(),
+            Some("2024-02-29")
+        );
+        assert_eq!(date(b"2025:02:29 00:15:59\0"), None);
+        assert_eq!(date(b"2024:04:31 00:15:59\0"), None);
+        assert_eq!(date(b"2024:02:29 24:15:59\0"), None);
+        assert_eq!(
+            jpeg_original_date(&build_jpeg_with_exif_gps(320, 240)),
+            None
+        );
+    }
+
     fn build_jpeg_with_exif_gps(width: u16, height: u16) -> Vec<u8> {
         // 构造真实小端 TIFF EXIF：IFD0 (Orientation + DateTime + GPSInfoIFDPointer) + GPS IFD
         let mut tiff = Vec::new();
@@ -1215,6 +1288,16 @@ mod tests {
         assert!(revealed.items[1].gps.is_none());
     }
 
+    #[test]
+    fn verified_pcm_duration_requires_complete_sample_frames() {
+        let mut wav = build_wav(48_000, 2, 16, 1);
+        let check = |bytes: &[u8]| checked_duration_ms(&mut std::io::Cursor::new(bytes), || true);
+        assert_eq!(check(&wav), None);
+        wav.resize(44 + 48_000 * 4, 0);
+        assert_eq!(check(&wav), Some(1000));
+        wav[28] = 1;
+        assert_eq!(check(&wav), None);
+    }
     #[test]
     fn probes_wav_mp4_webm_mp3_headers_and_validates_timecodes() {
         let wav = build_wav(48_000, 2, 16, 5);

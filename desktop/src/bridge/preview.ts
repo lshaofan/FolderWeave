@@ -50,6 +50,7 @@ export type CopyTargetResult = {
   version: 1
   kind: CopyTargetKind
   value: string
+  copied?: boolean
 }
 
 const version = 1
@@ -103,5 +104,10 @@ export async function formatCopyTarget(
     recordId,
     kind,
   })
-  return assertVersion(reply)
+  const copy = assertVersion(reply)
+  if (copy.kind !== kind || typeof copy.value !== 'string' ||
+      (kind === 'fullPath' && (copy.copied !== true || copy.value !== ''))) {
+    throw { code: 'UNSUPPORTED_VERSION' }
+  }
+  return copy
 }

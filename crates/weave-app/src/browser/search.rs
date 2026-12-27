@@ -429,7 +429,12 @@ mod tests {
         let session = store.current().unwrap().session;
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("样本.png");
-        fs::write(&file, b"image").unwrap();
+        let create = || fs::write(&file, b"image").unwrap();
+        // 等样本写入事件送达再建立目录基线，后续换件仍由真实监听器识别。
+        #[cfg(target_os = "macos")]
+        crate::browser::catalog::test_fs_events::after_create_write(&file, create);
+        #[cfg(not(target_os = "macos"))]
+        create();
         let (browser, _) = Browser::open(dir.path()).unwrap();
         let mut catalog = Catalog::default();
         let scanned = catalog

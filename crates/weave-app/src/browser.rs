@@ -1,8 +1,10 @@
 //! 宿主只传入系统选择的根。目录项的展示名不用于访问文件系统。
 pub mod catalog;
 mod compare;
+pub mod directory;
 pub mod graph;
 mod ignore_rules;
+pub mod library;
 pub mod search;
 use ignore_rules::Filter;
 pub use ignore_rules::{IgnoreEdit, IgnoreError, IgnoreView};
@@ -11,6 +13,8 @@ mod repository;
 pub use crate::git::Status as GitStatus;
 use cap_fs_ext::{DirEntryExt, DirExt, MetadataExt};
 use cap_std::fs::{Dir, DirEntry, Metadata, ReadDir};
+pub use project_root::export::{ContactOutput, OutputFailure};
+pub use project_root::transfer::{DeliveryFailure, PackageProof, TransferDir, TransferStamp};
 pub use project_root::AuthorizedRoot;
 pub(crate) use project_root::{administration_root, allows_project_write};
 use repository::{Grant, Probe};
@@ -202,6 +206,10 @@ fn is_link(metadata: &Metadata) -> bool {
 
 // 本机持久映射只接受上次存下的绝对路径。重新打开时逐级拒绝链接和重解析点。
 pub(crate) fn open_saved_dir(path: &Path) -> Result<Dir, BrowseError> {
+    open_saved_dir_checked(path, administration_root)
+}
+
+fn open_saved_dir_checked(path: &Path, blocked: impl Fn(&Dir) -> bool) -> Result<Dir, BrowseError> {
     use std::path::Component;
     if !path.is_absolute() || path.iter().any(is_private) {
         return Err(BrowseError::AccessDenied);
@@ -217,7 +225,7 @@ pub(crate) fn open_saved_dir(path: &Path) -> Result<Dir, BrowseError> {
     }
     let mut dir = Dir::open_ambient_dir(&prefix, cap_std::ambient_authority())?;
     for part in components {
-        if administration_root(&dir) {
+        if blocked(&dir) {
             return Err(BrowseError::AccessDenied);
         }
         let Component::Normal(name) = part else {
@@ -305,7 +313,29 @@ impl Browser {
         } else {
             open_root(path)?
         };
-        let mut browser = Self {
+        Self::open_granted(path, root, expected)
+    }
+
+    /// 工作台的只读授权也可重开。用同一个句柄先核身份，再生成首屏。
+    pub fn open_verified(path: &Path, expected: &str) -> Result<(Self, FolderPage), BrowseError> {
+        let root = open_root(path)?;
+        if project_root::root_identity(&root, &root.dir_metadata()?).0 != expected {
+            return Err(BrowseError::StalePage);
+        }
+        Self::open_granted(path, root, None)
+    }
+
+    /// 后台授权目录扫描只建立根句柄，不读取首屏或触发 Git 工作区状态计算。
+    pub fn scan_verified(path: &Path, expected: &str) -> Result<Self, BrowseError> {
+        let root = open_root(path)?;
+        if project_root::root_identity(&root, &root.dir_metadata()?).0 != expected {
+            return Err(BrowseError::StalePage);
+        }
+        Ok(Self::unlisted(path, root))
+    }
+
+    fn unlisted(path: &Path, root: Dir) -> Self {
+        Self {
             temporary: Default::default(),
             filter: Filter::default(),
             can_authorize: false,
@@ -326,7 +356,15 @@ impl Browser {
             page: 0,
             listing: None,
             has_next: false,
-        };
+        }
+    }
+
+    fn open_granted(
+        path: &Path,
+        root: Dir,
+        expected: Option<&str>,
+    ) -> Result<(Self, FolderPage), BrowseError> {
+        let mut browser = Self::unlisted(path, root);
         if let Some(expected) = expected {
             let saved = browser.rules_root()?;
             if !saved.writable || saved.key != expected || path.canonicalize()? != path {

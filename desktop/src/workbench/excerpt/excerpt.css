@@ -1,0 +1,212 @@
+.excerpt-panel {
+  width: min(860px, calc(100vw - 40px));
+  max-height: calc(100dvh - 40px);
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+  color: var(--text);
+  background: var(--surface);
+  font-size: 13px;
+}
+.excerpt-panel[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.excerpt-panel::backdrop {
+  background: color-mix(in srgb, var(--text) 20%, transparent);
+}
+.excerpt-panel .hub-btn {
+  border-color: var(--line);
+  border-radius: 7px;
+}
+.excerpt-panel .hub-btn:not(.hub-btn--primary) {
+  background: var(--surface);
+}
+.excerpt-panel .hub-btn:not(.hub-btn--primary):hover {
+  background: var(--shell);
+}
+.excerpt-panel .hub-btn:disabled {
+  color: var(--muted);
+  background: var(--shell);
+  border-color: var(--line);
+  opacity: 1;
+}
+.excerpt-panel small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.excerpt-panel p {
+  margin: 0;
+}
+.excerpt-panel [role='alert'] {
+  color: var(--danger);
+}
+.excerpt-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.excerpt-line strong {
+  flex: 1;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.excerpt-line span {
+  overflow-wrap: anywhere;
+}
+.excerpt-panel label {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+}
+.excerpt-panel :is(.hub-input, .hub-select) {
+  color: var(--text);
+  background-color: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 5px;
+  width: 84px;
+}
+.excerpt-panel .hub-select {
+  width: auto;
+  max-width: min(100%, 240px);
+}
+.excerpt-body {
+  overflow: auto;
+  min-height: 0;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.excerpt-body > :is(.excerpt-line, label) {
+  margin-bottom: 10px;
+}
+.excerpt-body pre {
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+}
+.excerpt-image {
+  display: inline-block;
+  position: relative;
+  max-width: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+.excerpt-image img {
+  display: block;
+  max-width: 100%;
+  max-height: 60vh;
+  pointer-events: none;
+}
+.excerpt-image [data-highlight] {
+  position: absolute;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 0 2px var(--accent),
+    inset 0 0 0 3px var(--on-accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.excerpt-grid {
+  overflow: auto;
+  max-height: 55vh;
+}
+.excerpt-grid table {
+  border-spacing: 0;
+  min-width: 100%;
+}
+.excerpt-grid :is(th, td) {
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding: 6px 10px;
+  white-space: pre-wrap;
+  min-width: 44px;
+  max-width: 300px;
+  overflow-wrap: anywhere;
+}
+.excerpt-grid th {
+  background: var(--shell);
+  color: var(--muted);
+  position: sticky;
+}
+.excerpt-grid thead th {
+  top: 0;
+}
+.excerpt-grid tbody th {
+  left: 0;
+}
+.excerpt-grid td {
+  cursor: cell;
+}
+.excerpt-body :is(mark, td[data-highlight]) {
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 25%, var(--surface));
+  box-shadow: inset 0 -2px var(--accent);
+}
+.excerpt-body :is(video, audio) {
+  display: block;
+  width: 100%;
+  max-height: 56vh;
+}
+.excerpt-card {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  font-size: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.excerpt-card strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.excerpt-card small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.excerpt-card img {
+  width: 100%;
+  max-height: 100px;
+  object-fit: contain;
+}
+.excerpt-card .excerpt-text {
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 110px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.excerpt-card .hub-btn {
+  justify-self: start;
+  font-size: 12px;
+}
+.hub-modal-backdrop[data-dragging-page] {
+  opacity: 0;
+  pointer-events: none;
+}
+.hub-modal-backdrop[data-dragging-page] * {
+  pointer-events: none;
+}
+.hub-free-card--knowledge .hub-free-card-action {
+  overflow-wrap: anywhere;
+}
+.excerpt-panel .excerpt-description {
+  display: flex;
+  margin-bottom: 10px;
+  overflow-wrap: anywhere;
+}
+.excerpt-panel .excerpt-description .hub-input {
+  flex: 1;
+  min-width: 120px;
+}
+.excerpt-format {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: normal;
+}

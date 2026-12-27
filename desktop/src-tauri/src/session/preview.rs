@@ -45,6 +45,8 @@ pub struct CopyTargetReply {
     pub version: u32,
     pub kind: CopyKind,
     pub value: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copied: Option<bool>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -187,6 +189,23 @@ impl Desktop {
         record_id: &str,
         kind: CopyKind,
     ) -> Result<CopyTargetReply> {
+        self.preview_copy_with(
+            session,
+            cursor,
+            record_id,
+            kind,
+            workbench_hub::targets::external::copy_preview_path,
+        )
+    }
+
+    fn preview_copy_with(
+        &self,
+        session: &str,
+        cursor: &str,
+        record_id: &str,
+        kind: CopyKind,
+        copy: impl FnOnce(&str) -> Result<()>,
+    ) -> Result<CopyTargetReply> {
         self.review_snapshot(session, cursor, |inner, browser, _| {
             let view = inner.store()?.file_review(session, browser, cursor)?;
             let item = view
@@ -198,10 +217,17 @@ impl Desktop {
                 .store()?
                 .project_scope(session)?
                 .format_copy_for_root(browser, cursor, &item.path, kind)?;
+            let (value, copied) = if kind == CopyKind::FullPath {
+                copy(&value)?;
+                (String::new(), Some(true))
+            } else {
+                (value, None)
+            };
             Ok(CopyTargetReply {
                 version: 1,
                 kind,
                 value,
+                copied,
             })
         })
     }
@@ -321,6 +347,20 @@ mod tests {
             .preview_copy_target(&s1, &page.cursor, id, CopyKind::RelativePath)
             .unwrap();
         assert_eq!(rel.value, "设计/图纸.pdf");
+        let full = host
+            .preview_copy_with(&s1, &page.cursor, id, CopyKind::FullPath, |value| {
+                assert!(Path::new(value).is_absolute());
+                assert_eq!(fs::read(value).unwrap(), b"pdf");
+                Ok(())
+            })
+            .unwrap();
+        assert!(full.value.is_empty());
+        assert_eq!(full.copied, Some(true));
+        assert!(host
+            .preview_copy_with(&s1, &page.cursor, id, CopyKind::FullPath, |_| Err(
+                BrowseError::AccessDenied.into()
+            ))
+            .is_err());
 
         // 项目升级计划：已是 v1，不开启周期备份
         let plan = host.upgrade_plan(&s1, &page.cursor).unwrap();

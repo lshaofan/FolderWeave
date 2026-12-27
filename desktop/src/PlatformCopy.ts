@@ -50,30 +50,25 @@ export type PlatformWords = {
   shortcutsSection: {
     shortcutsTitle: string
     masterToggleLabel: string
-    defaultOffBadge: string
-    enabledBadge: string
-    noKeyloggingBadge: string
-    releaseOnDisableBadge: string
+    shortcutPreviewNote: string
     actions: Record<GlobalShortcutAction, string>
     comboInputLabel: (actionName: string) => string
-    registeredBadge: string
-    releasedBadge: string
+    noConflictBadge: string
+    uncheckedBadge: string
     conflictBadge: string
     duplicateConflictAlert: (combo: string, otherAction: string) => string
     osReservedConflictAlert: (combo: string) => string
     recoverFallbackAction: string
     contextMenuTitle: string
     contextMenuToggleLabel: string
-    reuseInstanceBadge: string
-    zeroResidueBadge: string
-    noBypassDeniedBadge: string
+    menuPreviewNote: string
     platforms: Record<ContextMenuPlatform, string>
     contextActionsTitle: string
     contextActions: Record<ContextMenuAction, string>
     permissionLabel: string
     permissions: Record<ContextMenuPermissionState, string>
-    platformRegisteredBadge: (count: string) => string
-    platformInactiveZeroResidueBadge: string
+    actionPreviewBadge: (count: string) => string
+    previewOffBadge: string
     permissionDeniedAlert: string
   }
   diagnosticsSection: {
@@ -207,12 +202,9 @@ export const platformCopy: Record<PlatformLanguage, PlatformWords> = {
       },
     },
     shortcutsSection: {
-      shortcutsTitle: '全局快捷键',
-      masterToggleLabel: '启用系统级全局快捷键（默认关闭）',
-      defaultOffBadge: '默认关闭',
-      enabledBadge: '已启用',
-      noKeyloggingBadge: '绝不记录无关按键',
-      releaseOnDisableBadge: '关闭即释放全部系统热键',
+      shortcutsTitle: '全局快捷键预览',
+      masterToggleLabel: '检查快捷键冲突',
+      shortcutPreviewNote: '仅本地检查，不注册系统快捷键',
       actions: {
         summon_window: '呼出织档主窗口',
         quick_search: '全局快速检索',
@@ -221,38 +213,36 @@ export const platformCopy: Record<PlatformLanguage, PlatformWords> = {
         inbox: '打开收集箱',
       },
       comboInputLabel: (actionName) => `${actionName} 组合键`,
-      registeredBadge: '已注册',
-      releasedBadge: '已释放',
+      noConflictBadge: '未发现预设冲突',
+      uncheckedBadge: '未检查',
       conflictBadge: '键位冲突',
       duplicateConflictAlert: (combo, otherAction) =>
         `组合键 ${combo} 与「${otherAction}」冲突，请修改或恢复默认键位。`,
       osReservedConflictAlert: (combo) =>
         `组合键 ${combo} 为操作系统保留热键，禁止抢占，请更换或恢复默认键位。`,
       recoverFallbackAction: '恢复默认键位',
-      contextMenuTitle: '系统右键菜单集成',
-      contextMenuToggleLabel: '启用系统文件管理器右键菜单（默认关闭）',
-      reuseInstanceBadge: '触发时复用已有窗口实例',
-      zeroResidueBadge: '关闭或卸载零注册表/扩展残留',
-      noBypassDeniedBadge: '严禁绕过系统拒权',
+      contextMenuTitle: '系统右键菜单预览',
+      contextMenuToggleLabel: '模拟系统右键菜单',
+      menuPreviewNote: '仅预览，不修改系统菜单或权限',
       platforms: {
         windows_explorer: 'Windows 资源管理器',
         macos_finder: 'macOS 访达（Finder）',
       },
-      contextActionsTitle: '注册的 3 项本地动作',
+      contextActionsTitle: '可预览的动作',
       contextActions: {
         open: '在织档中打开',
         preview: '快速预览',
         collect_to_inbox: '收集到收集箱',
       },
-      permissionLabel: '系统集成权限状态',
+      permissionLabel: '模拟授权状态',
       permissions: {
         not_requested: '尚未授权',
         granted: '用户已授权',
         denied: '系统/用户已拒绝',
       },
-      platformRegisteredBadge: (count) => `已注册 ${count} 项动作`,
-      platformInactiveZeroResidueBadge: '未注册 · 零残留',
-      permissionDeniedAlert: '系统或用户已拒绝集成权限：已停止注册且绝不尝试绕过权限边界。',
+      actionPreviewBadge: (count) => `预览 ${count} 项动作`,
+      previewOffBadge: '预览关闭',
+      permissionDeniedAlert: '模拟拒绝授权，菜单动作不可用。',
     },
     diagnosticsSection: {
       title: '本地诊断报告与默认脱敏预览',
@@ -404,12 +394,9 @@ export const platformCopy: Record<PlatformLanguage, PlatformWords> = {
       },
     },
     shortcutsSection: {
-      shortcutsTitle: 'Global Shortcuts',
-      masterToggleLabel: 'Enable system-wide global shortcuts (OFF by default)',
-      defaultOffBadge: 'OFF by default',
-      enabledBadge: 'Enabled',
-      noKeyloggingBadge: 'Never logs unrelated keys',
-      releaseOnDisableBadge: 'Releases all bindings on disable',
+      shortcutsTitle: 'Global shortcut preview',
+      masterToggleLabel: 'Check shortcut conflicts',
+      shortcutPreviewNote: 'Local check only. No system shortcuts are registered.',
       actions: {
         summon_window: 'Summon main window',
         quick_search: 'Quick search',
@@ -418,39 +405,36 @@ export const platformCopy: Record<PlatformLanguage, PlatformWords> = {
         inbox: 'Open inbox',
       },
       comboInputLabel: (actionName) => `${actionName} shortcut`,
-      registeredBadge: 'Registered',
-      releasedBadge: 'Released',
+      noConflictBadge: 'No preset conflict',
+      uncheckedBadge: 'Unchecked',
       conflictBadge: 'Conflict',
       duplicateConflictAlert: (combo, otherAction) =>
         `Shortcut ${combo} conflicts with "${otherAction}". Change it or restore default.`,
       osReservedConflictAlert: (combo) =>
         `Shortcut ${combo} is reserved by the OS and cannot be hijacked. Restore default.`,
       recoverFallbackAction: 'Restore default',
-      contextMenuTitle: 'System Context Menu Integration',
-      contextMenuToggleLabel: 'Enable OS file manager context menu (OFF by default)',
-      reuseInstanceBadge: 'Reuses running window instance',
-      zeroResidueBadge: 'Zero residue on disable or uninstall',
-      noBypassDeniedBadge: 'Never bypasses denied permission',
+      contextMenuTitle: 'System context menu preview',
+      contextMenuToggleLabel: 'Simulate the system context menu',
+      menuPreviewNote: 'Preview only. System menus and permissions stay unchanged.',
       platforms: {
         windows_explorer: 'Windows Explorer',
         macos_finder: 'macOS Finder',
       },
-      contextActionsTitle: '3 local actions registered when authorized',
+      contextActionsTitle: 'Available actions',
       contextActions: {
         open: 'Open in FolderWeave',
         preview: 'Quick preview',
         collect_to_inbox: 'Collect to Inbox',
       },
-      permissionLabel: 'OS integration permission',
+      permissionLabel: 'Simulated permission',
       permissions: {
         not_requested: 'Not requested',
         granted: 'Granted by user',
         denied: 'Denied by OS / user',
       },
-      platformRegisteredBadge: (count) => `${count} actions registered`,
-      platformInactiveZeroResidueBadge: 'Inactive · zero residue',
-      permissionDeniedAlert:
-        'Permission denied by OS/user: registration is blocked and FolderWeave never attempts a bypass.',
+      actionPreviewBadge: (count) => `Preview of ${count} actions`,
+      previewOffBadge: 'Preview off',
+      permissionDeniedAlert: 'Simulated denial. Menu actions are unavailable.',
     },
     diagnosticsSection: {
       title: 'Local Diagnostics & Default Redaction Preview',

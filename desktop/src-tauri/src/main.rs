@@ -18,6 +18,7 @@ mod hub_commands;
 mod identity_commands;
 mod inbox_commands;
 mod knowledge_commands;
+mod knowledge_exit;
 mod overview_commands;
 mod preview_commands;
 mod pro_preview_commands;
@@ -30,6 +31,7 @@ mod space_commands;
 mod suite_commands;
 mod task_commands;
 mod updater_commands;
+mod work_calendar_commands;
 mod work_commands;
 use session::{Change, Desktop, FileTab, InitialPage, Page, Result as DesktopResult};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -39,7 +41,7 @@ use tauri::{
     image::Image,
     menu::{MenuBuilder, MenuItemBuilder},
     tray::TrayIconBuilder,
-    AppHandle, Manager, State, WebviewWindow,
+    AppHandle, Manager, WebviewWindow,
 };
 use weave_app::{
     browser::{IgnoreEdit, IgnoreView, StorageHint},
@@ -124,9 +126,6 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                 }
             }
             "tray-quit" => {
-                app.state::<TrayAppState>()
-                    .allow_exit
-                    .store(true, Ordering::SeqCst);
                 app.exit(0);
             }
             _ => {}
@@ -166,8 +165,7 @@ fn window_hide_to_tray(window: WebviewWindow) -> DesktopResult<()> {
 }
 
 #[tauri::command]
-fn app_quit_now(app: AppHandle, tray: State<'_, TrayAppState>) -> DesktopResult<()> {
-    tray.allow_exit.store(true, Ordering::SeqCst);
+fn app_quit_now(app: AppHandle) -> DesktopResult<()> {
     app.exit(0);
     Ok(())
 }
@@ -175,14 +173,12 @@ fn app_quit_now(app: AppHandle, tray: State<'_, TrayAppState>) -> DesktopResult<
 #[tauri::command]
 fn tasks_request_quit(
     window: WebviewWindow,
-    tray: State<'_, TrayAppState>,
     version: u32,
     session: String,
     token: uuid::Uuid,
 ) -> DesktopResult<()> {
     require_v1(version)?;
     authorized(&window)?.confirm_quit(&session, token)?;
-    tray.allow_exit.store(true, Ordering::SeqCst);
     window.app_handle().exit(0);
     Ok(())
 }
@@ -609,19 +605,16 @@ fn handle_preview_protocol(
         return make_err(400, "invalid preview token");
     }
     let host = app.state::<Desktop>();
-    let Some((path, mime)) = host.resolve_preview_token(token) else {
+    let Some((mut file, mime)) = host.resolve_preview_token(token) else {
         return make_err(404, "preview token expired");
     };
-    let Ok(meta) = std::fs::symlink_metadata(&path) else {
+    let Ok(meta) = file.metadata() else {
         return make_err(404, "file unavailable");
     };
     if meta.file_type().is_symlink() || !meta.is_file() {
         return make_err(403, "forbidden");
     }
     let total_len = meta.len();
-    let Ok(mut file) = std::fs::File::open(&path) else {
-        return make_err(500, "read failed");
-    };
 
     if let Some(range_val) = request.headers().get("range").and_then(|v| v.to_str().ok()) {
         let Some((start, requested_end)) = parse_byte_range(range_val, total_len) else {
@@ -644,6 +637,9 @@ fn handle_preview_protocol(
         if file.read_exact(&mut buf).is_err() {
             return make_err(500, "read failed");
         }
+        if host.resolve_preview_token(token).is_none() {
+            return make_err(404, "preview token expired");
+        }
         return tauri::http::Response::builder()
             .status(206)
             .header("Content-Type", mime)
@@ -664,6 +660,9 @@ fn handle_preview_protocol(
     if file.read_to_end(&mut buf).is_err() {
         return make_err(500, "read failed");
     }
+    if host.resolve_preview_token(token).is_none() {
+        return make_err(404, "preview token expired");
+    }
     tauri::http::Response::builder()
         .status(200)
         .header("Content-Type", mime)
@@ -675,10 +674,22 @@ fn handle_preview_protocol(
         .unwrap_or_else(|_| tauri::http::Response::new(Vec::new()))
 }
 
+#[cfg(all(target_os = "macos", test))]
+#[test]
+fn office_worker_entry() {
+    if std::env::var_os("FW_OFFICE_CHILD").is_some() {
+        weave_preview::office::worker_with_filter(weave_app::diagnostics::restricted_template_text);
+    }
+}
+
 fn main() {
-    let builder = tauri::Builder::default()
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(updater_commands::PendingUpdate::default());
+    #[cfg(target_os = "macos")]
+    if std::env::args_os().nth(1).as_deref()
+        == Some(std::ffi::OsStr::new("--offline-preview-worker"))
+    {
+        weave_preview::office::worker_with_filter(weave_app::diagnostics::restricted_template_text);
+    }
+    let builder = tauri::Builder::default().plugin(tauri_plugin_updater::Builder::new().build());
     #[cfg(any(target_os = "macos", windows))]
     let builder = builder.manage(space_commands::Pending::default());
     #[cfg(windows)]
@@ -696,8 +707,11 @@ fn main() {
             for path in std::env::args_os().skip(1) {
                 space_commands::enqueue(app.handle(), path.into());
             }
-            app.manage(Desktop::new(app.path().app_local_data_dir()?));
+            let root = app.path().app_local_data_dir()?;
+            app.manage(updater_commands::PendingUpdate::new(root.clone()));
+            app.manage(Desktop::new(root));
             app.manage(TrayAppState::default());
+            app.manage(std::sync::Mutex::new(knowledge_exit::Gate::default()));
             setup_tray(app)?;
             Ok(())
         })
@@ -707,6 +721,7 @@ fn main() {
                 let active = host.has_active_tasks(window.label());
                 if active || host.is_dirty(window.label()) {
                     api.prevent_close();
+                    knowledge_exit::blocked(window.app_handle());
                     if let Some(view) = window.get_webview_window(window.label()) {
                         let event = if active {
                             "folderweave-tasks-close-blocked"
@@ -727,9 +742,14 @@ fn main() {
                             "window.dispatchEvent(new Event('folderweave-window-close-requested'))",
                         );
                     }
+                } else if window.label() != "main"
+                    && !knowledge_exit::close_allowed(window.app_handle(), window.label())
+                {
+                    api.prevent_close();
                 }
             }
             if matches!(event, tauri::WindowEvent::Destroyed) {
+                knowledge_exit::unregister(window.app_handle(),window.label());
                 window.state::<Desktop>().destroy_window(window.label());
             }
         })
@@ -790,25 +810,66 @@ fn main() {
             knowledge_commands::knowledge_bundle_export,
             suite_commands::platform_prefs_read,
             suite_commands::platform_prefs_save,
+            suite_commands::platform_appearance_patch,
             suite_commands::diagnostics_preview_generate,
             suite_commands::delivery_state_read,
             suite_commands::delivery_state_save,
             updater_commands::updater_config,
             updater_commands::updater_check,
             updater_commands::updater_install,
+            updater_commands::updater_clear_pending,
+            updater_commands::updater_source_mode_read,
+            updater_commands::updater_source_mode_save,
             updater_commands::updater_relaunch,
             hub_commands::hub_state_read,
             hub_commands::hub_project_create,
             hub_commands::hub_project_update,
+            hub_commands::hub_schedule_preview,
+            hub_commands::hub_schedule_apply,
+            hub_commands::hub_project_relation,
+            hub_commands::hub_project_public,
             hub_commands::hub_project_delete,
+            hub_commands::hub_project_restore,
             hub_commands::hub_project_touch,
             hub_commands::hub_project_link_folder,
             hub_commands::hub_pick_parent_folder,
             hub_commands::hub_project_create_folder,
             hub_commands::hub_project_unlink_folder,
             hub_commands::hub_project_open_folder,
+            hub_commands::hub_target_resolve,
+            hub_commands::hub_excerpt_pin,
+            hub_commands::hub_excerpt_read,
+            hub_commands::hub_excerpt_image,
+            hub_commands::hub_excerpt_pdf_page,
+            hub_commands::hub_todo_targets,
+            hub_commands::hub_canvas_targets,
+            hub_commands::hub_batch_rename_rules,
+            hub_commands::hub_delivery_preview,
+            hub_commands::hub_delivery_apply,
+            hub_commands::hub_delivery_history,
+            hub_commands::hub_delivery_compare,
+            hub_commands::hub_delivery_check,
+            hub_commands::hub_transfer_preview,
+            hub_commands::hub_transfer_history,
+            hub_commands::hub_transfer_apply,
+            hub_commands::hub_inbox_read,
+            hub_commands::hub_inbox_watch,
+            hub_commands::hub_inbox_edit,
+            hub_commands::hub_versions_read,
+            hub_commands::hub_versions_progress,
+            hub_commands::hub_versions_cancel,
+            hub_commands::hub_versions_edit,
+            hub_commands::hub_reference_candidates,
+            hub_commands::hub_reference_entries,
+            hub_commands::hub_canvas_image_read,
+            hub_commands::hub_search,
+            hub_commands::hub_search_resolve,
+            hub_commands::hub_search_cancel,
+            hub_commands::hub_folder_page,
             hub_commands::hub_project_folder_entries,
             hub_commands::hub_project_folder_reveal,
+            hub_commands::hub_external_action,
+            hub_commands::hub_external_copy_text,
             hub_commands::hub_project_file_preview,
             hub_commands::hub_project_folder_summary,
             hub_commands::hub_project_canvas_meta_save,
@@ -817,16 +878,72 @@ fn main() {
             hub_commands::hub_project_item_move,
             hub_commands::hub_project_item_trash,
             hub_commands::hub_project_folder_save_template,
+            hub_commands::hub_contact_upsert,
+            hub_commands::hub_contact_assign,
+            hub_commands::hub_contact_unassign,
+            hub_commands::hub_contact_delete,
+            hub_commands::hub_contact_reviews,
+            hub_commands::hub_contact_read,
+            hub_commands::hub_contacts_import_preview,
+            hub_commands::hub_contacts_import,
+            hub_commands::hub_project_template_prepare,
+            hub_commands::hub_project_template_preview,
+            hub_commands::hub_project_template_export,
+            hub_commands::hub_project_template_apply,
+            hub_commands::hub_activity_today,
+            hub_commands::hub_activity_read,
+            hub_commands::hub_activity_report_preview,
+            hub_commands::hub_activity_report_export,
+            hub_commands::hub_annual_review_register,
+            hub_commands::hub_handoff_preview,
+            hub_commands::hub_handoff_receipt_preview,
+            hub_commands::hub_handoff_import_preview,
+            hub_commands::hub_handoff_history,
+            hub_commands::hub_handoff_apply,
+            hub_commands::hub_handoff_abandon,
+            hub_commands::hub_handoff_export,
+            hub_commands::hub_handoff_attachment_export,
+            hub_commands::hub_annual_ledger_preview,
+            hub_commands::hub_annual_ledger_export,
+            hub_commands::hub_process_report_preview,
+            hub_commands::hub_process_report_export,
+            hub_commands::hub_canvas_share_preview,
+            hub_commands::hub_canvas_share_export,
+            hub_commands::hub_activity_add,
+            hub_commands::hub_activity_review_read,
+            hub_commands::hub_word_template_preview,
+            hub_commands::hub_word_template_export,
+            hub_commands::hub_contacts_export_preview,
+            hub_commands::hub_contacts_export,
+            hub_commands::hub_todo_detail,
             hub_commands::hub_todo_upsert,
             hub_commands::hub_todo_delete,
             hub_commands::hub_note_upsert,
             hub_commands::hub_note_delete,
             hub_commands::hub_note_to_todo,
+            hub_commands::hub_knowledge_draft_save,
+            hub_commands::hub_knowledge_draft_read,
+            hub_commands::hub_knowledge_draft_clear,
+            hub_commands::hub_knowledge_attachment,
+            hub_commands::hub_knowledge_reading_copy,
+            hub_commands::hub_markdown_directory,
+            hub_commands::hub_markdown_document,
+            knowledge_exit::hub_knowledge_editor,
+            knowledge_exit::hub_knowledge_flushed,
             hub_commands::hub_knowledge_upsert,
             hub_commands::hub_knowledge_trash,
             hub_commands::hub_knowledge_delete,
             hub_commands::hub_knowledge_restore_version,
             hub_commands::hub_library_type_upsert,
+            hub_commands::hub_standards_preview,
+            hub_commands::hub_standards_apply,
+            hub_commands::hub_standard_impact,
+            hub_commands::hub_standard_replace,
+            hub_commands::hub_standard_reminders,
+            hub_commands::hub_library_pick,
+            hub_commands::hub_library_import_preview,
+            hub_commands::hub_library_import_apply,
+            hub_commands::hub_library_sources,
             hub_commands::hub_library_item_upsert,
             hub_commands::hub_library_item_delete,
             hub_commands::hub_library_attach_file,
@@ -852,6 +969,13 @@ fn main() {
             work_commands::work_items_list,
             work_commands::work_todo_upgrade,
             work_commands::work_progress_summary,
+            work_calendar_commands::work_calendar_read,
+            work_calendar_commands::work_calendar_holiday_apply,
+            work_calendar_commands::work_calendar_save,
+            work_calendar_commands::work_calendar_import_preview,
+            work_calendar_commands::work_calendar_import_apply,
+            work_calendar_commands::work_calendar_export,
+            work_calendar_commands::work_calendar_reminders,
             work_commands::work_calendar_settings_read,
             work_commands::work_calendar_settings_save,
             work_commands::work_review_session_read,
@@ -910,7 +1034,11 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("织档无法启动")
         .run(|_app, _event| {
-            if let tauri::RunEvent::ExitRequested { api, .. } = &_event {
+            if let tauri::RunEvent::ExitRequested { api, code, .. } = &_event {
+                // 重启不能由 prevent_exit 拦截，调用 request_restart 前已完成同一套核验。
+                if *code == Some(tauri::RESTART_EXIT_CODE) {
+                    return;
+                }
                 let host = _app.state::<Desktop>();
                 let views = _app.webview_windows();
                 if let Some(view) = views.values().find(|view| host.is_dirty(view.label())) {
@@ -918,6 +1046,7 @@ fn main() {
                         .allow_exit
                         .store(false, Ordering::SeqCst);
                     api.prevent_exit();
+                    knowledge_exit::blocked(_app);
                     let _ = view.show();
                     let _ = view.set_focus();
                     let _ = view.eval("window.dispatchEvent(new Event('folderweave-close-blocked'))");
@@ -928,6 +1057,7 @@ fn main() {
                         .allow_exit
                         .store(false, Ordering::SeqCst);
                     api.prevent_exit();
+                    knowledge_exit::blocked(_app);
                     if let Ok(token) = host.prompt_quit(view.label()) {
                         let _ = view.show();
                         let _ = view.set_focus();
@@ -935,6 +1065,10 @@ fn main() {
                             "window.dispatchEvent(new CustomEvent('folderweave-tasks-quit-blocked',{{detail:'{token}'}}))"
                         ));
                     }
+                } else if !knowledge_exit::quit_allowed(_app) {
+                    api.prevent_exit();
+                } else {
+                    _app.state::<TrayAppState>().allow_exit.store(true, Ordering::SeqCst);
                 }
             }
             if matches!(_event, tauri::RunEvent::Exit) {

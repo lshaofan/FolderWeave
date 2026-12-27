@@ -38,6 +38,12 @@ pub struct CaptureView {
 }
 
 impl CaptureFormat {
+    /// 工作台与独立画布复用同一套主动粘贴格式、尺寸和内容限制。
+    pub fn validated_content(self, content: String) -> Option<Arc<[u8]>> {
+        let capture = self.node(content, None).ok()?.capture?;
+        capture.valid(self.kind()).then_some(capture.bytes)
+    }
+
     fn kind(self) -> NodeKind {
         match self {
             Self::File => NodeKind::FileReference,

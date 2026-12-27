@@ -26,6 +26,18 @@ pub async fn platform_prefs_save(
 }
 
 #[tauri::command]
+pub async fn platform_appearance_patch(
+    window: WebviewWindow,
+    version: u32,
+    session: String,
+    patch: serde_json::Value,
+) -> DesktopResult<WirePlatformPrefs> {
+    require_v1(version)?;
+    let host = authorized(&window)?;
+    blocking(move || host.platform_appearance_patch(&session, patch)).await
+}
+
+#[tauri::command]
 pub async fn diagnostics_preview_generate(
     window: WebviewWindow,
     version: u32,

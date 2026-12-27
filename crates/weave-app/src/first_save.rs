@@ -38,6 +38,7 @@ pub struct ProjectView {
 }
 
 pub struct ProjectScope {
+    pub(crate) preview_only: bool,
     session_active: std::sync::Arc<std::sync::RwLock<bool>>,
     home: Dir,
     session: String,
@@ -57,6 +58,7 @@ impl WorkspaceStore {
             return Err(WorkspaceError::StorageError);
         }
         Ok(ProjectScope {
+            preview_only: false,
             session_active: self.session_active.clone(),
             home: self.home.try_clone()?,
             session: session.to_owned(),

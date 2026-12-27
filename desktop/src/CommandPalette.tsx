@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Pin, Settings2, Star, X 
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { copy } from './commands/copy'
+import { dialogTabStops } from './keyboard'
 import { targetId, type CommandTarget, type PaletteMode } from './commands/model'
 import { readChord, shortcutActions, shortcutLabel, type ShortcutAction } from './commands/shortcuts'
 import type { Commands } from './commands/useCommands'
@@ -150,7 +151,7 @@ function Palette({ commands, language, mode }: { commands: Commands; language: L
       return
     }
     if (event.key === 'Tab' && panel.current) {
-      const focusable = [...panel.current.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled)')]
+      const focusable = dialogTabStops(panel.current)
       if (event.shiftKey ? event.target === focusable[0] : event.target === focusable.at(-1)) {
         event.preventDefault()
         const target = event.shiftKey ? focusable.at(-1) : focusable[0]

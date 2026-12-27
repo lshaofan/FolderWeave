@@ -1,0 +1,147 @@
+.hub-proj-card[data-stack='closed'] {
+  --stack-edge: color-mix(in srgb, var(--family-color) 60%, var(--text));
+  margin-bottom: 8px;
+  box-shadow:
+    0 4px 0 -1px var(--surface),
+    0 5px 0 -1px var(--stack-edge),
+    0 8px 0 -2px var(--surface),
+    0 9px 0 -2px var(--stack-edge);
+}
+.hub-proj-card:focus-visible,
+.hub-family :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.hub-family .family-page {
+  max-width: 1040px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 4px 12px 36px;
+  overflow-wrap: anywhere;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.hub-family .family-line,
+.hub-family h2,
+.family-form fieldset label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.hub-family h2 {
+  font-size: 14px;
+  margin: 0;
+}
+.hub-family .family-grow {
+  flex: 1 1 190px;
+  min-width: 0;
+}
+.hub-family .family-item {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.hub-family section > .family-line:first-child {
+  padding-bottom: 12px;
+}
+.hub-family nav button {
+  max-width: 100%;
+  white-space: normal;
+  height: auto;
+  min-height: 32px;
+  overflow-wrap: anywhere;
+}
+.hub-family .family-notice {
+  color: var(--success);
+}
+.hub-family [role='alert'] {
+  color: var(--danger);
+}
+.hub-family .family-form {
+  display: grid;
+  gap: 16px;
+  width: min(100%, 620px);
+  min-width: 0;
+}
+.hub-family .family-form > label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.hub-family .family-form :is(.hub-input, .hub-select) {
+  max-width: 100%;
+  width: 100%;
+  min-width: 0;
+}
+.hub-family .family-form fieldset {
+  border: 0;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+}
+.hub-family .family-form legend {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.family-form fieldset label {
+  min-height: 36px;
+  cursor: pointer;
+}
+.family-form fieldset small {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.hub-family p {
+  margin: 0;
+}
+.hub-family .family-preview {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  max-height: 65vh;
+}
+.hub-family .family-preview .hub-preview-drawer {
+  width: min(100%, 640px);
+  min-width: 0;
+  box-shadow: none;
+  border: 1px solid var(--line);
+}
+.hub-family .family-preview .hub-preview-drawer--wide {
+  width: 100%;
+}
+.hub-family .family-form input:is([type='checkbox'], [type='radio']) {
+  flex: none;
+  width: 16px;
+  min-width: 16px;
+  height: 16px;
+  margin: 0;
+}
+.hub-family select.hub-select:is(:disabled, :focus) {
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+}
+.hub-family .hub-btn:disabled {
+  opacity: 1;
+  color: var(--muted);
+  background: var(--surface);
+  border-color: var(--line);
+  box-shadow: none;
+}
+.hub-family .hub-btn--primary:disabled {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+.hub-family .family-item button {
+  min-height: 32px;
+}
+.hub-family .family-form .family-line > label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  cursor: pointer;
+  margin-inline-end: 12px;
+}

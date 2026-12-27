@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import {
   AlertTriangle,
   CheckCircle2,
@@ -14,6 +14,8 @@ import {
   loadSavedUpdateSourceMode,
   saveAutoCheckInterval,
   saveUpdateSourceMode,
+  subscribeUpdateSettings,
+  updatePreferenceError,
   updaterCheck,
   updaterInstall,
   updaterRelaunch,
@@ -56,8 +58,10 @@ export function UpdaterPanel({
   relaunchApp = updaterRelaunch,
 }: UpdaterPanelProps) {
   const zh = language === 'zh'
-  const [mode, setMode] = useState<UpdateSourceMode>(() => loadSavedUpdateSourceMode())
-  const [autoCheck, setAutoCheck] = useState<UpdateAutoCheckInterval>(() => loadSavedAutoCheckInterval())
+  const mode = useSyncExternalStore(subscribeUpdateSettings, loadSavedUpdateSourceMode)
+  const autoCheck = useSyncExternalStore(subscribeUpdateSettings, loadSavedAutoCheckInterval)
+  const preferenceError = useSyncExternalStore(subscribeUpdateSettings, updatePreferenceError)
+  const [savingMode, setSavingMode] = useState(false)
   const [phase, setPhase] = useState<'idle' | 'checking' | 'installing' | 'installed'>('idle')
   const [result, setResult] = useState<UpdateCheckResult | null>(detectedUpdate)
   const [installed, setInstalled] = useState<UpdateInstallResult | null>(null)
@@ -65,10 +69,13 @@ export function UpdaterPanel({
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (detectedUpdate && detectedUpdate.status === 'update_available') {
+    if (mode === 'offline') {
+      setResult(null)
+      setError(null)
+    } else if (detectedUpdate && detectedUpdate.status === 'update_available') {
       setResult((prev) => prev ?? detectedUpdate)
     }
-  }, [detectedUpdate])
+  }, [detectedUpdate, mode])
 
   useEffect(() => {
     const onProgress = (event: Event) => {
@@ -79,18 +86,16 @@ export function UpdaterPanel({
     return () => window.removeEventListener('folderweave-update-progress', onProgress)
   }, [])
 
-  const handleModeChange = (next: UpdateSourceMode) => {
-    setMode(next)
-    saveUpdateSourceMode(next)
+  const handleModeChange = async (next: UpdateSourceMode) => {
+    setSavingMode(true)
     setError(null)
-    if (next === 'offline') {
-      setResult(null)
-      onUpdateResult?.(null)
-    }
+    setResult(null)
+    onUpdateResult?.(null)
+    await saveUpdateSourceMode(next)
+    setSavingMode(false)
   }
 
   const handleAutoCheckChange = (next: UpdateAutoCheckInterval) => {
-    setAutoCheck(next)
     saveAutoCheckInterval(next)
   }
 
@@ -98,7 +103,7 @@ export function UpdaterPanel({
     setError(null)
     setInstalled(null)
     setProgress(null)
-    if (mode === 'offline') {
+    if (mode === 'offline' || loadSavedUpdateSourceMode() === 'offline') {
       const blocked: UpdateCheckResult = {
         status: 'offline_blocked',
         currentVersion,
@@ -116,6 +121,7 @@ export function UpdaterPanel({
     setPhase('checking')
     try {
       const checked = await checkUpdate(mode)
+      if (loadSavedUpdateSourceMode() !== mode) return
       setResult(checked)
       onUpdateResult?.(checked.status === 'update_available' ? checked : null)
     } catch (err) {
@@ -127,11 +133,12 @@ export function UpdaterPanel({
   }
 
   const handleInstall = async () => {
+    if (mode === 'offline' || loadSavedUpdateSourceMode() === 'offline') return
     setError(null)
     setProgress({ stage: 'downloading', downloaded: 0, total: null })
     setPhase('installing')
     try {
-      const reply = await installUpdate()
+      const reply = await installUpdate(mode)
       setInstalled(reply)
       setPhase('installed')
     } catch (err) {
@@ -182,7 +189,7 @@ export function UpdaterPanel({
             aria-label={zh ? '更新源' : 'Update source'}
             className="hub-select"
             value={mode}
-            disabled={phase === 'checking' || phase === 'installing'}
+            disabled={savingMode || phase === 'checking' || phase === 'installing'}
             onChange={e => handleModeChange(e.target.value as UpdateSourceMode)}
           >
             <option value="auto">
@@ -260,7 +267,7 @@ export function UpdaterPanel({
         </div>
       )}
 
-      {result?.status === 'update_available' && !installed && (
+      {mode !== 'offline' && result?.status === 'update_available' && !installed && (
         <div
           role="status"
           style={{
@@ -378,6 +385,16 @@ export function UpdaterPanel({
             <RotateCw size={14} aria-hidden="true" />
             {zh ? '立即重启应用' : 'Restart Now'}
           </button>
+        </div>
+      )}
+
+      {preferenceError && (
+        <div role="alert" className="hub-alert hub-alert--danger">
+          {preferenceError === 'read'
+            ? (zh ? '无法读取更新偏好，已停用联网更新。' : 'Could not read update preferences. Online updates are disabled.')
+            : preferenceError === 'mode'
+              ? (zh ? '更新源未能保存，当前窗口已停用联网更新。' : 'Could not save the source. Online updates are disabled in this window.')
+              : (zh ? '检查频率未能保存，当前窗口已停用自动检查。' : 'Could not save the interval. Automatic checks are disabled in this window.')}
         </div>
       )}
 

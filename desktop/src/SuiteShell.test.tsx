@@ -8,6 +8,7 @@ import {
   createDefaultThemePreferences,
   DENSITY_MODES,
   THEME_IDS,
+  type ThemeChange,
   type ThemePreferencesState,
 } from './bridge/platform'
 import {
@@ -98,7 +99,16 @@ describe('Theme runtime controller (applyTheme.ts)', () => {
     expect(readStoredThemePrefs()).toEqual(createDefaultThemePreferences())
   })
 
-  it('falls back gracefully to localStorage when Tauri invoke fails and syncs when host responds', async () => {
+  it('uses the system appearance base even after a different manual theme was saved', () => {
+    const prefs = { ...createDefaultThemePreferences(), activeTheme: 'mo_ye' as const }
+    applyThemeToDocument(prefs)
+    expect(document.documentElement.getAttribute('data-theme')).toBe('su_bai')
+    expect(document.documentElement.getAttribute('data-follow-system')).toBe('true')
+    applyThemeToDocument({ ...prefs, followSystem: false })
+    expect(document.documentElement.getAttribute('data-theme')).toBe('mo_ye')
+  })
+
+  it('keeps the local fallback when Tauri is absent and reads older host responses', async () => {
     const localPrefs: ThemePreferencesState = {
       activeTheme: 'song_qing',
       followSystem: false,
@@ -108,16 +118,15 @@ describe('Theme runtime controller (applyTheme.ts)', () => {
       installedThemeName: null,
     }
 
-    // Save in non-Tauri environment persists locally without throwing
-    const saved = await saveHostThemePrefs('session-1', localPrefs)
-    expect(saved).toEqual(localPrefs)
+    saveThemePrefsLocal(localPrefs)
+    invokeMock.mockRejectedValueOnce('Command platform_appearance_patch not found')
+    const saved = await saveHostThemePrefs('session-1', { density: 'relaxed' }, () => true)
+    expect(saved).toBeUndefined()
     expect(readStoredThemePrefs()).toEqual(localPrefs)
 
-    // Load in non-Tauri environment returns local fallback
     const fallbackLoaded = await loadHostThemePrefs('session-1')
-    expect(fallbackLoaded).toEqual(localPrefs)
+    expect(fallbackLoaded).toBeUndefined()
 
-    // When Tauri host returns persisted theme preferences, loadHostThemePrefs adopts and caches them
     const hostPrefs: ThemePreferencesState = {
       activeTheme: 'mo_ye',
       followSystem: false,
@@ -129,8 +138,9 @@ describe('Theme runtime controller (applyTheme.ts)', () => {
     invokeMock.mockResolvedValueOnce({ version: 1, themePreferences: hostPrefs })
 
     const loadedFromHost = await loadHostThemePrefs('session-1')
-    expect(loadedFromHost).toEqual(hostPrefs)
-    expect(readStoredThemePrefs()).toEqual(hostPrefs)
+    expect(loadedFromHost).toEqual({ prefs: hostPrefs, supportsSave: false })
+    expect(readStoredThemePrefs()).toEqual(localPrefs)
+    expect(invokeMock.mock.calls.some(([command]) => command === 'platform_prefs_save')).toBe(false)
   })
 })
 
@@ -140,7 +150,7 @@ describe('SuiteWorkspace modal-free navigation shell', () => {
     language?: 'zh' | 'en'
     cursor?: string
     onClose?: () => void
-    onThemeChange?: (next: ThemePreferencesState) => void
+    onThemeChange?: ThemeChange
   }) {
     const onClose = options?.onClose ?? vi.fn()
     const onThemeChangeSpy = options?.onThemeChange ?? vi.fn()
@@ -161,9 +171,9 @@ describe('SuiteWorkspace modal-free navigation shell', () => {
           language={options?.language ?? 'zh'}
           currentVersion="1.4.0"
           themePrefs={themePrefs}
-          onThemeChange={(next) => {
-            setThemePrefs(next)
-            onThemeChangeSpy(next)
+          onThemeChange={patch => {
+            setThemePrefs(current => ({ ...current, ...patch }))
+            onThemeChangeSpy(patch)
           }}
         />
       )
@@ -302,14 +312,13 @@ describe('SuiteWorkspace modal-free navigation shell', () => {
     const zhiMoBtn = toolbar.querySelector('[data-quick-theme="zhi_mo"]') as HTMLButtonElement
     fireEvent.click(zhiMoBtn)
     expect(onThemeChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({ activeTheme: 'zhi_mo' }),
+      { activeTheme: 'zhi_mo', followSystem: false },
     )
 
     const compactBtn = toolbar.querySelector('[data-quick-density="compact"]') as HTMLButtonElement
     fireEvent.click(compactBtn)
-    expect(onThemeChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({ activeTheme: 'zhi_mo', density: 'compact' }),
-    )
+    expect(onThemeChange).toHaveBeenLastCalledWith({ density: 'compact' })
+    expect(zhiMoBtn.getAttribute('aria-pressed')).toBe('true')
 
     const highContrastBox = screen.getByLabelText('高对比度')
     fireEvent.click(highContrastBox)
@@ -346,5 +355,12 @@ describe('CSS token hygiene & theme stylesheet definitions', () => {
     expect(cssText).toContain('--row-height: 44px;')
     expect(cssText).toContain(":root[data-high-contrast='true']")
     expect(cssText).toContain(":root[data-reduced-motion='true']")
+  })
+
+  it('uses the selected density in workbench project rows, tasks and settings', () => {
+    const cssText = fs.readFileSync('src/styles/hub.css', 'utf8') as string
+    expect(cssText).toMatch(/\.hub-list-table td\s*\{[^}]*padding:\s*var\(--density-pad-y\)/)
+    expect(cssText).toMatch(/\.hub-todo-row\s*\{[^}]*min-height:\s*var\(--row-height\)/)
+    expect(cssText).toMatch(/\.hub-settings-nav-item\s*\{[^}]*min-height:\s*var\(--row-height\)/)
   })
 })

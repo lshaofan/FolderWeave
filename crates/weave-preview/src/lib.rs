@@ -1,6 +1,7 @@
 //! 织档预览调度核心：A15 隔离解析验证、D01 官方离线组件校验安装、D03 预览缓存与取消控制，
 //! 以及 v0.4 专业格式离线解析、二维 CAD 查看测量、图片相册与影音探测、文件对比与离线转换。
 
+pub mod blank;
 pub mod cache;
 pub mod cad;
 pub mod compare_convert;
@@ -137,3 +138,18 @@ fn no_unrestricted_fallback() {
         std::io::ErrorKind::Unsupported
     );
 }
+
+pub mod office;
+pub mod technical;
+
+#[cfg(target_os = "macos")]
+mod process;
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn office_worker_entry() {
+    if std::env::var_os("FW_OFFICE_CHILD").is_some() {
+        office::worker();
+    }
+}
+pub mod word_template;

@@ -194,7 +194,7 @@ impl Browser {
     ) -> std::result::Result<(), crate::project::ProjectError> {
         use crate::project::ProjectError::ReadOnly;
         let snapshot = self
-            .rules_snapshot(store, session, &self.cursor)
+            .rules_snapshot(store, session, &self.cursor, false)
             .map_err(|_| ReadOnly)?;
         if !snapshot.index_allowed
             || snapshot.global.as_ref().is_none_or(|j| j.interrupted)
@@ -221,8 +221,10 @@ impl Browser {
         store: &mut WorkspaceStore,
         session: &str,
         cursor: &str,
+        preview: bool,
     ) -> Result<Snapshot> {
-        let scope = store.project_scope(session)?;
+        let mut scope = store.project_scope(session)?;
+        scope.preview_only = preview;
         if cursor != self.cursor {
             return Err(BrowseError::StalePage.into());
         }
@@ -351,7 +353,7 @@ impl Browser {
         session: &str,
         cursor: &str,
     ) -> Result<IgnoreView> {
-        Ok(self.rules_snapshot(store, session, cursor)?.view)
+        Ok(self.rules_snapshot(store, session, cursor, false)?.view)
     }
 
     pub(super) fn current_filter(
@@ -359,7 +361,44 @@ impl Browser {
         store: &mut WorkspaceStore,
         session: &str,
     ) -> Result<(Filter, String, crate::first_save::catalog::Bindings)> {
-        self.filter_for(store, session, true)
+        self.filter_for(store, session, true, false)
+    }
+
+    /// 历史操作的原位置和待发布的新名称也须遵守当前忽略规则。
+    pub fn file_operation_visible(
+        &self,
+        store: &mut WorkspaceStore,
+        session: &str,
+        path: &[String],
+    ) -> std::result::Result<bool, crate::project::ProjectError> {
+        self.operation_entry_visible(store, session, path, false)
+    }
+
+    /// 新建目录与同名文件遵循不同规则，即使历史位置已失联也保留原操作类型。
+    pub fn operation_entry_visible(
+        &self,
+        store: &mut WorkspaceStore,
+        session: &str,
+        path: &[String],
+        directory: bool,
+    ) -> std::result::Result<bool, crate::project::ProjectError> {
+        let (_, rules) = self
+            .review_rules(store, session)
+            .map_err(|_| crate::project::ProjectError::ReadOnly)?;
+        Ok(rules.visible(path, Some(directory)))
+    }
+
+    /// 对还未写入的一组交付文件应用同一份目录、扩展名和忽略规则。
+    pub fn planned_files_visible(
+        &self,
+        store: &mut WorkspaceStore,
+        session: &str,
+        paths: &[Vec<String>],
+    ) -> std::result::Result<bool, crate::project::ProjectError> {
+        let (_, rules) = self
+            .review_rules(store, session)
+            .map_err(|_| crate::project::ProjectError::ReadOnly)?;
+        Ok(paths.iter().all(|p| rules.visible(p, Some(false))))
     }
 
     pub(crate) fn review_rules(
@@ -388,13 +427,14 @@ impl Browser {
         ))
     }
 
-    fn filter_for(
+    pub(super) fn filter_for(
         &self,
         store: &mut WorkspaceStore,
         session: &str,
         for_index: bool,
+        preview: bool,
     ) -> Result<(Filter, String, crate::first_save::catalog::Bindings)> {
-        let snapshot = self.rules_snapshot(store, session, &self.cursor)?;
+        let snapshot = self.rules_snapshot(store, session, &self.cursor, preview)?;
         if for_index && !snapshot.index_allowed {
             return Err(IgnoreError::RulesChanged);
         }
@@ -418,7 +458,7 @@ impl Browser {
     }
 
     pub fn load_rules(&mut self, store: &mut WorkspaceStore, session: &str) -> Result<FolderPage> {
-        let (filter, _, _) = self.filter_for(store, session, false)?;
+        let (filter, _, _) = self.filter_for(store, session, false, false)?;
         let prior = std::mem::replace(&mut self.filter, filter);
         let page = self.read_page(self.trail.clone(), 1, self.show_ignored, false);
         if page.is_err() {
@@ -438,7 +478,7 @@ impl Browser {
             return Err(IgnoreError::InvalidRules);
         }
         validate(&edit.rules)?;
-        let snapshot = self.rules_snapshot(store, session, cursor)?;
+        let snapshot = self.rules_snapshot(store, session, cursor, false)?;
         let view = snapshot.view;
         if view.revision != edit.revision {
             return Err(IgnoreError::RulesChanged);

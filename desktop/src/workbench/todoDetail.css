@@ -1,0 +1,29 @@
+[data-todo-row]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.hub-linked-todo-row { display: flex; align-items: center; max-width: 100%; min-width: 0; }
+.hub-linked-todo-row .hub-btn { min-width: 0; }
+.hub-todo-entry.hub-icon-btn { flex: none; width: 24px; height: 24px; }
+.hub-todo-detail .hub-topbar { flex: none; }
+.hub-todo-detail kbd { font-size: 11px; color: var(--muted); }
+.hub-todo-content { width: min(760px,100%); margin-inline:auto; font-size: 13px; overflow-wrap:anywhere; }
+.hub-todo-content > section { border-top:1px solid var(--line); margin-top:16px; padding-top:14px; }
+.hub-todo-content h2 { margin: 0 0 10px; font-size: 14px; }
+.hub-todo-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); margin:0 0 12px; gap:12px; border:0; padding:0; align-items:end; min-width:0; }
+.hub-todo-fields label { display:grid; gap:5px; font-size:12px; min-width:0; }
+.hub-todo-detail :is(.hub-input,.hub-select) { min-width:0; width:100%; max-width:100%; }
+.hub-todo-wide { grid-column:1/-1; }
+.hub-todo-line { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-block:6px; }
+.hub-todo-line > :is(.hub-input,label) { flex:1 1 150px; min-width:0; }
+.hub-todo-content [role=alert] { color:var(--danger); }
+.hub-todo-line .hub-btn { max-width:100%; white-space:normal; height:auto; min-height:30px; }
+.hub-todo-detail .hub-todo-content select.hub-select:disabled { background-image:none; background-repeat:no-repeat; }
+.hub-todo-detail .hub-btn:disabled { color:var(--muted); background:var(--shell); border-color:var(--line); opacity:1; }
+.hub-todo-events { list-style:none; margin:0; padding:0; line-height:1.65; }
+.hub-todo-events li { margin-bottom:9px; }
+.hub-todo-events time { color:var(--muted); font-size:12px; margin-right:8px; }
+.hub-attachment-list { display:grid; gap:3px; max-height:210px; overflow:auto; padding:3px; }
+.hub-attachment-list .hub-btn { justify-content:flex-start; min-width:0; white-space:normal; text-align:left; height:auto; min-height:30px; }
+.hub-attachment-list .hub-btn[aria-pressed=true] { color:var(--accent); border-color:var(--accent); }
+.hub-attachment-list svg { flex:none; }
+@media (max-width:540px) { .hub-todo-fields { grid-template-columns:minmax(0,1fr); } }
+button.hub-sticky-converted { border:0; cursor:pointer; }
+button.hub-sticky-converted:hover { text-decoration:underline; }

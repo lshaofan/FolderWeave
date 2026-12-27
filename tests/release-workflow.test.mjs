@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -258,4 +259,43 @@ test("Tauri 双源自动更新清单生成与 release.yml 签名产物校验", (
     tauriConf.plugins?.updater?.endpoints?.[1],
     "https://github.com/lshaofan/FolderWeave/releases/latest/download/latest.json",
   );
+});
+
+test("beta.1 不触发三端构建、稳定更新或自动发布", () => {
+  const yaml = readFileSync(join(root, ".github/workflows/release.yml"), "utf8");
+  for (const name of ["build-macos", "build-windows", "publish"]) {
+    assert.match(yaml.split("  " + name + ":\n")[1].split("    name:")[0],
+      /if: needs.preflight.outputs.version != '0\.2\.0-beta\.1'/);
+  }
+});
+
+test("两个国内镜像都拒绝草稿，beta.1 不能成为稳定更新", () => {
+  const input = { tag: "v0.2.0-beta.1", prerelease: false };
+  assert.equal(buildGiteeReleasePayload(input).prerelease, true);
+  const cnb = buildCnbReleasePayload(input);
+  assert.equal(cnb.prerelease, true);
+  assert.equal(cnb.make_latest, "false");
+  for (const site of ["cnb", "gitee"]) {
+    const yaml = readFileSync(join(root, ".github/workflows/mirror-" + site + ".yml"), "utf8");
+    assert.match(yaml, /gh release view .*--json .*isDraft/);
+    assert.match(yaml, /meta\.isDraft !== false/);
+    assert.match(yaml, /v0\.2\.0-beta\.1" && !meta\.isPrerelease/);
+    assert.ok(yaml.indexOf("meta.isDraft") < yaml.indexOf("node scripts/sync-"));
+  }
+});
+
+test("beta.1 只在指定分支手动送审 arm64，不生成更新包或 Release", () => {
+  const yaml = readFileSync(join(root, ".github/workflows/release.yml"), "utf8");
+  const job = yaml.split("\n  notarize-beta-arm64:\n")[1]?.split("\n  build-macos:")[0];
+  assert.ok(job);
+  for (const guard of ["github.event_name == 'workflow_dispatch'", "github.ref == 'refs/heads/feature/beta-1-arm64'",
+    "needs.preflight.outputs.version == '0.2.0-beta.1'", "inputs.require_macos_signing", "!inputs.skip_macos_notarization",
+    "!inputs.create_draft_release", "contents: read", "--require-signing", "beta-legal.mjs", "aarch64-apple-darwin",
+    "SHA256SUMS.txt", "stapler validate", "--static"]) assert.ok(job.includes(guard), guard);
+  const exact = job.match(/run: (test "\$GITHUB_REF" = [^\n]+)/)[1];
+  for (const branch of ["feature/beta-1-arm64", "feature/BETA-1-arm64", "main"]) {
+    const result = spawnSync("bash", ["-c", exact], { env: { GITHUB_REF: "refs/heads/" + branch } });
+    assert.equal(result.status, branch === "feature/beta-1-arm64" ? 0 : 1);
+  }
+  assert.doesNotMatch(job, /gh release|x86_64|CREATE_UPDATER_TARBALL|APPLE_SKIP_NOTARIZATION/);
 });

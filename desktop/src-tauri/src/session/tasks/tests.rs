@@ -446,10 +446,27 @@ fn progress_signals_are_scoped_and_allow_a_snapshot_from_the_callback() {
     assert_eq!(running.cursor, *cursor);
     assert_eq!(running.id, running_view.tasks[0].id);
     assert_eq!(running_view.tasks[0].status, Status::Running);
-    let (completed, completed_view) = updates.recv_timeout(Duration::from_secs(5)).unwrap();
-    assert_eq!(completed.id, running.id);
-    assert!(completed.sequence.parse::<u64>().unwrap() > running.sequence.parse::<u64>().unwrap());
-    assert_eq!(completed_view.tasks[0].status, Status::Completed);
+    // 扫描超过上报间隔时可有多次 Running，所有中间通知共用同一完成期限。
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut sequence = running.sequence.parse::<u64>().unwrap();
+    let completed_view = loop {
+        let remaining = deadline
+            .checked_duration_since(Instant::now())
+            .expect("等待扫描完成事件超时");
+        let (event, view) = updates.recv_timeout(remaining).unwrap();
+        assert_eq!(event.version, 1);
+        assert_eq!(event.cursor, *cursor);
+        assert_eq!(event.id, running.id);
+        assert_eq!(view.tasks[0].id, running.id);
+        let next = event.sequence.parse::<u64>().unwrap();
+        assert!(next > sequence);
+        sequence = next;
+        match view.tasks[0].status {
+            Status::Running => continue,
+            Status::Completed => break view,
+            other => panic!("扫描进度状态异常：{other:?}"),
+        }
+    };
     assert_eq!(completed_view.tasks[0].scanned, 1);
     assert!(other_updates.try_recv().is_err());
     host.close_tab(&session, Some(cursor)).unwrap();

@@ -1,0 +1,58 @@
+.canvas-share > * { min-width: 0; flex: 0 0 auto; }
+.canvas-share .hub-topbar { justify-content: flex-start; }
+.share-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+.share-actions > :is(span,button) { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
+.share-panel {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.share-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: 10px 16px;
+}
+.share-fields, .share-selection { border: 0; padding: 0; margin: 0; min-width: 0; }
+.share-fields label { display: grid; gap: 5px; min-width: 0; font-size: 13px; }
+.share-fields select { width: 100%; min-width: 0; }
+.share-selection {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 6px 12px;
+}
+.share-selection legend { margin-bottom: 6px; padding: 0; }
+.share-selection label { display: flex; align-items: baseline; gap: 6px; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+.share-selection input { flex-shrink: 0; accent-color: var(--accent); }
+.canvas-share :is(h1, h2, h3, p) { margin: 0; overflow-wrap: anywhere; }
+.canvas-share h2 { font-size: 16px; }
+.canvas-share h3 { font-size: 14px; }
+.canvas-share :is(p, li, .share-parent) { font-size: 13px; }
+.canvas-share [tabindex='-1'] { scroll-margin-block: 14px; }
+.share-nodes { padding: 0; margin: 0; list-style: none; }
+.share-nodes > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding-block: 10px;
+  border-top: 1px solid var(--line);
+}
+.share-nodes > li > div { min-width: 0; }
+.share-nodes p { white-space: pre-wrap; }
+.share-parent { color: var(--muted); }
+.share-exclusions ul, .share-links ul { margin: 4px 0 0; padding-inline-start: 18px; }
+.share-links li { overflow-wrap: anywhere; white-space: pre-wrap; }
+.share-message {
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--danger), var(--line) 50%);
+  border-radius: var(--hub-radius-sm);
+}
+@media (max-width: 860px) {
+  .canvas-share.hub-page, .share-panel { padding: 12px; gap: 10px; }
+  .share-fields { grid-template-columns: minmax(0, 1fr); }
+}

@@ -159,23 +159,4 @@ fn probe(port: u16) -> bool {
 }
 
 // 在打开协议副本和解析输入之前核对继承句柄。多余的描述符可能已绕过路径检查。
-fn only_standard_descriptors() -> bool {
-    let mut fds = [libc::proc_fdinfo {
-        proc_fd: -1,
-        proc_fdtype: 0,
-    }; 4];
-    // SAFETY: 向内核传入当前进程及连续可写的 proc_fdinfo 数组，按实际长度验收。
-    let bytes = unsafe {
-        libc::proc_pidinfo(
-            std::process::id() as i32,
-            libc::PROC_PIDLISTFDS,
-            0,
-            fds.as_mut_ptr().cast(),
-            std::mem::size_of_val(&fds) as i32,
-        )
-    };
-    bytes == 3 * std::mem::size_of::<libc::proc_fdinfo>() as i32
-        && fds[0].proc_fd == 0
-        && fds[1].proc_fd == 1
-        && fds[2].proc_fd == 2
-}
+use crate::process::only_standard_descriptors;

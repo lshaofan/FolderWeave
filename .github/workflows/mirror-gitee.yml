@@ -111,10 +111,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TARGET_TAG: ${{ github.event.release.tag_name || inputs.sync_release_tag }}
         run: |
-          gh release view "$TARGET_TAG" --json name,body,isPrerelease,targetCommitish > release-meta.json
+          gh release view "$TARGET_TAG" --json name,body,isDraft,isPrerelease,targetCommitish > release-meta.json
           node -e '
             const fs = require("fs");
             const meta = JSON.parse(fs.readFileSync("release-meta.json", "utf8"));
+            if (meta.isDraft !== false || (process.env.TARGET_TAG === "v0.2.0-beta.1" && !meta.isPrerelease)) {
+              throw new Error("拒绝同步草稿或渠道不匹配的测试版");
+            }
             fs.writeFileSync("release-notes.md", meta.body || "", "utf8");
             fs.appendFileSync(process.env.GITHUB_OUTPUT, [
               `tag=${process.env.TARGET_TAG}`,

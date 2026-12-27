@@ -9,6 +9,8 @@ import {
   computeWorkbenchMetrics,
   createDefaultHubState,
   hubBackupCreate,
+  hubCanvasImageRead,
+  hubCanvasTargets,
   hubBackupRestore,
   hubExportCsv,
   hubImportLegacyProject,
@@ -27,9 +29,11 @@ import {
   hubPackageImport,
   hubPickParentFolder,
   hubPrefsSave,
+  hubProjectCanvasMetaSave,
   hubProjectCreate,
   hubProjectCreateFolder,
   hubProjectDelete,
+  hubProjectRestore,
   hubProjectLinkFolder,
   hubProjectOpenFolder,
   hubProjectTouch,
@@ -37,7 +41,9 @@ import {
   hubProjectUpdate,
   hubSeedSamples,
   hubStateRead,
+  hubTargetResolve,
   hubTodoDelete,
+  hubTodoTargets,
   hubTodoUpsert,
   isProjectDone,
   isProjectNeedsAttention,
@@ -133,6 +139,16 @@ describe('hub defaults and pure domain helpers', () => {
       { id: 's3', name: '挂起', color: '#333', defaultProgress: 0 },
     ]
     expect(isProjectDone(makeProject({ stageId: 's2', progress: 40 }), withExplicitDone)).toBe(true)
+  })
+
+  it('已指明状态时，进行中项目和截止提醒分别按状态统计，不看进度或末阶段', () => {
+    const state = createDefaultHubState()
+    const stageId = state.prefs.stages.at(-1)!.id
+    state.projects = (['inProgress', 'paused', 'completed', 'notStarted', 'cancelled', 'archived'] as const)
+      .map((lifecycleStatus,i) => makeProject({id: 'p'+i, stageId, lifecycleStatus, progress:100, dueDate:'2028-02-29'}))
+    const metrics = computeWorkbenchMetrics(state, '2028-02-28')
+    expect(metrics.activeProjectsCount).toBe(1)
+    expect(metrics.dueWithin14DaysCount).toBe(3)
   })
 
   it('applies the T02 3-in-1 attention formula plus offline linked folder check', () => {
@@ -288,6 +304,18 @@ describe('hub defaults and pure domain helpers', () => {
     expect(emptyMetrics.weekCompletionRate).toBeNull()
   })
 
+  it('项目台账仅缺省负责人时回退旧角色，清空或失联不按姓名猜测', () => {
+    const old = makeProject({members:[{id:'m',name:'旧负责人',role:'owner',note:''}]})
+    const csv = serializeProjectsCsv([old, {...old,ownerContactId:null}, {...old,ownerContactId:'c'}, {...old,ownerContactId:'missing'}],
+      [], [{id:'c',name:'已指定',tags:[]}])
+    const rows = csv.split('\r\n')
+    expect(rows[1]).toContain('旧负责人')
+    expect(rows[2]).not.toContain('旧负责人')
+    expect(rows[3]).toContain('已指定')
+    expect(rows[3]).not.toContain('旧负责人')
+    expect(rows[4]).not.toContain('旧负责人')
+  })
+
   it('serializes RFC-4180 CSV without BOM and supports UTF-8 BOM helper', () => {
     const stages = createDefaultHubState().prefs.stages
     const projects: HubProject[] = [
@@ -349,6 +377,85 @@ describe('hub 31 IPC command wrappers', () => {
     invokeMock.mockReset()
   })
 
+  it('按目录条目和稳定 ID 查询同一目标，拒绝空间、修订和对象错配的回执', async () => {
+    const base = { spaceId: 'A', projectId: 'p', folderId: 'f', kind: 'file' as const }
+    const target = { ...base, revision: 3, catalogRevision: '8', stableId: 'obj', relPath: ['合同.pdf'] }
+    const entry = { ...base, expectedRevision: 3, selector: { by: 'entry' as const, relPath: ['合同.pdf'] } }
+    invokeMock.mockResolvedValueOnce(target)
+    await expect(hubTargetResolve(session, entry)).resolves.toEqual(target)
+    expect(invokeMock).toHaveBeenCalledWith('hub_target_resolve', { version: 1, session, query: entry })
+    const record = { ...base, expectedRevision: 3, selector: { by: 'record' as const, stableId: 'obj' } }
+    invokeMock.mockResolvedValueOnce({ ...target, relPath: ['归档', '合同.pdf'] })
+    expect((await hubTargetResolve(session, record)).relPath).toEqual(['归档', '合同.pdf'])
+    expect(invokeMock).toHaveBeenLastCalledWith('hub_target_resolve', { version: 1, session, query: record })
+    for (const [patch, code] of [
+      [{ spaceId: 'B' }, 'STALE_SESSION'], [{ revision: 4 }, 'STALE_REVISION'],
+      [{ stableId: 'other' }, 'IDENTITY_CHANGED'], [{ folderId: 'other' }, 'IDENTITY_CHANGED'],
+      [{ kind: 'folder' }, 'IDENTITY_CHANGED'],
+    ] as const) {
+      invokeMock.mockResolvedValueOnce({ ...target, ...patch })
+      await expect(hubTargetResolve(session, record)).rejects.toEqual({ code })
+    }
+  })
+
+  it('关系按根读稳定端点，附件只接受宿主的本地图片', async () => {
+    const query = { spaceId: 'A', projectId: 'p1', folderId: 'f1', expectedRevision: 2 }
+    const reply = { spaceId: 'A', projectId: 'p1', folderId: 'f1', revision: 2, catalogRevision: 'c1',
+      entries: [{ stableId: 'one', kind: 'file', relPath: ['合同.pdf'] }],
+      unresolved: [{ stableId: 'two', kind: 'folder', code: 'NOT_FOUND' }] }
+    invokeMock.mockResolvedValueOnce(reply)
+    expect(await hubCanvasTargets(session, query)).toEqual(reply)
+    expect(invokeMock).toHaveBeenCalledWith('hub_canvas_targets', { session, query, version: 1 })
+    invokeMock.mockResolvedValueOnce({ ...reply, folderId: 'f2' })
+    await expect(hubCanvasTargets(session, query)).rejects.toEqual({ code: 'IDENTITY_CHANGED' })
+    invokeMock.mockResolvedValueOnce('data:image/png;base64,AAAA')
+    expect(await hubCanvasImageRead(session, 'p1', 'card1', 'image1')).toEqual('data:image/png;base64,AAAA')
+    expect(invokeMock).toHaveBeenLastCalledWith('hub_canvas_image_read', {
+      session, version: 1, projectId: 'p1', cardId: 'card1', attachmentId: 'image1',
+    })
+    for (const bad of ['https://offline.invalid/secret.jpg', 'data:image/svg+xml;base64,AAAA']) {
+      invokeMock.mockResolvedValueOnce(bad)
+      await expect(hubCanvasImageRead(session, 'p1', 'card1', 'image1')).rejects.toEqual({ code: 'UNSUPPORTED_VERSION' })
+    }
+  })
+
+  it('按根批读待办，拒绝错空间、错目录、旧修订与错位置', async () => {
+    const query = { spaceId: 'A', projectId: 'p', folderId: 'f0', expectedRevision: 2 }
+    const reply = { spaceId: 'A', projectId: 'p', folderId: 'f0', revision: 2, catalogRevision: 'c',
+      entries: [{ stableId: 'stable', kind: 'file', todoIds: ['todo'], openCount: 1, relPath: ['合同.txt'] }], unresolved: [] }
+    invokeMock.mockResolvedValueOnce(reply)
+    expect(await hubTodoTargets(session, query)).toEqual(reply)
+    expect(invokeMock).toHaveBeenCalledWith('hub_todo_targets', { version: 1, session, query })
+    for (const [patch, code] of [
+      [{ spaceId: 'B' }, 'STALE_SESSION'], [{ folderId: 'f1' }, 'IDENTITY_CHANGED'], [{ revision: 3 }, 'STALE_REVISION'],
+      [{ entries: [{ ...reply.entries[0], relPath: ['..'] }] }, 'UNSUPPORTED_VERSION'],
+    ] as const) {
+      invokeMock.mockResolvedValueOnce({ ...reply, ...patch })
+      await expect(hubTodoTargets(session, query)).rejects.toEqual({ code })
+    }
+    invokeMock.mockResolvedValueOnce({ ...reply, stableId: 'obj', relPath: ['替换.txt'], kind: 'file' })
+    await expect(hubTargetResolve(session, { ...query, kind: 'file', selector: { by: 'entry', relPath: ['合同.txt'] } }))
+      .rejects.toEqual({ code: 'IDENTITY_CHANGED' })
+  })
+
+  it('画布保存带原始空间、修订及操作号，拒绝跨空间和无效修订回执', async () => {
+    const guard = { spaceId: 'alpha', expectedRevision: 5, operationId: 'canvas-1' }
+    const canvasMeta = { nodeStyles: {}, hiddenExts: [], topics: [], freeCards: [], links: [] }
+    invokeMock.mockResolvedValueOnce({ ...mockState, spaceId: 'beta', revision: 6 })
+    await expect(hubProjectCanvasMetaSave(session, 'p1', canvasMeta, guard)).rejects.toEqual({ code: 'STALE_SESSION' })
+    expect(invokeMock).toHaveBeenCalledWith('hub_project_canvas_meta_save', {
+      version: 1, session, projectId: 'p1', canvasMeta, guard,
+    })
+    invokeMock.mockResolvedValueOnce({ ...mockState, spaceId: 'alpha', revision: -1 })
+    await expect(hubTodoUpsert(session, { title: 'X' }, guard)).rejects.toEqual({ code: 'UNSUPPORTED_VERSION' })
+  })
+
+  it('拒绝未携带原修订凭据的便签转待办请求',async()=>{
+    // @ts-expect-error 模拟仍按旧接口调用的 JS 客户端。
+    await expect(hubNoteToTodo(session,'n1')).rejects.toEqual({code:'INVALID_INPUT'})
+    expect(invokeMock).not.toHaveBeenCalled()
+  })
+
   it('invokes all 31 commands matching Rust hub_commands.rs 1-to-1', async () => {
     invokeMock.mockResolvedValue(mockState)
 
@@ -371,8 +478,10 @@ describe('hub 31 IPC command wrappers', () => {
     })
 
     // 3 (passes projectId + normalized input; supports both overload styles)
-    await hubProjectUpdate(session, { id: 'p1', progress: 80, clearDueDate: true })
+    const projectGuard = { spaceId: mockState.spaceId, expectedRevision: 4, operationId: 'edit' }
+    await hubProjectUpdate(session, { id: 'p1', progress: 80, clearDueDate: true }, projectGuard)
     expect(invokeMock).toHaveBeenLastCalledWith('hub_project_update', {
+      guard: projectGuard,
       version: 1,
       session,
       projectId: 'p1',
@@ -380,8 +489,10 @@ describe('hub 31 IPC command wrappers', () => {
     })
 
     // 4
-    await hubProjectDelete(session, 'p1')
+    const removalGuard = { ...projectGuard, expectedRevision: 5, operationId: 'remove' }
+    await hubProjectDelete(session, 'p1', removalGuard)
     expect(invokeMock).toHaveBeenLastCalledWith('hub_project_delete', {
+      guard: removalGuard,
       version: 1,
       session,
       projectId: 'p1',
@@ -453,81 +564,88 @@ describe('hub 31 IPC command wrappers', () => {
     })
 
     // 11
-    await hubTodoUpsert(session, { title: '核对清单', priority: 'high', clearDueDate: true })
+    const guard = { spaceId: 'default', expectedRevision: 0, operationId: 'todo-1' }
+    await hubTodoUpsert(session, { title: '核对清单', priority: 'high', clearDueDate: true }, guard)
     expect(invokeMock).toHaveBeenLastCalledWith('hub_todo_upsert', {
       version: 1,
       session,
+      guard,
       input: { title: '核对清单', priority: 'high', dueDate: null },
     })
 
     // 12
-    await hubTodoDelete(session, 't1')
+    const deletion = { spaceId: 'default', expectedRevision: 1, operationId: 'delete-1' }
+    await hubTodoDelete(session, 't1', deletion)
     expect(invokeMock).toHaveBeenLastCalledWith('hub_todo_delete', {
       version: 1,
       session,
       todoId: 't1',
+      guard: deletion,
     })
 
     // 13
-    await hubNoteUpsert(session, { content: '临时灵感', color: 'mint' })
+    await hubNoteUpsert(session, { content: '临时灵感', color: 'mint' }, guard)
     expect(invokeMock).toHaveBeenLastCalledWith('hub_note_upsert', {
       version: 1,
       session,
-      input: { content: '临时灵感', color: 'mint' },
+      input: { content: '临时灵感', color: 'mint' }, guard,
     })
 
     // 14
-    await hubNoteDelete(session, 'n1')
+    await hubNoteDelete(session, 'n1', deletion)
     expect(invokeMock).toHaveBeenLastCalledWith('hub_note_delete', {
       version: 1,
       session,
-      noteId: 'n1',
+      noteId: 'n1', guard: deletion,
     })
 
     // 15
-    await hubNoteToTodo(session, 'n1', 'p1', '2026-12-30', 'high')
+    const conversion = { ...guard, operationId:'note-convert-1' }
+    await hubNoteToTodo(session, 'n1', 'p1', '2026-12-30', 'high', conversion)
     expect(invokeMock).toHaveBeenLastCalledWith('hub_note_to_todo', {
       version: 1,
       session,
       noteId: 'n1',
+      guard: conversion,
       projectId: 'p1',
       dueDate: '2026-12-30',
       priority: 'high',
     })
 
+    const kb = {spaceId:mockState.spaceId, expectedRevision:1, operationId:'write'}
     // 16
     await hubKnowledgeUpsert(session, {
       title: '架构笔记',
       content: '# 概述',
       saveVersionLabel: 'v1.0',
-    })
+    }, kb)
     expect(invokeMock).toHaveBeenLastCalledWith('hub_knowledge_upsert', {
-      version: 1,
+      guard: kb, version: 1,
       session,
       input: { title: '架构笔记', content: '# 概述', saveVersion: true, versionLabel: 'v1.0' },
     })
 
     // 17
-    await hubKnowledgeTrash(session, 'k1', false)
+    await hubKnowledgeTrash(session, 'k1', false, kb)
     expect(invokeMock).toHaveBeenLastCalledWith('hub_knowledge_trash', {
-      version: 1,
+      guard: kb, version: 1,
       session,
       pageId: 'k1',
       restore: false,
     })
 
     // 18
-    await hubKnowledgeDelete(session, 'k1')
+    await hubKnowledgeDelete(session, 'k1', kb)
     expect(invokeMock).toHaveBeenLastCalledWith('hub_knowledge_delete', {
-      version: 1,
+      guard: kb, version: 1,
       session,
       pageId: 'k1',
     })
 
     // 19
-    await hubKnowledgeRestoreVersion(session, 'k1', 'v1')
+    await hubKnowledgeRestoreVersion(session, 'k1', 'v1', kb)
     expect(invokeMock).toHaveBeenLastCalledWith('hub_knowledge_restore_version', {
-      version: 1,
+      guard: kb, version: 1,
       session,
       pageId: 'k1',
       versionId: 'v1',
@@ -542,16 +660,19 @@ describe('hub 31 IPC command wrappers', () => {
     })
 
     // 21
-    await hubLibraryItemUpsert(session, { title: 'GB 50016', typeId: 'type-standards' })
+    const libraryGuard = { ...guard, operationId: 'library-1' }
+    await hubLibraryItemUpsert(session, { title: 'GB 50016', typeId: 'type-standards' }, libraryGuard)
     expect(invokeMock).toHaveBeenLastCalledWith('hub_library_item_upsert', {
       version: 1,
       session,
-      input: { title: 'GB 50016', typeId: 'type-standards' },
+      guard: libraryGuard, input: { title: 'GB 50016', typeId: 'type-standards' },
     })
 
     // 22
-    await hubLibraryItemDelete(session, 'lib1')
+    const removeItem = { ...guard, operationId: 'library-2' }
+    await hubLibraryItemDelete(session, 'lib1', removeItem)
     expect(invokeMock).toHaveBeenLastCalledWith('hub_library_item_delete', {
+      guard: removeItem,
       version: 1,
       session,
       itemId: 'lib1',
@@ -575,11 +696,13 @@ describe('hub 31 IPC command wrappers', () => {
     })
 
     // 25
-    await hubPrefsSave(session, mockState.prefs)
+    const updatePrefs = { spaceId: mockState.spaceId, expectedRevision: mockState.revision, operationId: 'prefs-op' }
+    await hubPrefsSave(session, mockState.prefs, updatePrefs)
     expect(invokeMock).toHaveBeenLastCalledWith('hub_prefs_save', {
       version: 1,
       session,
       prefs: mockState.prefs,
+      guard: updatePrefs,
     })
 
     // 26 (returns HubBackupRecord directly!)
@@ -678,10 +801,20 @@ describe('hub 31 IPC command wrappers', () => {
     expect(invokeMock).toHaveBeenCalledTimes(31)
   })
 
+  it('项目更新、移除和恢复都拒绝其他空间回执', async () => {
+    const guard = {spaceId: 'alpha', expectedRevision: 1, operationId: 'edit'}
+    invokeMock.mockResolvedValue(mockState)
+    await expect(hubProjectUpdate(session, 'p', {color:null}, guard)).rejects.toEqual({code:'STALE_SESSION'})
+    await expect(hubProjectDelete(session, 'p', guard)).rejects.toEqual({code:'STALE_SESSION'})
+    await expect(hubProjectRestore(session, 'p', guard)).rejects.toEqual({code:'STALE_SESSION'})
+  })
+
   it('supports explicit (session, projectId, patch) overload on hubProjectUpdate', async () => {
     invokeMock.mockResolvedValueOnce(mockState)
-    await hubProjectUpdate(session, 'p9', { pinned: true })
+    const projectGuard = { spaceId: mockState.spaceId, expectedRevision: 2, operationId: 'pin' }
+    await hubProjectUpdate(session, 'p9', { pinned: true }, projectGuard)
     expect(invokeMock).toHaveBeenLastCalledWith('hub_project_update', {
+      guard: projectGuard,
       version: 1,
       session,
       projectId: 'p9',

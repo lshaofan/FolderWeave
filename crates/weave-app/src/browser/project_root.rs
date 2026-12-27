@@ -2,8 +2,10 @@ use super::{identity, open_root, BrowseError, Browser, Dir, Metadata, StorageHin
 use sha2::{Digest, Sha256};
 use std::{fmt::Write, fs, io, time::UNIX_EPOCH};
 
+pub(super) mod export;
 #[cfg(target_os = "macos")]
 mod macos;
+pub(super) mod transfer;
 #[cfg(target_os = "macos")]
 use macos::volume;
 
@@ -101,7 +103,7 @@ pub(super) fn hex_digest(digest: Sha256) -> String {
 }
 
 // 用户所选根和私有存储父目录可能位于不同介质，须分别按当前句柄判断。
-fn project_volume(dir: &Dir, metadata: &Metadata) -> (Vec<u8>, bool) {
+pub(super) fn project_volume(dir: &Dir, metadata: &Metadata) -> (Vec<u8>, bool) {
     let (device, id) = identity(metadata);
     let Some((uuid, allowed)) = volume(dir) else {
         return (device.to_le_bytes().to_vec(), false);
@@ -116,7 +118,80 @@ pub(crate) fn allows_project_write(dir: &Dir) -> bool {
         .is_ok_and(|metadata| project_volume(dir, &metadata).1)
 }
 
+// 身份探测只读目录自身及卷信息。不能先枚举未核实的替代目录或读取其 Git 状态。
+pub(super) fn root_identity(dir: &Dir, metadata: &Metadata) -> (String, String, bool) {
+    let (volume, writable) = project_volume(dir, metadata);
+    let (key, location) = root_keys(metadata, &volume);
+    (key, location, writable)
+}
+
+fn root_keys(metadata: &Metadata, volume: &[u8]) -> (String, String) {
+    let (_, id) = identity(metadata);
+    let created = metadata.created().ok().map(|time| {
+        time.into_std().duration_since(UNIX_EPOCH).map_or_else(
+            |e| -(e.duration().as_nanos() as i128),
+            |d| d.as_nanos() as i128,
+        )
+    });
+    object_keys(volume, id, created)
+}
+
+pub(super) fn object_keys(volume: &[u8], id: u64, created: Option<i128>) -> (String, String) {
+    let mut digest = Sha256::new();
+    digest.update(b"folderweave/root/v1");
+    digest.update(volume);
+    digest.update(id.to_le_bytes());
+    // APFS 恢复较早的修改时间时可能连带更改创建时间。
+    // 位置用于发现旧绑定，完整键仍须区分文件号复用。
+    let location = hex_digest(digest.clone());
+    digest.update(created.unwrap_or_default().to_le_bytes());
+    let key = hex_digest(digest);
+    (key, location)
+}
+
 impl Browser {
+    /// 交给外部应用前只认本地卷。只读卷也可定位和复制。
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    pub fn require_local_root(path: &std::path::Path) -> Result<(), BrowseError> {
+        volume(&open_root(path)?)
+            .map(|_| ())
+            .ok_or(BrowseError::AccessDenied)
+    }
+
+    /// 从原授权目录句柄逐级读取，避免在协议分片打开时再次按绝对路径寻址。
+    pub fn open_preview_file(
+        root: &std::path::Path,
+        key: &str,
+        parts: &[String],
+    ) -> Result<std::fs::File, BrowseError> {
+        let (name, parents) = parts.split_last().ok_or(BrowseError::AccessDenied)?;
+        let mut dir = open_root(root)?;
+        if root_identity(&dir, &dir.dir_metadata()?).0 != key {
+            return Err(BrowseError::AccessDenied);
+        }
+        for part in parents {
+            dir = crate::safe_fs::open_dir(&dir, part.as_ref())?;
+        }
+        Ok(crate::safe_fs::open_file(&dir, name.as_ref())?.0.into_std())
+    }
+
+    pub fn probe_root(path: &std::path::Path) -> Result<String, BrowseError> {
+        let dir = open_root(path)?;
+        let metadata = dir.dir_metadata()?;
+        // 只取得读取句柄，不向迭代器索取任何目录项。
+        drop(dir.entries()?);
+        Ok(root_identity(&dir, &metadata).0)
+    }
+
+    /// 只检查已授权根或其中已核实的目录，不追溯根之外的父目录。
+    pub fn require_non_repository(path: &std::path::Path) -> Result<(), BrowseError> {
+        let dir = open_root(path)?;
+        if repository_marker(&dir) {
+            return Err(BrowseError::AccessDenied);
+        }
+        Ok(())
+    }
+
     // 项目规则也能从子目录编辑，介质判断始终回到本次授权根。
     pub(crate) fn root_writable(&self) -> Result<bool, BrowseError> {
         Ok(self.rules_root()?.writable)
@@ -160,23 +235,7 @@ impl Browser {
         } else {
             StorageHint::Project
         };
-        let (_, id) = identity(&metadata);
-        let created = metadata.created().ok().map(|time| {
-            time.into_std().duration_since(UNIX_EPOCH).map_or_else(
-                |e| -(e.duration().as_nanos() as i128),
-                |d| d.as_nanos() as i128,
-            )
-        });
-        let mut digest = Sha256::new();
-        digest.update(b"folderweave/root/v1");
-        let (volume, writable) = project_volume(&dir, &metadata);
-        digest.update(volume);
-        digest.update(id.to_le_bytes());
-        // APFS 恢复较早的修改时间时可能连带更改创建时间。
-        // 位置用于发现旧绑定，完整键仍须区分文件号复用。
-        let location = hex_digest(digest.clone());
-        digest.update(created.unwrap_or_default().to_le_bytes());
-        let key = hex_digest(digest);
+        let (key, location, writable) = root_identity(&dir, &metadata);
         self.open_trail(&[])?;
         Ok(AuthorizedRoot {
             dir,
@@ -209,3 +268,25 @@ fn private_storage_parent_requires_current_write_permission() {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[test]
+fn workbench_probe_matches_open_root_and_rejects_replacement_before_listing() {
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path().join("目录");
+    fs::create_dir(&root).unwrap();
+    let key = Browser::probe_root(&root).unwrap();
+    let (browser, _) = Browser::open_verified(&root, &key).unwrap();
+    assert_eq!(browser.root_key().unwrap(), key);
+    fs::rename(&root, home.path().join("旧")).unwrap();
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(root.join(".git")).unwrap();
+    assert!(matches!(
+        Browser::open_verified(&root, &key),
+        Err(BrowseError::StalePage)
+    ));
+    assert_eq!(
+        Browser::require_non_repository(&root),
+        Err(BrowseError::AccessDenied)
+    );
+}

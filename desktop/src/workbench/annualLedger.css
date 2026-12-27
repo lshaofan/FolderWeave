@@ -1,0 +1,51 @@
+.annual-ledger > * { min-width: 0; flex: none; }
+.annual-ledger .hub-topbar { justify-content: flex-start; }
+.annual-ledger :is(h2, p) { margin: 0; overflow-wrap: anywhere; }
+.annual-ledger h2 { font-size: 16px; }
+.annual-ledger :is(p, li, label, th, td, .annual-ledger-actions > span) { font-size: 13px; }
+.annual-ledger [tabindex='-1'] { scroll-margin-block: 14px; }
+.annual-ledger-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: 16px;
+  border-radius: var(--hub-radius);
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.annual-ledger-fields { display: grid; gap: 10px; border: 0; min-width: 0; padding: 0; margin: 0; }
+.annual-ledger-fields legend { padding: 0; margin-bottom: 6px; }
+.annual-ledger-fields > label { display: grid; gap: 4px; }
+.annual-ledger-year { width: min(9rem, 100%); }
+.annual-ledger-fields input[type='search'] { width: min(26rem, 100%); min-width: 0; }
+.annual-ledger-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+.annual-ledger-actions .hub-btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.annual-ledger-actions .hub-btn[aria-pressed] { transition: transform 80ms ease; }
+.annual-ledger .annual-ledger-actions .hub-btn[aria-pressed='true'] {
+  background: var(--selected);
+  border-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+.annual-ledger-projects { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 6px 14px; }
+.annual-ledger-check { display: flex; align-items: center; gap: 8px; min-width: 0; padding-block: 3px; }
+.annual-ledger-check span { overflow-wrap: anywhere; }
+.annual-ledger-check input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.annual-ledger-warnings { margin: 0; padding-inline-start: 20px; color: var(--muted); overflow-wrap: anywhere; }
+.annual-ledger-warnings li + li { margin-top: 4px; }
+.annual-ledger-error { color: var(--danger); }
+.annual-ledger-table { overflow-x: auto; }
+.annual-ledger-table table { border-collapse: collapse; width: 100%; }
+.annual-ledger-table :is(th, td) { padding: 8px; min-width: 6.5rem; max-width: 20rem; text-align: start;
+  border-block-end: 1px solid var(--line); vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; }
+.annual-ledger-table th { background: var(--hover); }
+.annual-review-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+.annual-review-grid label { display: grid; gap: 4px; min-width: 0; }
+.annual-review-grid :is(.hub-select, .hub-input, .hub-textarea) { width: 100%; min-width: 0; }
+.annual-review-wide { grid-column: 1 / -1; }
+.annual-review-grid .annual-ledger-error { margin-top: 4px; }
+.annual-review-grid textarea { resize: vertical; }
+@media (max-width: 860px) {
+  .annual-ledger.hub-page, .annual-ledger-panel { padding: 12px; gap: 10px; }
+  .annual-review-grid { grid-template-columns: minmax(0, 1fr); }
+}

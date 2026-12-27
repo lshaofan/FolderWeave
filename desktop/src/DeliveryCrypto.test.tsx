@@ -281,7 +281,7 @@ describe('Offline Exchange, Delivery Center & Reports (H05-H08, H14)', () => {
 
     // Private/revoked sources block delivery generation
     const privateInput = screen.getByLabelText('待拦截私密来源数量')
-    const deliveryBtn = screen.getByRole('button', { name: '生成本地交付包' }) as HTMLButtonElement
+    const deliveryBtn = screen.getByRole('button', { name: '演练交付预检' }) as HTMLButtonElement
     fireEvent.change(privateInput, { target: { value: '1' } })
     expect(deliveryBtn.disabled).toBe(true)
     expect(screen.getByRole('alert').textContent).toContain('交付预检未通过')
@@ -295,7 +295,7 @@ describe('Offline Exchange, Delivery Center & Reports (H05-H08, H14)', () => {
     expect(screen.getByText(/不会宣称“可完整复现”/)).toBeTruthy()
     expect(deliveryBtn.disabled).toBe(false)
     fireEvent.click(deliveryBtn)
-    expect(screen.getByText(/未执行任何自动外发/)).toBeTruthy()
+    expect(screen.getByText(/未生成交付包.*未执行任何自动外发/)).toBeTruthy()
   })
 
   it('supports all 3 report periods including custom range and all 5 report formats', () => {

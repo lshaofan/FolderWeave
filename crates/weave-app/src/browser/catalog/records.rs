@@ -55,6 +55,14 @@ impl Identity {
         }
     }
 
+    pub(crate) fn folder_key(&self, volume: &[u8]) -> Option<String> {
+        (self.folder && self.reliable())
+            .then(|| super::super::project_root::object_keys(volume, self.number, self.created).0)
+    }
+
+    pub(crate) fn file_parts(&self) -> Option<(u64, i128)> {
+        (self.is_file() && self.reliable()).then_some((self.number, self.created?))
+    }
     pub(crate) fn is_file(&self) -> bool {
         !self.folder
     }
@@ -130,6 +138,23 @@ impl Record {
         }
     }
 
+    // 只用于编码预算，不作为身份，不提交目录。大小、编号和时间均按 JSON 最长形式计。
+    pub(super) fn copy_bound(path: Vec<String>) -> Self {
+        let mut row = Self::seed(
+            "0".repeat(36),
+            path,
+            Identity {
+                folder: false,
+                number: u64::MAX,
+                created: Some(i128::MIN),
+            },
+            1,
+        );
+        row.entry.size = Some(u64::MAX);
+        row.entry.modified_ms = Some(i64::MIN);
+        row.modified = Some(i128::MIN);
+        row
+    }
     pub fn new(path: Vec<String>, meta: &Metadata) -> Self {
         let folder = meta.is_dir();
         let identity = Identity::from_metadata(meta);
@@ -264,4 +289,18 @@ pub(super) fn reconcile(
             .then(a.entry.id.cmp(&b.entry.id))
     });
     current
+}
+
+// 只在宿主已核实受控移动的同一实体时调用。旧同名候选保持原状态，不参与改号或回放。
+impl Record {
+    pub(super) fn assign_renamed_path(&mut self, path: Vec<String>, displaced: bool) {
+        if self.entry.path != path {
+            self.renamed_from
+                .push(std::mem::replace(&mut self.entry.path, path));
+            self.renamed = true;
+        }
+        self.entry.state = "present".into();
+        self.available = true;
+        self.displaced = displaced;
+    }
 }

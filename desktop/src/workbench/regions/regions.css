@@ -1,0 +1,106 @@
+.places-page {
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+.places-page > .hub-topbar .hub-input {
+  width: min(100%, 272px);
+  min-width: 0;
+}
+.places-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) repeat(3, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: 10px;
+}
+.places-filters label {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.places-filters .hub-select {
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.places-group h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  margin: 0 0 6px;
+}
+.places-group article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  padding: 6px 0;
+}
+.places-group article:only-of-type,
+.places-group article:last-child {
+  border-bottom: 0;
+}
+.place-result {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 8px;
+  align-items: center;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: var(--hub-radius-sm);
+  text-align: left;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+.place-result:hover {
+  background: var(--surface);
+}
+.place-result svg {
+  color: var(--accent);
+}
+.place-result span {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: 12px;
+}
+.place-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.place-links .hub-btn {
+  max-width: 100%;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.place-result:focus-visible,
+.place-links button:focus-visible {
+  outline: 2px solid var(--accent);
+}
+@container (max-width: 680px) {
+  .places-filters {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  }
+  .places-filters label:nth-child(3) {
+    grid-column: 1;
+  }
+  .places-group article {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .place-links {
+    margin: 0 8px 5px 32px;
+  }
+}
+@container (max-width: 430px) {
+  .places-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

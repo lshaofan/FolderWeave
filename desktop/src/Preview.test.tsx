@@ -79,10 +79,10 @@ describe('preview and upgrade bridge contracts (v1)', () => {
       if (command === 'preview_cache_clear') return clearedCache
       if (command === 'preview_copy_target') {
         const { kind } = args as { kind: 'fileName' | 'relativePath' | 'fullPath' }
+        if (kind === 'fullPath') return { version: 1, kind, value: '', copied: true }
         const values = {
           fileName: '施工总平面.pdf',
           relativePath: '图纸/施工总平面.pdf',
-          fullPath: '/Projects/River/图纸/施工总平面.pdf',
         }
         return { version: 1, kind, value: values[kind] }
       }
@@ -131,7 +131,7 @@ describe('preview and upgrade bridge contracts (v1)', () => {
     expect(copyRel.value).toBe('图纸/施工总平面.pdf')
 
     const copyFull = await formatCopyTarget('sess-1', 'cur-1', 'rec-pdf-01', 'fullPath')
-    expect(copyFull.value).toBe('/Projects/River/图纸/施工总平面.pdf')
+    expect(copyFull).toEqual({ version: 1, kind: 'fullPath', value: '', copied: true })
 
     const plan = await readUpgradePlan('sess-1', 'cur-1')
     expect(plan).toEqual(fixture.upgradePlan)
@@ -287,7 +287,7 @@ describe('PreviewShell (D02)', () => {
         const { kind } = args as { kind: 'fileName' | 'relativePath' | 'fullPath' }
         if (kind === 'fileName') return { version: 1, kind, value: '施工总平面.pdf' }
         if (kind === 'relativePath') return { version: 1, kind, value: '图纸/施工总平面.pdf' }
-        return { version: 1, kind, value: '/Projects/River/图纸/施工总平面.pdf' }
+        return { version: 1, kind, value: '', copied: true }
       }
       throw new Error(`unexpected command ${String(command)}`)
     })
@@ -309,10 +309,20 @@ describe('PreviewShell (D02)', () => {
     expect(screen.getByRole('status').textContent).toContain('已复制相对路径')
 
     fireEvent.click(screen.getByRole('button', { name: '复制完整路径' }))
-    await waitFor(() => {
-      expect(writeText).toHaveBeenCalledWith('/Projects/River/图纸/施工总平面.pdf')
-    })
-    expect(screen.getByText('/Projects/River/图纸/施工总平面.pdf')).toBeTruthy()
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('已复制完整路径'))
+    expect(writeText).toHaveBeenCalledTimes(2)
+    expect(document.querySelector('.preview-copy-value')).toBeNull()
+  })
+
+  it('rejects legacy absolute paths without displaying or copying them', async () => {
+    const writeText = mockClipboard()
+    host.mockImplementation(async cmd => cmd === 'preview_copy_target'
+      ? {version:1, kind:'fullPath', value:'/private/secret.pdf'} : fixture.previewPrefs)
+    render(<PreviewShell session="sess-1" cursor="cur-1" language="zh" file={sampleFile} />)
+    fireEvent.click(screen.getByRole('button', { name: '复制完整路径' }))
+    await screen.findByRole('alert')
+    expect(writeText).not.toHaveBeenCalled()
+    expect(document.body.textContent).not.toContain('/private/')
   })
 
   it('cancelling external open never launches an external program, while confirming executes it', async () => {

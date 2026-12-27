@@ -513,3 +513,37 @@ impl Desktop {
         Err(CatalogError::RescanRequired.into())
     }
 }
+
+// 工作台预览共享目录扫描的并发、排队和节能调度。结果只交给窗口，不能安装为标签目录。
+pub(super) struct PreviewTask(Arc<Job>);
+pub(super) struct PreviewStop(std::sync::Weak<Job>);
+
+impl Scheduler {
+    pub(super) fn preview_task(&self) -> Result<(PreviewTask, PreviewStop)> {
+        let job = self.enqueue(Priority::Low)?;
+        let stop = PreviewStop(Arc::downgrade(&job));
+        Ok((PreviewTask(job), stop))
+    }
+}
+
+impl PreviewTask {
+    pub(super) fn ready(&self, path: &Path) -> Result<()> {
+        self.0.sample_resources(path);
+        self.0.ready()
+    }
+    pub(super) fn checkpoint(&self, scanned: usize) -> Result<bool> {
+        self.0
+            .checkpoint(weave_app::browser::catalog::ScanProgress {
+                scanned,
+                remaining: None,
+            })
+    }
+}
+
+impl Drop for PreviewStop {
+    fn drop(&mut self) {
+        if let Some(job) = self.0.upgrade() {
+            job.cancel();
+        }
+    }
+}

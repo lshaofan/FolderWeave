@@ -409,6 +409,8 @@ export type ThemePreferencesState = {
   installedThemeName: string | null
 }
 
+export type ThemeChange = (patch: Partial<ThemePreferencesState>) => void
+
 export type ThemePackageViolation =
   | 'invalid_extension'
   | 'invalid_json'

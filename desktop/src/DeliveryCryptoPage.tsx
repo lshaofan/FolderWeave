@@ -341,6 +341,7 @@ export function DeliveryCryptoPage({
     <section className="delivery-hub" aria-label={t.title}>
       <header className="delivery-header">
         <h1>{t.title}</h1>
+        <small>{effectiveLanguage === 'zh' ? '演示模式 · 实际打包请从项目画布发起' : 'Demo · Package files from the project canvas'}</small>
         <div className="delivery-header-actions">
           <button type="button" className="delivery-btn" onClick={handleLanguageToggle}>
             {t.languageToggle}

@@ -708,8 +708,35 @@ pub fn import_template_json(bytes: &[u8]) -> Result<ImportedTemplate, ProjectErr
     })
 }
 
+/// 项目模板只交换相对天数，不保存来源项目的实际日期。
+pub fn template_offset(base: &str, date: &str) -> Result<i64, ProjectError> {
+    use crate::work::date_util::parse_iso_date_days;
+    Ok(parse_iso_date_days(date)? - parse_iso_date_days(base)?)
+}
+pub fn template_date(base: &str, offset: i64) -> Result<String, ProjectError> {
+    use crate::work::date_util::{civil_from_days, format_ymd, parse_iso_date_days};
+    let days = parse_iso_date_days(base)?
+        .checked_add(offset)
+        .filter(|d| (0..=2_932_896).contains(d))
+        .ok_or(ProjectError::InvalidMetadata)?;
+    let (y, m, d) = civil_from_days(days);
+    Ok(format_ymd(y, m, d))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn relative_project_dates_preserve_leap_days_and_reject_out_of_range_shifts() {
+        let offset = template_offset("2028-02-26", "2028-03-08").unwrap();
+        assert_eq!(offset, 11);
+        assert_eq!(template_date("2029-02-26", offset).unwrap(), "2029-03-09");
+        assert_eq!(template_date("2028-03-01", -1).unwrap(), "2028-02-29");
+        assert!(template_offset("2027-02-29", "2028-03-01").is_err());
+        assert!(template_date("1970-01-01", -1).is_err());
+        assert!(template_date("9999-12-31", 1).is_err());
+        assert!(template_date("2028-03-01", i64::MAX).is_err());
+    }
+
     use super::*;
     use serde_json::Value;
 

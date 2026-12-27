@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import {
   ArrowUpCircle,
   Columns2,
@@ -172,6 +172,13 @@ export function PreviewShell({
   const [copyBusy, setCopyBusy] = useState(false)
   const [copiedValue, setCopiedValue] = useState<string>()
   const [copyFeedback, setCopyFeedback] = useState<Feedback>()
+  const copyEpoch = useRef(0)
+  useLayoutEffect(() => {
+    ++copyEpoch.current
+    setCopiedValue(undefined)
+    setCopyFeedback(undefined)
+    setCopyBusy(false)
+  }, [session, cursor, file?.recordId])
 
   const [openConfirmOpen, setOpenConfirmOpen] = useState(false)
   const [askKind, setAskKind] = useState<'systemDefault' | 'localApp'>('systemDefault')
@@ -352,36 +359,43 @@ export function PreviewShell({
 
   async function handleCopy(kind: CopyTargetKind) {
     if (!file || copyBusy) return
+    const epoch = copyEpoch.current
+    const current = () => live.current && epoch === copyEpoch.current
+    setCopiedValue(undefined)
     setCopyBusy(true)
     setCopyFeedback(undefined)
     try {
       const result = await formatCopyTarget(session, cursor, file.recordId, kind)
-      if (!live.current) return
-      setCopiedValue(result.value)
+      if (!current()) return
       const label = t.copyTargetLabels[kind]
+      if (result.copied) {
+        setCopyFeedback({ kind: 'status', tone: 'success', text: t.copiedTarget(label) })
+        return
+      }
+      setCopiedValue(result.value)
       try {
         if (navigator.clipboard?.writeText) {
           await navigator.clipboard.writeText(result.value)
-          if (live.current) {
+          if (current()) {
             setCopyFeedback({ kind: 'status', tone: 'success', text: t.copiedTarget(label) })
           }
-        } else if (live.current) {
+        } else if (current()) {
           setCopyFeedback({ kind: 'status', text: t.copyManual })
         }
       } catch {
-        if (live.current) {
+        if (current()) {
           setCopyFeedback({ kind: 'status', text: t.copyManual })
         }
       }
     } catch (error) {
-      if (!live.current) return
+      if (!current()) return
       if (errorCode(error) === 'STALE_SESSION') {
         onExpired?.()
         return
       }
       setCopyFeedback({ kind: 'alert', text: resolveErrorText(error, t.copyFailed, t) })
     } finally {
-      if (live.current) setCopyBusy(false)
+      if (current()) setCopyBusy(false)
     }
   }
 

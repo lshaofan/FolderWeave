@@ -311,6 +311,21 @@ fn review_comparison_releases_windows_during_read_and_rejects_a_closed_tab() {
     assert!(result.is_err());
 }
 
+fn resize_fixture(path: &std::path::Path, size: u64) {
+    let resize = || {
+        fs::OpenOptions::new()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_len(size)
+            .unwrap()
+    };
+    #[cfg(target_os = "macos")]
+    weave_app::browser::catalog::test_fs_events::after_write(path, resize);
+    #[cfg(not(target_os = "macos"))]
+    resize();
+}
+
 #[test]
 fn review_comparison_stops_before_open_and_during_block_reads() {
     for stop in [1, 7] {
@@ -325,10 +340,7 @@ fn review_comparison_stops_before_open_and_during_block_reads() {
             128 * 1024
         };
         for name in ["合同.txt", "参照.txt"] {
-            fs::File::create(f.dir.path().join(name))
-                .unwrap()
-                .set_len(size)
-                .unwrap();
+            resize_fixture(&f.dir.path().join(name), size);
         }
         let v = f.review();
         let checks = std::cell::Cell::new(0);
@@ -441,10 +453,7 @@ fn review_comparison_stops_at_a_new_clean_catalog_revision() {
     let s = &f.s;
     let c = &f.p.cursor;
     for name in ["合同.txt", "参照.txt"] {
-        fs::File::create(f.dir.path().join(name))
-            .unwrap()
-            .set_len(128 * 1024)
-            .unwrap();
+        resize_fixture(&f.dir.path().join(name), 128 * 1024);
     }
     let v = f.review();
     let checks = std::cell::Cell::new(0);

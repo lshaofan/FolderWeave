@@ -263,6 +263,46 @@ pub fn redact_sensitive_text(input: &str) -> String {
     redact_sensitive_text_with_counts(input).0
 }
 
+/// 交付件不能沿用日志的整段替换。复用联系方式、绝对路径和凭据规则，
+/// 只返回阻断判定，不把命中的原文带入诊断、IPC 或交付历史。
+pub fn restricted_export_text(text: &str) -> bool {
+    restricted_template_text(text, &[])
+}
+
+/// 模板仅能放行完全落在同一个已明确确认字段内的命中。
+/// confirmed 是渲染器按顺序产生的区间，无客户端或模板提供的位置。
+pub fn restricted_template_text(text: &str, confirmed: &[std::ops::Range<usize>]) -> bool {
+    static MARKERS: OnceLock<Regex> = OnceLock::new();
+    let p = patterns();
+    let markers=MARKERS.get_or_init(||Regex::new(
+            r"(?i)私密|内部|机密|保密|敏感|成本|工资|身份证|银行卡|通讯录|密码|禁止外传|confidential|\b(private|internal|secret)\b|gps(latitude|longitude)|(?:dc:creator|cp:lastmodifiedby)>\s*[^<\s]|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}|1[3-9]\d[ -]?\d{4}[ -]?\d{4}|file:/+|[a-z]:\\[^\s]+"
+        ).expect("固定交付隐私标记"));
+    let rules = [
+        &p.bearer,
+        &p.credential_kv,
+        &p.api_token_prefix,
+        &p.recovery_key,
+        &p.email,
+        &p.phone,
+        &p.win_backslash_path,
+        &p.win_slash_path,
+        &p.unc_path,
+        &p.unix_abs_path,
+        markers,
+    ];
+    if confirmed.is_empty() {
+        return rules.iter().any(|rule| rule.is_match(text));
+    }
+    rules.iter().any(|rule| {
+        rule.find_iter(text).any(|hit| {
+            let index = confirmed.partition_point(|span| span.end <= hit.start());
+            !confirmed
+                .get(index)
+                .is_some_and(|span| span.start <= hit.start() && span.end >= hit.end())
+        })
+    })
+}
+
 fn has_residual_sensitive_pattern(text: &str) -> bool {
     let p = patterns();
     p.body_block.is_match(text)
@@ -593,6 +633,25 @@ mod tests {
     use serde_json::Value;
     use std::fs;
     use tempfile::tempdir;
+
+    #[test]
+    fn template_approval_is_scoped_to_the_exact_inserted_value() {
+        let address = "alice@example.invalid";
+        let text = format!("{address} / {address}");
+        let first = 0..address.len();
+        let last = text.len() - address.len()..text.len();
+        assert!(!restricted_template_text(
+            &text,
+            &[first.clone(), last.clone()]
+        ));
+        assert!(restricted_template_text(
+            &text,
+            std::slice::from_ref(&first)
+        ));
+        assert!(restricted_template_text(&text, std::slice::from_ref(&last)));
+        assert!(restricted_template_text("13800138000", &[0..3, 3..11]));
+        assert!(restricted_export_text(address));
+    }
 
     #[test]
     fn diagnostics_matches_release_contract_fixture() {

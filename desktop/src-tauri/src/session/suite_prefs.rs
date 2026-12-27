@@ -126,7 +126,7 @@ fn sanitize_space_id(space_id: &str) -> String {
     }
 }
 
-fn atomic_write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+pub(crate) fn atomic_write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     let payload = serde_json::to_vec_pretty(value).map_err(|_| WorkspaceError::StorageError)?;
     let parent = path.parent().ok_or(WorkspaceError::StorageError)?;
     fs::create_dir_all(parent).map_err(|_| WorkspaceError::StorageError)?;
@@ -233,7 +233,11 @@ impl Desktop {
     pub fn platform_prefs_read(&self, session: &str) -> Result<WirePlatformPrefs> {
         let mut inner = self.active(session)?;
         let space_id = inner.store()?.current()?.active_id;
-        let path = self.platform_prefs_path(&space_id);
+        self.load_platform_prefs(&space_id)
+    }
+
+    fn load_platform_prefs(&self, space_id: &str) -> Result<WirePlatformPrefs> {
+        let path = self.platform_prefs_path(space_id);
         match fs::read_to_string(&path) {
             Ok(raw) => {
                 #[derive(Deserialize)]
@@ -270,6 +274,47 @@ impl Desktop {
         validate_platform_prefs(&prefs)?;
         let path = self.platform_prefs_path(&view.active_id);
         atomic_write_json(&path, &prefs)?;
+        Ok(prefs)
+    }
+
+    /// 在同一会话锁内读取、合并和发布。只接受调用方明确提交的外观字段。
+    pub fn platform_appearance_patch(
+        &self,
+        session: &str,
+        patch: serde_json::Value,
+    ) -> Result<WirePlatformPrefs> {
+        use serde_json::Value::{Bool, Object, String};
+        let mut inner = self.active(session)?;
+        let view = inner.store()?.current()?;
+        if view.mode == AccessMode::ReadOnly {
+            return Err(WorkspaceError::ReadOnly.into());
+        }
+        let invalid = || Error::Query {
+            code: "INVALID_INPUT",
+        };
+        let Object(fields) = patch else {
+            return Err(invalid());
+        };
+        if fields.is_empty() {
+            return Err(invalid());
+        }
+        let mut prefs = self.load_platform_prefs(&view.active_id)?;
+        for (key, value) in fields {
+            match (key.as_str(), value) {
+                ("activeTheme", theme @ String(_)) => {
+                    prefs.active_theme = serde_json::from_value(theme).map_err(|_| invalid())?
+                }
+                ("density", density @ String(_)) => {
+                    prefs.density = serde_json::from_value(density).map_err(|_| invalid())?
+                }
+                ("followSystem", Bool(v)) => prefs.follow_system = v,
+                ("highContrast", Bool(v)) => prefs.high_contrast = v,
+                ("reducedMotion", Bool(v)) => prefs.reduced_motion = v,
+                _ => return Err(invalid()),
+            }
+        }
+        validate_platform_prefs(&prefs)?;
+        atomic_write_json(&self.platform_prefs_path(&view.active_id), &prefs)?;
         Ok(prefs)
     }
 
@@ -433,6 +478,124 @@ impl Desktop {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn appearance_patch_merges_concurrent_windows_without_resetting_non_appearance_switches() {
+        use serde_json::json;
+        let home = tempdir().unwrap();
+        let folder = tempdir().unwrap();
+        let host = Desktop::new(home.path().to_owned());
+        let a = host.current().unwrap();
+        let s = &a.session;
+        let page = host
+            .selected(s, host.begin(s).unwrap(), Some(folder.path()))
+            .unwrap()
+            .unwrap();
+        let label = host.detach(s, &page.cursor, None).unwrap();
+        let peer = host.window(&label).unwrap();
+        let original = WirePlatformPrefs {
+            context_menu_enabled: true,
+            global_shortcuts_enabled: true,
+            local_ai_enabled: true,
+            ..Default::default()
+        };
+        host.platform_prefs_save(s, original.clone()).unwrap();
+        let gate = std::sync::Barrier::new(2);
+        let save = |window: &Desktop, patch: serde_json::Value| {
+            assert_eq!(window.platform_prefs_read(s).unwrap(), original);
+            gate.wait();
+            window.platform_appearance_patch(s, patch).unwrap()
+        };
+        let (theme, density) = std::thread::scope(|scope| {
+            let other =
+                scope.spawn(|| save(&peer, json!({"density":"compact","reducedMotion":true})));
+            let main = save(
+                &host,
+                json!({"activeTheme":"song_qing","followSystem":false,"highContrast":true}),
+            );
+            (main, other.join().unwrap())
+        });
+        assert_eq!(theme.active_theme, ThemeId::SongQing);
+        assert_eq!(density.density, DensityMode::Compact);
+        let expected = WirePlatformPrefs {
+            active_theme: ThemeId::SongQing,
+            follow_system: false,
+            density: DensityMode::Compact,
+            high_contrast: true,
+            reduced_motion: true,
+            ..original
+        };
+        assert_eq!(host.platform_prefs_read(s).unwrap(), expected);
+        host.destroy_window(&label);
+        drop(peer);
+        let b = host.change(|store| store.create(s, "另一空间")).unwrap();
+        assert_eq!(
+            host.platform_prefs_read(&b.session).unwrap(),
+            WirePlatformPrefs::default()
+        );
+        host.change(|store| store.switch(&b.session, &a.active_id))
+            .unwrap();
+        drop(host);
+        let reopened = Desktop::new(home.path().to_owned());
+        assert_eq!(
+            reopened
+                .platform_prefs_read(&reopened.current().unwrap().session)
+                .unwrap(),
+            expected
+        );
+    }
+
+    #[test]
+    fn appearance_patch_rejects_invalid_fields_stale_sessions_and_damaged_settings() {
+        use serde_json::json;
+        let home = tempdir().unwrap();
+        let host = Desktop::new(home.path().into());
+        let active = host.current().unwrap();
+        let s = &active.session;
+        let path = host.platform_prefs_path(&active.active_id);
+        for patch in [
+            json!({}),
+            json!([]),
+            json!(null),
+            json!({"activeTheme":"unknown"}),
+            json!({"density":"large"}),
+            json!({"followSystem":null}),
+            json!({"highContrast":1}),
+            json!({"reducedMotion":"true"}),
+            json!({"version":1}),
+            json!({"globalShortcutsEnabled":true}),
+            json!({"contextMenuEnabled":true}),
+            json!({"activeTheme":"mo_ye","localAiEnabled":false}),
+            json!({"density":{"compact":null}}),
+        ] {
+            assert!(matches!(
+                host.platform_appearance_patch(s, patch),
+                Err(Error::Query {
+                    code: "INVALID_INPUT"
+                })
+            ));
+            assert!(!path.exists());
+        }
+        let patch = json!({"reducedMotion":false});
+        host.platform_appearance_patch(s, patch.clone()).unwrap();
+        for bytes in [br#"{"version":2}"#.as_slice(), b"damaged"] {
+            fs::write(&path, bytes).unwrap();
+            assert!(host.platform_appearance_patch(s, patch.clone()).is_err());
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
+        let ro = host
+            .change(|store| store.set_mode(s, AccessMode::ReadOnly))
+            .unwrap();
+        assert!(matches!(
+            host.platform_appearance_patch(s, patch.clone()),
+            Err(Error::Workspace(WorkspaceError::StaleSession))
+        ));
+        assert!(matches!(
+            host.platform_appearance_patch(&ro.session, patch),
+            Err(Error::Workspace(WorkspaceError::ReadOnly))
+        ));
+        assert_eq!(fs::read(&path).unwrap(), b"damaged");
+    }
 
     #[test]
     fn suite_prefs_rejects_stale_session_and_readonly_writes() {

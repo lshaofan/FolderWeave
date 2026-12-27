@@ -1,0 +1,52 @@
+.standard-reminders {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  border-block: 1px solid var(--line);
+  padding: 8px 0;
+  gap: 6px;
+  flex: none;
+  max-height: 180px;
+  overflow: auto;
+}
+.standard-reminders .hub-btn, .standard-toolbar, .standards-header, .standard-target, .standard-chain, .standard-chain > div {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+}
+.standard-reminders .hub-btn, .standard-toolbar, .standard-target { justify-content: space-between; }
+.standard-reminders .hub-btn span, .standards-page :is(h2, span, div, strong, .hub-btn) { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+.standard-reminders .hub-btn span { text-align: left; }
+.standard-reminders .hub-btn span + span { color: var(--muted); font-size: 12px; }
+.standards-page.hub-page { overflow: hidden; padding: 0; gap: 0; background: var(--surface); }
+.standards-header { height: auto; flex: none; padding: 12px 18px; border-bottom: 1px solid var(--line); }
+.standards-header h1 { margin: 0 auto 0 0; font-size: 18px; }
+.standards-body { overflow: auto; padding: 16px 20px 48px; flex: 1; min-height: 0; line-height: 1.5; }
+.standards-body h2 { font-size: 16px; margin-block: 8px; }
+.standards-body p { margin-block: 6px; color: var(--muted); }
+.standards-body [role="alert"] { color: var(--danger); }
+.standards-body [role="status"] { color: var(--accent); }
+.standards-body section { padding-block: 10px; margin-top: 10px; border-top: 1px solid var(--line); }
+.standards-fields { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; min-inline-size: 0; margin: 10px 0; padding: 0; border: none; }
+.standards-fields label { display: grid; gap: 5px; font-size: 12px; min-width: 0; color: var(--muted); }
+.standards-fields :is(input, select) { width: 100%; min-width: 0; color: var(--text); text-overflow: ellipsis; }
+.standards-fields .standard-successor { grid-column: 1/-1; }
+.standards-page .standards-fields select.hub-select:disabled, .library-view .hub-drawer select.hub-input:disabled { background-image: none; color: var(--muted); opacity: 1; }
+.standards-page .hub-btn.hub-btn--primary:disabled { color: var(--muted); background: var(--shell); border-color: var(--line); opacity: 1; box-shadow: none; }
+.standard-chain > div { flex-wrap: nowrap; max-width: 100%; }
+.standard-chain > div svg { flex: none; }
+.standard-chain .hub-btn:disabled { color: var(--text); opacity: 1; background: var(--selected); }
+.standard-target { padding-block: 6px; }
+.standard-target label { display: flex; align-items: center; gap: 8px; flex: 1 1 230px; }
+.standard-target input[type="checkbox"] { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.standard-confirm { padding: 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--shell); }
+.standard-confirm .standard-toolbar { margin-top: 14px; }
+.standard-file { position: relative; }
+.standard-file input { opacity: 0; position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+.standard-file:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media(max-width: 960px) {
+  .standards-fields { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+  .standards-header, .standards-body { padding: 10px 12px; }
+  .library-view .hub-header { padding: 10px 12px; }
+}
+
+.standard-example summary { cursor: pointer; color: var(--accent); padding-block: 5px; }
+.standard-example pre { background: var(--shell); padding: 12px; max-height: 260px; overflow: auto; user-select: text; }
+.standard-notes { white-space: pre-wrap; }

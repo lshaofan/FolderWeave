@@ -790,3 +790,33 @@ fn review_ipc_budget_counts_the_serialized_payload_including_json_escaping() {
     name.replace_range(..1, "\n");
     assert!(!review_fits(&name));
 }
+
+#[test]
+fn source_aliases_must_be_unique_across_the_complete_root_even_for_hidden_records() {
+    let home = tempfile::tempdir().unwrap();
+    let mut store = WorkspaceStore::open(home.path()).unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    for name in ["甲", "乙"] {
+        fs::write(folder.path().join(name), "测试").unwrap();
+    }
+    let browser = Browser::open(folder.path()).unwrap().0;
+    scan(&mut Catalog::default(), &browser, &mut store);
+    let session = store.current().unwrap().session;
+    let (_, bytes) = store
+        .catalog_base(&session, &browser.root_key().unwrap())
+        .unwrap();
+    let mut rows: Vec<super::Record> = serde_json::from_slice(&bytes).unwrap();
+    let alias = uuid::Uuid::new_v4().to_string();
+    let other = rows[1].entry.id.clone();
+    rows[0].set_space_ids(vec![alias.clone()]);
+    rows[1].hidden = true;
+    assert_eq!(
+        super::checked_source_aliases(&rows).unwrap()[&rows[0].entry.id],
+        vec![alias.clone()]
+    );
+    rows[1].set_space_ids(vec![alias]);
+    assert!(super::checked_source_aliases(&rows).is_err());
+    rows[1].set_space_ids(vec![]);
+    rows[0].set_space_ids(vec![other]);
+    assert!(super::checked_source_aliases(&rows).is_err());
+}

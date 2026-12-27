@@ -203,10 +203,70 @@ impl WorkspaceStore {
         prefs.normalized()
     }
 
+    // 旧 D02 文本只表达偏好。原生面板确认的应用凭据按空间和扩展名单独保存，
+    // 不从常规偏好输入接收、也不交给渲染层。
+    pub fn approved_handler(
+        &mut self,
+        session: &str,
+        ext: &str,
+    ) -> Result<Option<String>, WorkspaceError> {
+        let ext = normalize_extension(ext)?;
+        let OpenBehavior::CustomApp { app_id, .. } =
+            self.preview_prefs_read(session)?.behavior_for(&ext)?
+        else {
+            return Ok(None);
+        };
+        if !self.db.table_exists(None, "preview_handlers_v1")? {
+            return Ok(None);
+        }
+        Ok(self.db.query_row("SELECT proof FROM preview_handlers_v1 WHERE space_id=(SELECT active_id FROM selection) AND ext=?1 AND app=?2", [&ext,&app_id],|row|row.get(0)).optional()?)
+    }
+
+    pub fn remember_handler(
+        &mut self,
+        session: &str,
+        ext: &str,
+        app: &str,
+        proof: &str,
+    ) -> Result<(), WorkspaceError> {
+        let ext = normalize_extension(ext)?;
+        if app.is_empty()
+            || !app
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b".-_".contains(&b))
+            || proof.len() > 512
+            || !proof.starts_with(&format!("{app}:"))
+            || !proof
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b".-_:".contains(&b))
+        {
+            return Err(WorkspaceError::InvalidName);
+        }
+        let mut prefs = self.preview_prefs_read(session)?;
+        prefs.format_behaviors.insert(
+            ext.clone(),
+            OpenBehavior::CustomApp {
+                app_id: app.into(),
+                display_name: app.into(),
+            },
+        );
+        self.store_preview_prefs(session, &prefs, Some((&ext, app, proof)))?;
+        Ok(())
+    }
+
     pub fn preview_prefs_save(
         &mut self,
         session: &str,
         prefs: &PreviewPrefsView,
+    ) -> Result<PreviewPrefsView, WorkspaceError> {
+        self.store_preview_prefs(session, prefs, None)
+    }
+
+    fn store_preview_prefs(
+        &mut self,
+        session: &str,
+        prefs: &PreviewPrefsView,
+        approved: Option<(&str, &str, &str)>,
     ) -> Result<PreviewPrefsView, WorkspaceError> {
         self.validate(session)?;
         let normalized = prefs.normalized()?;
@@ -225,6 +285,27 @@ impl WorkspaceStore {
              ON CONFLICT(space_id) DO UPDATE SET data = excluded.data",
             [&payload],
         )?;
+        if approved.is_some() || tx.table_exists(None, "preview_handlers_v1")? {
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS preview_handlers_v1 (
+                space_id TEXT, ext TEXT, app TEXT, proof TEXT, PRIMARY KEY(space_id,ext)
+            )",
+            )?;
+            // 一旦切走偏好便撤回旧凭据，手填相同应用名也不能重新启用。
+            let mut stmt=tx.prepare("SELECT ext,app FROM preview_handlers_v1 WHERE space_id=(SELECT active_id FROM selection)")?;
+            let prior = stmt
+                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            for (ext, app) in prior {
+                if !matches!(normalized.format_behaviors.get(&ext), Some(OpenBehavior::CustomApp{app_id,..}) if app_id==&app)
+                {
+                    tx.execute("DELETE FROM preview_handlers_v1 WHERE space_id=(SELECT active_id FROM selection) AND ext=?1",[ext])?;
+                }
+            }
+            if let Some((ext, app, proof)) = approved {
+                tx.execute("INSERT OR REPLACE INTO preview_handlers_v1(space_id,ext,app,proof) VALUES ((SELECT active_id FROM selection),?1,?2,?3)",[ext,app,proof])?;
+            }
+        }
         tx.commit()?;
         Ok(normalized)
     }
@@ -393,6 +474,49 @@ mod tests {
                 "displayName": "预览"
             })
         );
+    }
+
+    #[test]
+    fn manual_d02_app_text_never_proves_a_native_choice() {
+        let home = tempdir().unwrap();
+        let mut store = WorkspaceStore::open(home.path()).unwrap();
+        let current = store.current().unwrap();
+        let s = &current.session;
+        let mut prefs = store.preview_prefs_read(s).unwrap();
+        prefs.format_behaviors.insert(
+            "txt".into(),
+            OpenBehavior::CustomApp {
+                app_id: "/Applications/Unsafe.app".into(),
+                display_name: "编辑器".into(),
+            },
+        );
+        store.preview_prefs_save(s, &prefs).unwrap();
+        assert_eq!(store.approved_handler(s, "txt").unwrap(), None);
+        let proof = "test.editor:11:22:33";
+        store
+            .remember_handler(s, "TXT", "test.editor", proof)
+            .unwrap();
+        assert_eq!(
+            store.approved_handler(s, "txt").unwrap().as_deref(),
+            Some(proof)
+        );
+        assert_eq!(store.approved_handler(s, "pdf").unwrap(), None);
+        let remembered = store.preview_prefs_read(s).unwrap();
+        assert!(!serde_json::to_string(&remembered).unwrap().contains(proof));
+        let other = store.create(s, "另一个空间").unwrap();
+        store
+            .preview_prefs_save(&other.session, &remembered)
+            .unwrap();
+        assert_eq!(store.approved_handler(&other.session, "txt").unwrap(), None);
+        let back = store.switch(&other.session, &current.active_id).unwrap();
+        let s = &back.session;
+        assert_eq!(
+            store.approved_handler(s, "txt").unwrap().as_deref(),
+            Some(proof)
+        );
+        store.preview_prefs_save(s, &prefs).unwrap();
+        store.preview_prefs_save(s, &remembered).unwrap();
+        assert_eq!(store.approved_handler(s, "txt").unwrap(), None);
     }
 
     #[test]

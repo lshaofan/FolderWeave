@@ -1,5 +1,46 @@
 # GitHub Actions 跨平台自动打包、签名公证与发布指南
 
+## v0.2.0-beta.1 专用流程
+
+本轮只做 Apple 芯片 Mac 候选。下文常规三端流程不适用于本标签。Actions 的 preflight 保留版本、贡献和前端检查，build-macos、build-windows、publish 三项按版本跳过。不要为本次生成 latest.json、latest-cn.json 或将预发布设为 Latest。
+
+### 仅签名公证
+
+在 `feature/beta-1-arm64` 分支确认提交后，手动运行 release.yml，启用 require_macos_signing，关闭 skip_macos_notarization 和 create_draft_release。使用仓库已有的 Apple 凭据。只从同一提交成功运行的 notarized-beta-arm64 取回四个文件，验证摘要、签名、票据和包内声明。制品保留七天，不能视为正式发布。
+
+### 本地准备
+
+在 Apple 芯片 Mac 使用项目已有 Node、pnpm、Rust 和锁定的离线依赖。确认磁盘有充足空间，输出目录全新。下面的环境变量会跳过 Finder 布局，静态校验不会启动应用。安装器为本次 Rust 编译重映射本机路径，切换编译参数会使原来的编译缓存失效。可为该命令临时指定全新的 CARGO_TARGET_DIR，避免污染常用缓存，打包后只回收本次创建的目录。
+
+```sh
+set -eu
+export CARGO_NET_OFFLINE=true FOLDERWEAVE_DMG_SKIP_FINDER_LAYOUT=1
+out="$PWD/target/installer/v0.2.0-beta.1"
+test ! -e "$out"
+node scripts/check-release-version.mjs --tag v0.2.0-beta.1
+node scripts/check-contribution.mjs
+node scripts/installer-macos.mjs build --arch=arm64 "$out"
+node scripts/installer-macos.mjs verify arm64 "$out/FolderWeave-0.2.0-beta.1-macos-arm64.dmg" --static
+```
+
+从应用包 Contents/Resources/Legal 取出 sbom.json、THIRD-PARTY-NOTICES.txt，和 DMG 放在一起。以测试版说明为公告底稿，审核后补上最终签名与公证事实。对最终 DMG 和两个附件运行 `shasum -a 256 *.dmg sbom.json THIRD-PARTY-NOTICES.txt > SHA256SUMS.txt` 及 `shasum -a 256 -c SHA256SUMS.txt`。签名、公证、装订、内容或布局任何一项变化都需重新验包、计算摘要并更新公告。
+
+### 放行前逐项核对
+
+- [ ] 复核候选与最终授权提交的目录清单，排除开发客户端文件、品牌评审稿、私有路径和校验日志。当前工作树产生的包只供内部验收。核对版本、两个锁文件、实际目标和提交来源，重新构建最终包。
+- [ ] 按[许可清单](../docs/license-audit.md)补齐上游版权与许可证据，独立复核实际链接范围和非代码素材。
+- [ ] 在独立图形会话用测试账户走UX15 前台清单。补测从旧版副本升级、授权和附件保留、拒绝旧版回写、还原完整副本、重启后重新打开、双语搜索、菜单栏与真实文件操作。不得用唯一原件试验降级。
+- [ ] 对外分发前完成 Developer ID 签名、公证、装订和干净 Mac 首启检查。当前本地 --no-sign 包不满足此项。使用同一套 Legal 资源，在签名后用 pack 封装并验证最终制品。
+- [ ] 取得提交、合并、标签及发布授权后才进入发布流程。GitHub 手动建立 Draft 并标为 Pre-release，附件仅限最终 arm64 DMG、摘要和随附声明。核对 Draft 后再授权公开。发布事件将触发 CNB、Gitee 镜像。Gitee 仅放公告和源码。
+- [ ] 发布后核对下面两个预期地址的实际下载内容和 SHA-256，再发布宣传链接。当前地址是模板，尚未验证上线。
+
+```text
+https://github.com/lshaofan/FolderWeave/releases/download/v0.2.0-beta.1/FolderWeave-0.2.0-beta.1-macos-arm64.dmg
+https://cnb.cool/code-bird/FolderWeave/-/releases/download/v0.2.0-beta.1/FolderWeave-0.2.0-beta.1-macos-arm64.dmg
+```
+
+## 常规多平台流程
+
 织档通过 [release.yml](../.github/workflows/release.yml) 在 GitHub Actions 上一键产出三端安装包、校验清单并发布为 **Draft（草稿）Release**：
 
 - `FolderWeave-<版本>-macos-arm64.dmg`（Apple Silicon，支持签名 + Apple 公证 + 离线装订）

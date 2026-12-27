@@ -167,24 +167,22 @@ impl WorkItem {
         if self.progress > 100 {
             return Err(ProjectError::InvalidMetadata);
         }
-        let start_days = match &self.start_date {
-            Some(s) => Some(parse_iso_date_days(s)?),
-            None => None,
-        };
-        let due_days = match &self.due_date {
-            Some(d) => Some(parse_iso_date_days(d)?),
-            None => None,
-        };
-        if let (Some(s), Some(d)) = (start_days, due_days) {
-            if s > d {
-                return Err(ProjectError::InvalidMetadata);
-            }
-        }
+        validate_date_range(self.start_date.as_deref(), self.due_date.as_deref())?;
         for sub in &self.subtasks {
             validate_title(&sub.title)?;
         }
         Ok(())
     }
+}
+
+/// 工作项和工作台项目共用同一套完整公历日期检查。
+pub fn validate_date_range(start: Option<&str>, due: Option<&str>) -> Result<(), ProjectError> {
+    let start = start.map(parse_iso_date_days).transpose()?;
+    let due = due.map(parse_iso_date_days).transpose()?;
+    if start.zip(due).is_some_and(|(s, d)| s > d) {
+        return Err(ProjectError::InvalidMetadata);
+    }
+    Ok(())
 }
 
 pub(crate) fn validate_title(raw: &str) -> Result<String, ProjectError> {

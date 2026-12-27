@@ -68,7 +68,7 @@ pub struct SubprojectProgress {
     pub weight: u32,
 }
 
-/// 依赖排期冲突记录：前置任务结束日期晚于后继任务开始日期。
+/// 依赖排期冲突记录：前置任务结束日期晚于后继任务开始日期，后者未填时使用截止日。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduleConflict {
@@ -80,12 +80,35 @@ pub struct ScheduleConflict {
     pub delay_days: u32,
 }
 
+/// 编辑器和独立项目共用同一个依赖图，只借用排期需要的字段。
+pub struct ScheduleEntry<'a> {
+    pub id: &'a str,
+    pub dependencies: &'a [String],
+    pub start_date: Option<&'a str>,
+    pub due_date: Option<&'a str>,
+}
+fn entries(items: &[WorkItem]) -> Vec<ScheduleEntry<'_>> {
+    items
+        .iter()
+        .map(|i| ScheduleEntry {
+            id: &i.id,
+            dependencies: &i.dependencies,
+            start_date: i.start_date.as_deref(),
+            due_date: i.due_date.as_deref(),
+        })
+        .collect()
+}
+
 /// 校验任务依赖图中是否存在自环或任意间接环（DFS 三色判环）。
 /// 发现任意环时返回 `Err(ProjectError::ProjectCycle)`。
 pub fn validate_dependencies(items: &[WorkItem]) -> Result<(), ProjectError> {
+    validate_schedule_entries(&entries(items))
+}
+
+pub fn validate_schedule_entries(items: &[ScheduleEntry<'_>]) -> Result<(), ProjectError> {
     let mut index_by_id: HashMap<&str, usize> = HashMap::with_capacity(items.len());
     for (idx, item) in items.iter().enumerate() {
-        index_by_id.insert(item.id.as_str(), idx);
+        index_by_id.insert(item.id, idx);
     }
 
     // 0 = 未访问（白），1 = 访问中（灰），2 = 已完成（黑）
@@ -100,11 +123,11 @@ pub fn validate_dependencies(items: &[WorkItem]) -> Result<(), ProjectError> {
         color[start] = 1;
 
         while let Some((node, edge_idx)) = stack.last_mut() {
-            let deps = &items[*node].dependencies;
+            let deps = items[*node].dependencies;
             if *edge_idx < deps.len() {
                 let dep_id = deps[*edge_idx].as_str();
                 *edge_idx += 1;
-                if dep_id == items[*node].id.as_str() {
+                if dep_id == items[*node].id {
                     return Err(ProjectError::ProjectCycle);
                 }
                 if let Some(&next) = index_by_id.get(dep_id) {
@@ -126,23 +149,27 @@ pub fn validate_dependencies(items: &[WorkItem]) -> Result<(), ProjectError> {
     Ok(())
 }
 
-/// 检测排期冲突：前置任务结束日（`due_date`）晚于后继任务开始日（`start_date`）时返回具体日期差。
+/// 后继未设开始日时以截止日作为最晚可开始日。冲突返回实际比较的两端日期。
 pub fn detect_schedule_conflicts(items: &[WorkItem]) -> Vec<ScheduleConflict> {
-    let by_id: HashMap<&str, &WorkItem> = items.iter().map(|i| (i.id.as_str(), i)).collect();
+    entry_conflicts(&entries(items))
+}
+
+pub fn entry_conflicts(items: &[ScheduleEntry<'_>]) -> Vec<ScheduleConflict> {
+    let by_id: HashMap<_, _> = items.iter().map(|i| (i.id, i)).collect();
     let mut conflicts = Vec::new();
 
     for successor in items {
-        let Some(succ_start_str) = successor.start_date.as_deref() else {
+        let Some(succ_start_str) = successor.start_date.or(successor.due_date) else {
             continue;
         };
         let Ok(succ_start_days) = parse_iso_date_days(succ_start_str) else {
             continue;
         };
-        for pred_id in &successor.dependencies {
+        for pred_id in successor.dependencies {
             let Some(pred) = by_id.get(pred_id.as_str()) else {
                 continue;
             };
-            let Some(pred_due_str) = pred.due_date.as_deref() else {
+            let Some(pred_due_str) = pred.due_date else {
                 continue;
             };
             let Ok(pred_due_days) = parse_iso_date_days(pred_due_str) else {
@@ -150,8 +177,8 @@ pub fn detect_schedule_conflicts(items: &[WorkItem]) -> Vec<ScheduleConflict> {
             };
             if pred_due_days > succ_start_days {
                 conflicts.push(ScheduleConflict {
-                    predecessor_id: pred.id.clone(),
-                    successor_id: successor.id.clone(),
+                    predecessor_id: pred.id.to_owned(),
+                    successor_id: successor.id.to_owned(),
                     predecessor_due_date: pred_due_str.to_owned(),
                     successor_start_date: succ_start_str.to_owned(),
                     delay_days: (pred_due_days - succ_start_days) as u32,
@@ -209,6 +236,37 @@ pub fn compute_progress(
     stages: &[StageProgress],
     subprojects: &[SubprojectProgress],
 ) -> Result<ProgressSummary, ProjectError> {
+    compute_progress_from_tasks(
+        mode,
+        lifecycle_status,
+        manual_percent,
+        items.iter().map(|i| TaskProgress {
+            completed: i.completed,
+            progress: i.progress,
+            weight: i.weight.unwrap_or(1),
+        }),
+        stages,
+        subprojects,
+    )
+}
+
+/// 工作台与独立项目共享计算口径，不必复制工作项附件、正文和历史。
+#[derive(Clone, Copy)]
+pub struct TaskProgress {
+    pub completed: bool,
+    pub progress: u8,
+    pub weight: u32,
+}
+
+pub fn compute_progress_from_tasks(
+    mode: ProgressMode,
+    lifecycle_status: LifecycleStatus,
+    manual_percent: u8,
+    items: impl ExactSizeIterator<Item = TaskProgress>,
+    stages: &[StageProgress],
+    subprojects: &[SubprojectProgress],
+) -> Result<ProgressSummary, ProjectError> {
+    let task_count = items.len();
     if manual_percent > 100 {
         return Err(ProjectError::InvalidMetadata);
     }
@@ -216,23 +274,23 @@ pub fn compute_progress(
     let (percent, basis) = match mode {
         ProgressMode::Manual => (manual_percent, "手动设定".to_owned()),
         ProgressMode::ByTaskCount => {
-            if items.is_empty() {
+            if task_count == 0 {
                 (0, "按任务数计算：暂无任务（0/0）".to_owned())
             } else {
-                let total = items.len();
-                let done = items.iter().filter(|i| i.completed).count();
+                let total = task_count;
+                let done = items.filter(|i| i.completed).count();
                 let pct = ((done * 100 + total / 2) / total).min(100) as u8;
                 (pct, format!("按任务数计算：已完成 {done}/{total} 项"))
             }
         }
         ProgressMode::ByWeight => {
-            if items.is_empty() {
+            if task_count == 0 {
                 (0, "按权重计算：暂无任务（总权重 0）".to_owned())
             } else {
                 let mut total_weight: u64 = 0;
                 let mut weighted_sum: u64 = 0;
                 for item in items {
-                    let w = u64::from(item.weight.unwrap_or(1));
+                    let w = u64::from(item.weight);
                     let item_pct = if item.completed {
                         100u64
                     } else {
@@ -247,7 +305,7 @@ pub fn compute_progress(
                         pct,
                         format!(
                             "按权重计算：加权完成 {pct}%（总权重 {total_weight}，共 {} 项）",
-                            items.len()
+                            task_count
                         ),
                     )
                 } else {
@@ -376,6 +434,21 @@ mod tests {
         assert_eq!(conflicts[0].predecessor_id, "pred");
         assert_eq!(conflicts[0].successor_id, "succ-bad");
         assert_eq!(conflicts[0].delay_days, 3);
+    }
+
+    #[test]
+    fn due_only_successors_use_the_due_date_unless_a_start_is_present() {
+        let items = [
+            make_task("pred", None, Some("2028-03-01"), &[]),
+            make_task("same", None, Some("2028-03-01"), &["pred"]),
+            make_task("early", None, Some("2028-02-28"), &["pred"]),
+            make_task("range", Some("2028-02-29"), Some("2028-03-03"), &["pred"]),
+        ];
+        let rows = detect_schedule_conflicts(&items);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].successor_start_date, "2028-02-28");
+        assert_eq!(rows[0].delay_days, 2);
+        assert_eq!(rows[1].delay_days, 1);
     }
 
     #[test]

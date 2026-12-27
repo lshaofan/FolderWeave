@@ -3,7 +3,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-enum Direction {
+pub enum Direction {
     None,
     Forward,
     Both,
@@ -11,7 +11,7 @@ enum Direction {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-enum Line {
+pub enum Line {
     Straight,
     Curve,
     Elbow,
@@ -27,7 +27,7 @@ enum Dash {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-enum Anchor {
+pub enum Anchor {
     Auto,
     Top,
     Right,

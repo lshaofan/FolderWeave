@@ -100,13 +100,30 @@ impl Contact {
 
     /// 导出脱敏视图（移除电话、邮箱、微信与自定义字段）。
     pub fn redacted(&self) -> RedactedContact {
+        // 录入者可能把电话、邮件、路径或私有属性误填在公开列。整列隐藏，避免泄漏片段。
+        let visible = |v: &str| {
+            !v.contains(['@', '＠', '/', '\\', '／', '＼'])
+                && v.chars().filter(|c| c.is_numeric()).count() < 6
+                && !self
+                    .phone
+                    .iter()
+                    .chain(&self.email)
+                    .chain(&self.wechat)
+                    .chain(self.custom_fields.values())
+                    .any(|secret| !secret.is_empty() && v.contains(secret))
+        };
+        let public = |value: &Option<String>| value.clone().filter(|v| visible(v));
         RedactedContact {
             id: self.id.clone(),
-            name: self.name.clone(),
-            org: self.org.clone(),
-            title: self.title.clone(),
-            group: self.group.clone(),
-            roles: self.roles.clone(),
+            name: if visible(&self.name) {
+                self.name.clone()
+            } else {
+                "已隐藏".into()
+            },
+            org: public(&self.org),
+            title: public(&self.title),
+            group: public(&self.group),
+            roles: self.roles.iter().filter(|r| visible(r)).cloned().collect(),
         }
     }
 }
@@ -123,7 +140,7 @@ fn validate_contact_name(raw: &str) -> Result<String, ProjectError> {
 }
 
 /// 纯本地通讯录容器，按工作空间严格隔离。
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContactBook {
     contacts: Vec<Contact>,
@@ -140,6 +157,28 @@ impl ContactBook {
             return Err(ProjectError::AlreadyExists);
         }
         self.contacts.push(contact);
+        Ok(())
+    }
+
+    /// 工作台的一个通讯录快照必须整体属于一个空间，不能把外来记录混入备份。
+    pub fn validate_workspace(&self, space_id: &str) -> Result<(), ProjectError> {
+        let mut ids = std::collections::BTreeSet::new();
+        for c in &self.contacts {
+            c.validate()?;
+            if c.workspace_id.as_deref() != Some(space_id) || !ids.insert(&c.id) {
+                return Err(ProjectError::InvalidMetadata);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn remove_local(&mut self, space_id: &str, id: &str) -> Result<(), ProjectError> {
+        let i = self
+            .contacts
+            .iter()
+            .position(|c| c.id == id && c.workspace_id.as_deref() == Some(space_id))
+            .ok_or(ProjectError::InvalidMetadata)?;
+        self.contacts.remove(i);
         Ok(())
     }
 
@@ -232,7 +271,19 @@ const CSV_HEADER: &str = "id,name,org,title,phone,email,wechat,group,tags,roles,
 
 /// RFC 4180 标准 CSV 导出（支持中文 UTF-8 与双引号/逗号/换行转义）。
 pub fn export_csv(contacts: &[Contact]) -> String {
+    csv_document(contacts, false)
+}
+
+/// 供表格软件直接打开的导出件，对完整单元格判断公式前缀（包含列表和自定义属性列）。
+pub fn export_spreadsheet_csv(contacts: &[Contact]) -> String {
+    csv_document(contacts, true)
+}
+
+fn csv_document(contacts: &[Contact], spreadsheet: bool) -> String {
     let mut out = String::from(CSV_HEADER);
+    if spreadsheet {
+        out.push_str(",folderweave_escaped_v1");
+    }
     out.push('\n');
     for c in contacts {
         let fields = [
@@ -266,7 +317,18 @@ pub fn export_csv(contacts: &[Contact]) -> String {
             if idx > 0 {
                 out.push(',');
             }
-            out.push_str(&csv_escape_field(col));
+            if spreadsheet
+                && col
+                    .trim_start()
+                    .starts_with(['\'', '=', '+', '-', '@', '＝', '＋', '－', '＠'])
+            {
+                out.push_str(&csv_escape_field(&format!("'{col}")));
+            } else {
+                out.push_str(&csv_escape_field(col));
+            }
+        }
+        if spreadsheet {
+            out.push_str(",1");
         }
         out.push('\n');
     }
@@ -303,7 +365,16 @@ pub fn import_csv(csv_text: &str) -> Result<Vec<Contact>, ProjectError> {
     let custom_idx = find_col("custom_fields");
 
     let mut contacts = Vec::new();
-    for row in rows.iter().skip(1) {
+    // 只有带织档版本标记的表格才去掉保护前缀。第三方文件中的单引号按原文处理。
+    let escaped = find_col("folderweave_escaped_v1");
+    for mut row in rows.into_iter().skip(1) {
+        if escaped.and_then(|i| row.get(i)).is_some_and(|v| v == "1") {
+            for field in &mut row {
+                if field.starts_with('\'') {
+                    field.remove(0);
+                }
+            }
+        }
         if row.iter().all(|cell| cell.trim().is_empty()) {
             continue;
         }
@@ -826,6 +897,22 @@ mod tests {
         c.custom_fields
             .insert("备注".to_owned(), "仅限周二;周四评审".to_owned());
         c
+    }
+
+    #[test]
+    fn spreadsheet_escape_is_exactly_reversible_only_for_our_own_rows() {
+        let mut c = Contact::new("@名字").unwrap();
+        c.phone = Some("+86 13800000000".into());
+        c.title = Some("'@原文".into());
+        c.org = Some("''+前缀".into());
+        c.tags = vec!["=公式".into(), "@标签".into()];
+        let raw = export_spreadsheet_csv(std::slice::from_ref(&c));
+        assert!(raw.contains("'@名字") && raw.contains("'+86"));
+        assert_eq!(import_csv(&raw).unwrap(), vec![c]);
+        let third = import_csv("name,phone,title\n'@人,'+86,'=原文").unwrap();
+        assert_eq!(third[0].name, "'@人");
+        assert_eq!(third[0].phone.as_deref(), Some("'+86"));
+        assert_eq!(third[0].title.as_deref(), Some("'=原文"));
     }
 
     #[test]

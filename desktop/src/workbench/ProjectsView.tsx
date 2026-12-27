@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useState } from 'react'
+import { needsRescheduling, RestoreConflicts } from './schedule/RestoreConflicts'
+import { Schedule, type ProjectPlan, type ScheduleAccess } from './schedule/Schedule'
+import { ScheduleBar } from './schedule/ScheduleBar'
+import { projectCards } from './projectTree'
+import {
+  ProjectActions, ProjectDate, ProjectOwner, ProjectProgress, ProjectStage, ProjectStatusField,
+  ProjectSummary, ownerOptions, projectOwners, type UpdateProject,
+} from './ProjectFields'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   ArrowUpDown,
@@ -21,26 +29,34 @@ import {
   X,
 } from 'lucide-react'
 import {
-  isProjectDone,
+  isProjectActive,
   isProjectNeedsAttention,
   serializeProjectsCsv,
   type HubProject,
-  type HubProjectUpdateInput,
   type HubStage,
   type HubState,
 } from '../bridge/hub'
 import { formatIsoDate, parseIsoDate } from './lunarCalendar'
 
 export type ProjectsViewProps = {
+  schedule: ScheduleAccess
   state: HubState
   readOnly: boolean
+  busy: boolean
   suspended?: boolean
   initialFilter?: string
   language: 'zh' | 'en'
+  onAnnualLedger?: () => void
+  onWordTemplate?: () => void
+  onProjectTemplate?: () => void
+  onRegions?: () => void
   onNewProject: () => void
+  onFamily: (projectId: string) => void
   onOpenProject: (projectId: string) => void
-  onUpdateProject: (projectId: string, patch: HubProjectUpdateInput) => Promise<void>
-  onDeleteProject: (projectId: string) => Promise<void>
+  onUpdateProject: UpdateProject
+  lastRemoved: string | null
+  onRestoreProject: (id: string) => Promise<boolean>
+  onDeleteProject: (projectId: string, revision: number) => Promise<string | void>
   onOpenStageSettings: () => void
   onExportCsv: (defaultName: string, csv: string) => Promise<void>
 }
@@ -50,10 +66,6 @@ type StatusFilter = 'all' | 'active' | 'attention'
 type SortKey = 'updated' | 'dueDate' | 'progress' | 'name' | 'code' | 'startDate' | 'owner'
 
 const MS_PER_DAY = 86_400_000
-
-function getOwnerNames(project: HubProject): string[] {
-  return project.members.filter(m => m.role === 'owner').map(m => m.name)
-}
 
 function getProjectYear(project: HubProject): string | null {
   const source = project.dueDate ?? project.startDate
@@ -81,15 +93,19 @@ function isEditableElement(target: EventTarget | null): boolean {
 }
 
 export function ProjectsView({
+  schedule,
   state,
   readOnly,
+  busy,
   suspended = false,
   initialFilter,
   language,
-  onNewProject,
-  onOpenProject,
+  onAnnualLedger, onWordTemplate, onProjectTemplate, onRegions, onNewProject,
+  onFamily, onOpenProject,
   onUpdateProject,
   onDeleteProject,
+  lastRemoved,
+  onRestoreProject,
   onOpenStageSettings,
   onExportCsv,
 }: ProjectsViewProps) {
@@ -111,26 +127,24 @@ export function ProjectsView({
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [plan, setPlan] = useState<ProjectPlan>()
+  const [deleteFailure, setDeleteFailure] = useState<{ id: string; message: string }>()
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({})
   const [dragOverStageId, setDragOverStageId] = useState<string | null>(null)
   const [draggingProjectId, setDraggingProjectId] = useState<string | null>(null)
 
-  useEffect(() => {
-    if (initialFilter === 'active' || initialFilter === 'attention') {
-      setStatusFilter(initialFilter)
-      setStageFilter('all')
-    } else if (initialFilter && state.prefs.stages.some(s => s.id === initialFilter)) {
-      setStatusFilter('all')
-      setStageFilter(initialFilter)
-    } else if (initialFilter === 'all') {
-      setStatusFilter('all')
-      setStageFilter('all')
-    }
-  }, [initialFilter, state.prefs.stages])
+  // 导航条件仅在入口变化时应用，保存回执重新生成的阶段列表不能覆盖手选条件。
+  useLayoutEffect(() => {
+    if (!initialFilter) return
+    const status = initialFilter === 'active' || initialFilter === 'attention'
+    setStatusFilter(status ? initialFilter : 'all')
+    setStageFilter(status ? 'all' : initialFilter)
+  }, [initialFilter])
 
   // Keyboard: Space opens/toggles quick-view drawer; Escape closes drawer
   useEffect(() => {
-    if (suspended) return
+    if (suspended || plan) return
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && drawerOpen) {
         e.preventDefault()
@@ -152,7 +166,7 @@ export function ProjectsView({
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [drawerOpen, selectedProjectId, suspended])
+  }, [drawerOpen, selectedProjectId, suspended, plan])
 
   const stageMap = useMemo(() => {
     const map = new Map<string, HubStage>()
@@ -160,13 +174,25 @@ export function ProjectsView({
     return map
   }, [state.prefs.stages])
 
+  const [removedOpen, setRemovedOpen] = useState(false)
+  const removed = state.removedProjects ?? []
+  const undo = removed.find(p => p.id === lastRemoved)
+  const removalRevision = useRef(state.revision)
+  const dragRevision = useRef(state.revision)
+  const owners = useMemo(() => ownerOptions(state), [state.contacts])
   const allOwners = useMemo(() => {
-    const set = new Set<string>()
-    for (const p of state.projects) {
-      for (const name of getOwnerNames(p)) set.add(name)
-    }
-    return Array.from(set).sort((a, b) => a.localeCompare(b))
-  }, [state.projects])
+    const assigned = new Map(state.projects.flatMap(p => projectOwners(p, owners, isZh)))
+    return [...assigned].sort((a,b) => a[1].localeCompare(b[1]))
+  }, [state.projects, owners, isZh])
+  const fields = (project: HubProject) => ({project, state, readOnly, zh:isZh, update:onUpdateProject})
+  const summary = (project: HubProject) => <ProjectSummary project={project} owners={owners} zh={isZh} />
+  const remove = (id: string) => {
+    removalRevision.current = state.revision
+    setSelectedProjectId(id)
+    setDeleteFailure(undefined)
+    setConfirmDeleteId(id)
+    setDrawerOpen(true)
+  }
 
   const allYears = useMemo(() => {
     const set = new Set<string>()
@@ -176,6 +202,13 @@ export function ProjectsView({
     }
     return Array.from(set).sort((a, b) => b.localeCompare(a))
   }, [state.projects])
+
+  // 以全部可用选项核对，不能因其他筛选暂时没有结果而清掉有效条件。
+  useLayoutEffect(() => {
+    if (ownerFilter !== 'all' && !allOwners.some(([id]) => id === ownerFilter)) setOwnerFilter('all')
+    if (yearFilter !== 'all' && !allYears.includes(yearFilter)) setYearFilter('all')
+    if (stageFilter !== 'all' && !stageMap.has(stageFilter)) setStageFilter('all')
+  }, [allOwners, allYears, stageMap, ownerFilter, yearFilter, stageFilter])
 
   const openTodoCounts = useMemo(() => {
     const map = new Map<string, { open: number; total: number }>()
@@ -192,7 +225,7 @@ export function ProjectsView({
   const filteredProjects = useMemo(() => {
     const q = query.trim().toLowerCase()
     const filtered = state.projects.filter(project => {
-      if (statusFilter === 'active' && isProjectDone(project, state.prefs.stages)) {
+      if (statusFilter === 'active' && !isProjectActive(project, state.prefs.stages)) {
         return false
       }
       if (
@@ -204,7 +237,7 @@ export function ProjectsView({
       if (stageFilter !== 'all' && project.stageId !== stageFilter) {
         return false
       }
-      if (ownerFilter !== 'all' && !getOwnerNames(project).includes(ownerFilter)) {
+      if (ownerFilter !== 'all' && !projectOwners(project, owners, isZh).some(([id]) => id === ownerFilter)) {
         return false
       }
       if (yearFilter !== 'all' && getProjectYear(project) !== yearFilter) {
@@ -238,8 +271,8 @@ export function ProjectsView({
         case 'code':
           return a.code.localeCompare(b.code) * dir
         case 'owner': {
-          const ao = getOwnerNames(a)[0] ?? ''
-          const bo = getOwnerNames(b)[0] ?? ''
+          const ao = projectOwners(a, owners, isZh)[0]?.[1] ?? ''
+          const bo = projectOwners(b, owners, isZh)[0]?.[1] ?? ''
           return ao.localeCompare(bo) * dir
         }
         case 'updated':
@@ -254,17 +287,28 @@ export function ProjectsView({
     todayIso,
     statusFilter,
     stageFilter,
-    ownerFilter,
+    ownerFilter, owners, isZh,
     yearFilter,
     query,
     sortKey,
     sortAsc,
   ])
 
+  const [expandedProjects, expandProjects] = useState(new Set<string>())
+  const cards = useMemo(() => projectCards(filteredProjects,expandedProjects),[filteredProjects, expandedProjects])
   const selectedProject = useMemo(
     () => state.projects.find(p => p.id === selectedProjectId) ?? null,
     [state.projects, selectedProjectId],
   )
+
+  // 以工作台返回的项目列表为准。失败或撤权刷新只更新目录时保留当前速览。
+  useEffect(() => {
+    if (!selectedProjectId || selectedProject) return
+    setDrawerOpen(false)
+    setSelectedProjectId(null)
+    setConfirmDeleteId(null)
+    setDeleteFailure(undefined)
+  }, [selectedProject, selectedProjectId])
 
   const handleSortColumn = (key: SortKey) => {
     if (sortKey === key) {
@@ -276,7 +320,7 @@ export function ProjectsView({
   }
 
   const handleExport = async () => {
-    const csv = serializeProjectsCsv(filteredProjects, state.prefs.stages)
+    const csv = serializeProjectsCsv(filteredProjects, state.prefs.stages, state.contacts)
     await onExportCsv(`织档项目台账_${todayIso}.csv`, csv)
   }
 
@@ -337,22 +381,36 @@ export function ProjectsView({
     return groups
   }, [filteredProjects, state.prefs.stages, isZh])
 
+  if (plan) return <Schedule {...schedule} state={state} plan={plan} close={() => setPlan(undefined)} />
+  const scheduleProject = (project: HubProject, dates: ProjectPlan['dates'] = {}) => {
+    if (!readOnly) setPlan({project, revision: state.revision, epoch: schedule.epoch, dates})
+  }
+
   return (
-    <section className="hub-page" aria-label={isZh ? '项目中心' : 'Projects'}>
+    <section className="hub-page hub-project-center" aria-busy={busy} aria-label={isZh ? '项目中心' : 'Projects'}>
       {/* 顶栏 */}
       <header className="hub-topbar">
         <div className="hub-topbar-left">
           <div className="hub-topbar-title-row">
             <h1 className="hub-title">{isZh ? '项目' : 'Projects'}</h1>
-            <span className="hub-subtitle">
-              {isZh
-                ? '单击选中 · 双击打开 · 空格看详情'
-                : 'Click to select · Double-click to open · Space to quick view'}
+            <span className="hub-subtitle" role="status">
+              {busy ? (isZh ? '正在更新…' : 'Updating…') : isZh
+                ? (viewMode === 'cards' && cards.some(c=>c.count) ? '双击叠卡展开 · 空格看详情' : '单击选中 · 双击打开 · 空格看详情')
+                : (viewMode === 'cards' && cards.some(c=>c.count) ? 'Double-click stacks to expand · Space for details' : 'Click to select · Double-click to open · Space to quick view')}
             </span>
           </div>
         </div>
 
         <div className="hub-topbar-actions">
+          {onProjectTemplate && <button type="button" className="hub-btn" disabled={busy}
+            onClick={onProjectTemplate}>{isZh ? '项目模板' : 'Project templates'}</button>}
+          {onWordTemplate && <button type="button" className="hub-btn" disabled={busy || !state.projects.length}
+            onClick={onWordTemplate}>{isZh ? 'Word 模板' : 'Word template'}</button>}
+          {onRegions && <button type="button" className="hub-btn" onClick={onRegions}>{isZh ? '按地区' : 'By location'}</button>}
+          <button type="button" className="hub-btn" aria-expanded={removedOpen}
+            onClick={() => setRemovedOpen(open => !open)}>
+            <Trash2 size={14}/>{isZh ? '已移除' : 'Removed'}
+          </button>
           <div className="hub-segmented" role="group" aria-label={isZh ? '视图切换' : 'View mode'}>
             <button
               type="button"
@@ -392,6 +450,9 @@ export function ProjectsView({
             </button>
           </div>
 
+          {onAnnualLedger && <button type="button" className="hub-btn" disabled={busy || suspended} onClick={onAnnualLedger}>
+            {isZh ? '年度 Excel 台账' : 'Annual Excel ledger'}
+          </button>}
           <button
             type="button"
             className="hub-btn"
@@ -413,6 +474,29 @@ export function ProjectsView({
           </button>
         </div>
       </header>
+
+      {undo && !removedOpen && <div className="hub-project-undo" role="status">
+        <span>{isZh ? '已移除' : 'Removed'}</span><strong>{undo.name}</strong>
+        {needsRescheduling(undo) ? (
+          <button type="button" className="hub-btn hub-btn--sm" onClick={() => setRemovedOpen(true)}>
+            {isZh ? '查看排期冲突' : 'View schedule conflicts'}
+          </button>
+        ) : (
+          <button type="button" className="hub-btn hub-btn--sm" disabled={readOnly}
+            onClick={() => void onRestoreProject(undo.id)}>{isZh ? '撤销移除' : 'Undo removal'}</button>
+        )}
+      </div>}
+      {removedOpen && <section className="hub-project-removed" aria-label={isZh ? '已移除项目' : 'Removed projects'}>
+        {!removed.length && <div className="hub-empty">{isZh ? '没有已移除的项目' : 'No removed projects'}</div>}
+        {removed.map(p => <div key={p.id} className="hub-project-removal">
+          <strong>{p.name}</strong><time>{new Date(p.removedAt).toLocaleString(isZh ? 'zh-CN' : 'en')}</time>
+          <button className="hub-btn hub-btn--sm" type="button" disabled={readOnly || needsRescheduling(p)}
+            onClick={async () => { if (await onRestoreProject(p.id)) setRemovedOpen(false) }}>
+            {isZh ? '恢复项目' : 'Restore project'}
+          </button>
+          <RestoreConflicts removed={p} todos={state.todos} zh={isZh} />
+        </div>)}
+      </section>}
 
       {/* 筛选栏 */}
       <div className="hub-filter-bar">
@@ -473,13 +557,14 @@ export function ProjectsView({
         <select
           className="hub-select hub-select--sm"
           value={ownerFilter}
+          title={allOwners.find(([id]) => id === ownerFilter)?.[1]}
           aria-label={isZh ? '按负责人筛选' : 'Filter by owner'}
           onChange={e => setOwnerFilter(e.target.value)}
         >
           <option value="all">{isZh ? '全部负责人' : 'All owners'}</option>
-          {allOwners.map(o => (
-            <option key={o} value={o}>
-              {o}
+          {allOwners.map(([id,name]) => (
+            <option key={id} value={id}>
+              {name}
             </option>
           ))}
         </select>
@@ -505,17 +590,20 @@ export function ProjectsView({
           onChange={e => {
             const next = e.target.value as SortKey
             setSortKey(next)
-            setSortAsc(next === 'dueDate' || next === 'name')
+            setSortAsc(next === 'dueDate' || next === 'name' || next === 'code' || next === 'startDate')
           }}
         >
           <option value="updated">{isZh ? '排序：最近修改' : 'Sort: Updated'}</option>
+          <option value="code">{isZh ? '排序：编号' : 'Sort: Code'}</option>
+          <option value="startDate">{isZh ? '排序：开始日期' : 'Sort: Start date'}</option>
+          <option value="owner">{isZh ? '排序：负责人' : 'Sort: Owner'}</option>
           <option value="dueDate">{isZh ? '排序：截止日期' : 'Sort: Due Date'}</option>
           <option value="progress">{isZh ? '排序：进度' : 'Sort: Progress'}</option>
           <option value="name">{isZh ? '排序：名称' : 'Sort: Name'}</option>
         </select>
 
         <span className="hub-filter-spacer">
-          {isZh ? `${filteredProjects.length} 个项目` : `${filteredProjects.length} projects`}
+          {isZh ? `${filteredProjects.length} 个项目` : `${filteredProjects.length} project${filteredProjects.length === 1 ? '' : 's'}`}
         </span>
       </div>
 
@@ -547,8 +635,17 @@ export function ProjectsView({
       {/* 视图 1：卡片 */}
       {viewMode === 'cards' && filteredProjects.length > 0 && (
         <div className="hub-cards-grid">
-          {filteredProjects.map(project => {
-            const stage = stageMap.get(project.stageId)
+          {cards.map(({project, count, color, parent}) => {
+            const expanded = expandedProjects.has(project.id)
+            const activate = () => {
+              if (!count) return onOpenProject(project.id)
+              expandProjects(old => {
+                const next = new Set(old)
+                if (next.has(project.id)) next.delete(project.id)
+                else next.add(project.id)
+                return next
+              })
+            }
             const attention = isProjectNeedsAttention(project, state.todos, state.prefs.stages, todayIso)
             const todosInfo = openTodoCounts.get(project.id) ?? { open: 0, total: 0 }
             const selected = selectedProjectId === project.id
@@ -559,11 +656,26 @@ export function ProjectsView({
                 className="hub-proj-card"
                 data-selected={selected ? 'true' : 'false'}
                 onClick={() => setSelectedProjectId(project.id)}
-                onDoubleClick={() => onOpenProject(project.id)}
+                tabIndex={0}
+                aria-label={project.name}
+                aria-expanded={count ? expanded : undefined}
+                data-stack={count && !expanded ? 'closed' : undefined}
+                style={parent || count ? {'--family-color':color, borderInlineStart:'4px solid '+color} as React.CSSProperties : undefined}
+                onFocus={e => { if (e.target === e.currentTarget) setSelectedProjectId(project.id) }}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' && e.target === e.currentTarget && !e.repeat && !e.nativeEvent.isComposing) {
+                    e.preventDefault()
+                    activate()
+                  }
+                }}
+                onDoubleClick={e => { if (!(e.target as Element).closest('input,button,select')) activate() }}
               >
+                {parent && <span className="hub-project-ellipsis hub-subtitle" title={parent.name}>
+                  {isZh ? '上级' : 'Parent'} · {parent.name}
+                </span>}
                 <div className="hub-proj-card-head">
                   <div style={{ minWidth: 0, flex: 1 }}>
-                    <h3 className="hub-proj-card-title">{project.name}</h3>
+                    <h3 title={project.name} className="hub-proj-card-title" style={{borderInlineStart:project.color ? '4px solid '+project.color : undefined,paddingInlineStart:project.color ? 6 : undefined}}>{project.name}</h3>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 4 }}>
                       {project.code && <span className="hub-badge hub-num">{project.code}</span>}
                       {project.department && <span className="hub-badge">{project.department}</span>}
@@ -575,77 +687,28 @@ export function ProjectsView({
                       )}
                     </div>
                   </div>
+                  {count > 0 && <button type="button" className="hub-btn hub-btn--sm" aria-expanded={expanded}
+                    aria-label={(expanded ? (isZh?'收起':'Collapse') : (isZh?'展开':'Expand'))+' · '+project.name}
+                    onDoubleClick={e => e.stopPropagation()}
+                    onClick={e => {e.stopPropagation();if (e.detail < 2) activate()}}>
+                    {expanded ? <ChevronDown size={14}/> : <ChevronRight size={14}/>}{count}
+                  </button>}
                   {project.pinned && <Pin size={14} style={{ color: 'var(--accent)', flex: 'none' }} />}
                 </div>
 
-                {/* 内联阶段与截止日期 */}
-                <div
-                  className="hub-proj-card-controls"
-                  onClick={e => e.stopPropagation()}
-                  onDoubleClick={e => e.stopPropagation()}
-                >
-                  <select
-                    className="hub-select hub-select--sm"
-                    value={project.stageId}
-                    disabled={readOnly}
-                    aria-label={isZh ? '切换阶段' : 'Change stage'}
-                    onChange={e => void onUpdateProject(project.id, { stageId: e.target.value })}
-                  >
-                    {state.prefs.stages.map(s => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </select>
-
-                  <input
-                    type="date"
-                    className="hub-input hub-input--sm hub-num"
-                    value={project.dueDate ?? ''}
-                    disabled={readOnly}
-                    aria-label={isZh ? '截止日期' : 'Due date'}
-                    onChange={e => {
-                      const val = e.target.value
-                      void onUpdateProject(
-                        project.id,
-                        val ? { dueDate: val } : { clearDueDate: true },
-                      )
-                    }}
-                  />
+                <div className="hub-project-edit" onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
+                  <ProjectStage {...fields(project)} />
+                  <ProjectStatusField {...fields(project)} />
+                  <ProjectOwner {...fields(project)} owners={owners}/>
+                  <ProjectDate {...fields(project)} field="startDate"/>
+                  <ProjectDate {...fields(project)} field="dueDate"/>
                 </div>
-
-                {/* 进度条与滑块 */}
-                <div
-                  className="hub-progress-cell"
-                  onClick={e => e.stopPropagation()}
-                  onDoubleClick={e => e.stopPropagation()}
-                >
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    step={5}
-                    value={project.progress}
-                    disabled={readOnly}
-                    aria-label={isZh ? '项目进度' : 'Project progress'}
-                    style={
-                      {
-                        flex: 1,
-                        '--slider-progress': `${project.progress}%`,
-                        '--slider-fill-color': stage?.color ?? 'var(--accent)',
-                      } as React.CSSProperties
-                    }
-                    onChange={e =>
-                      void onUpdateProject(project.id, {
-                        progress: Number(e.target.value),
-                        manualProgress: true,
-                      })
-                    }
-                  />
-                  <span className="hub-progress-pct">{project.progress}%</span>
+                <div onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
+                  <ProjectProgress {...fields(project)} />
                 </div>
-
-                <div className="hub-proj-card-footer">
+                <div className="hub-proj-card-footer" style={{flexWrap:'wrap'}}>
+                  <button type="button" className="hub-btn hub-btn--sm" aria-label={(isZh?'子项目':'Subprojects')+' · '+project.name}
+                    onClick={e=>{e.stopPropagation();onFamily(project.id)}}>{isZh?'子项目':'Subprojects'}</button>
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
                     <span className="hub-num">
                       {isZh ? `目录 ${project.folders.length}` : `${project.folders.length} folders`}
@@ -780,96 +843,41 @@ export function ProjectsView({
                       <tbody>
                         {projects.map(project => {
                           const selected = selectedProjectId === project.id
-                          const owners = getOwnerNames(project)
+                          const field = fields(project)
                           return (
                             <tr
                               key={project.id}
                               data-selected={selected ? 'true' : 'false'}
                               onClick={() => setSelectedProjectId(project.id)}
-                              onDoubleClick={() => onOpenProject(project.id)}
+                              onDoubleClick={e => { if (!(e.target as Element).closest('input,button,select')) onOpenProject(project.id) }}
                             >
-                              <td className="hub-num" style={{ color: 'var(--muted)', whiteSpace: 'nowrap' }}>
+                              <td className="hub-num hub-project-ellipsis" title={project.code} style={{ color: 'var(--muted)', maxWidth: 135 }}>
                                 {project.code || '—'}
                               </td>
-                              <td style={{ fontWeight: 500 }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                  <span>{project.name}</span>
-                                  {project.department && (
-                                    <span className="hub-badge">{project.department}</span>
-                                  )}
+                              <td>
+                                <div className="hub-project-stack">
+                                  <strong title={project.name}>{project.name}</strong>
+                                  {project.department && <span className="hub-subtitle">{project.department}</span>}
+                                  <ProjectStage {...field} />
                                 </div>
                               </td>
-                              <td onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
-                                <input
-                                  type="date"
-                                  className="hub-input hub-input--sm hub-num"
-                                  value={project.startDate ?? ''}
-                                  disabled={readOnly}
-                                  aria-label={isZh ? '开始日期' : 'Start date'}
-                                  onChange={e =>
-                                    void onUpdateProject(
-                                      project.id,
-                                      e.target.value
-                                        ? { startDate: e.target.value }
-                                        : { clearStartDate: true },
-                                    )
-                                  }
-                                />
-                              </td>
-                              <td onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
-                                <input
-                                  type="date"
-                                  className="hub-input hub-input--sm hub-num"
-                                  value={project.dueDate ?? ''}
-                                  disabled={readOnly}
-                                  aria-label={isZh ? '截止日期' : 'Due date'}
-                                  onChange={e =>
-                                    void onUpdateProject(
-                                      project.id,
-                                      e.target.value
-                                        ? { dueDate: e.target.value }
-                                        : { clearDueDate: true },
-                                    )
-                                  }
-                                />
-                              </td>
-                              <td onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
-                                <div className="hub-progress-cell" style={{ minWidth: 112 }}>
-                                  <input
-                                    type="range"
-                                    min={0}
-                                    max={100}
-                                    step={5}
-                                    value={project.progress}
-                                    disabled={readOnly}
-                                    style={
-                                      {
-                                        flex: 1,
-                                        '--slider-progress': `${project.progress}%`,
-                                        '--slider-fill-color': stage.color,
-                                      } as React.CSSProperties
-                                    }
-                                    onChange={e =>
-                                      void onUpdateProject(project.id, {
-                                        progress: Number(e.target.value),
-                                        manualProgress: true,
-                                      })
-                                    }
-                                  />
-                                  <span className="hub-progress-pct">{project.progress}%</span>
+                              <td><ProjectDate {...field} field="startDate" /></td>
+                              <td><ProjectDate {...field} field="dueDate" /></td>
+                              <td><ProjectProgress {...field} /></td>
+                              <td><div className="hub-project-stack">
+                                <ProjectOwner {...field} owners={owners} />
+                                <ProjectStatusField {...field} />
+                              </div></td>
+                              <td>
+                                <ProjectActions {...field} />
+                                <div className="hub-project-actions">
+                                  <button className="hub-btn hub-btn--sm" type="button" onClick={() => onOpenProject(project.id)}>
+                                    {isZh ? '打开' : 'Open'}
+                                  </button>
+                                  <button className="hub-btn hub-btn--sm hub-btn--ghost" type="button" disabled={readOnly}
+                                    aria-label={isZh ? '移除项目' : 'Remove project'} title={isZh ? '移除项目' : 'Remove project'}
+                                    onClick={() => remove(project.id)}><Trash2 size={14}/></button>
                                 </div>
-                              </td>
-                              <td style={{ color: 'var(--muted)' }}>
-                                {owners.length > 0 ? owners.join('、') : '—'}
-                              </td>
-                              <td onClick={e => e.stopPropagation()}>
-                                <button
-                                  type="button"
-                                  className="hub-btn hub-btn--ghost hub-btn--sm"
-                                  onClick={() => onOpenProject(project.id)}
-                                >
-                                  {isZh ? '打开' : 'Open'}
-                                </button>
                               </td>
                             </tr>
                           )
@@ -887,8 +895,7 @@ export function ProjectsView({
       {/* 视图 3：看板（支持拖拽 + 阶段快捷切换 + 末尾管理阶段） */}
       {viewMode === 'kanban' && (
         <div className="hub-kanban-board">
-          {state.prefs.stages.map(stage => {
-            const stageProjects = filteredProjects.filter(p => p.stageId === stage.id)
+          {groupedByStage.map(({stage, projects:stageProjects}) => {
             const isOver = dragOverStageId === stage.id
             return (
               <div
@@ -896,7 +903,7 @@ export function ProjectsView({
                 className="hub-kanban-col"
                 data-drag-over={isOver ? 'true' : 'false'}
                 onDragOver={e => {
-                  if (readOnly) return
+                  if (readOnly || !draggingProjectId || !stageMap.has(stage.id)) return
                   e.preventDefault()
                   if (dragOverStageId !== stage.id) setDragOverStageId(stage.id)
                 }}
@@ -907,13 +914,12 @@ export function ProjectsView({
                 onDrop={e => {
                   e.preventDefault()
                   setDragOverStageId(null)
-                  const droppedId =
-                    e.dataTransfer.getData('text/plain') || draggingProjectId
+                  const droppedId = draggingProjectId
                   setDraggingProjectId(null)
-                  if (!droppedId || readOnly) return
+                  if (!droppedId || readOnly || !stageMap.has(stage.id)) return
                   const targetProj = state.projects.find(p => p.id === droppedId)
                   if (targetProj && targetProj.stageId !== stage.id) {
-                    void onUpdateProject(droppedId, { stageId: stage.id })
+                    void onUpdateProject(droppedId, { stageId: stage.id }, dragRevision.current)
                   }
                 }}
               >
@@ -924,7 +930,7 @@ export function ProjectsView({
                       style={{ borderColor: stage.color }}
                       aria-hidden="true"
                     />
-                    <strong style={{ fontSize: 13 }}>{stage.name}</strong>
+                    <strong className="hub-project-ellipsis" title={stage.name} style={{ fontSize: 13 }}>{stage.name}</strong>
                     <span className="hub-badge">{stageProjects.length}</span>
                   </div>
                 </div>
@@ -944,6 +950,7 @@ export function ProjectsView({
                       data-selected={selected ? 'true' : 'false'}
                       draggable={!readOnly}
                       onDragStart={e => {
+                        dragRevision.current = state.revision
                         setDraggingProjectId(project.id)
                         e.dataTransfer.setData('text/plain', project.id)
                         e.dataTransfer.effectAllowed = 'move'
@@ -956,7 +963,7 @@ export function ProjectsView({
                       onDoubleClick={() => onOpenProject(project.id)}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
-                        <span style={{ fontWeight: 600, fontSize: 13.5 }}>{project.name}</span>
+                        <span className="hub-project-ellipsis" title={project.name} style={{ fontWeight: 600, fontSize: 13.5 }}>{project.name}</span>
                         {attention && (
                           <span className="hub-badge hub-badge--warning">
                             {isZh ? '关注' : '!'}
@@ -964,13 +971,14 @@ export function ProjectsView({
                         )}
                       </div>
 
+                      {summary(project)}
                       <div className="hub-progress-cell">
                         <div className="hub-progress-track">
                           <div
                             className="hub-progress-fill"
                             style={{
                               width: `${Math.min(100, Math.max(0, project.progress))}%`,
-                              backgroundColor: stage.color,
+                              backgroundColor: project.color ?? stage.color,
                             }}
                           />
                         </div>
@@ -988,6 +996,7 @@ export function ProjectsView({
                         onDoubleClick={e => e.stopPropagation()}
                       >
                         <span className="hub-subtitle hub-num" style={{ fontSize: 11.5 }}>
+                          {project.startDate && <>{project.startDate} –<br /></>}
                           {project.dueDate ?? (isZh ? '未设截止' : 'No due')}
                         </span>
                         <select
@@ -1000,6 +1009,7 @@ export function ProjectsView({
                             void onUpdateProject(project.id, { stageId: e.target.value })
                           }
                         >
+                          {!stageMap.has(project.stageId) && <option disabled value={project.stageId}>{stage.name}</option>}
                           {state.prefs.stages.map(s => (
                             <option key={s.id} value={s.id}>
                               {s.name}
@@ -1028,7 +1038,7 @@ export function ProjectsView({
       {/* 视图 4：时间轴 + 未排期项目区 */}
       {viewMode === 'timeline' && filteredProjects.length > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div className="hub-timeline-card">
+          <div className="hub-timeline-card hub-project-timeline">
             <div className="hub-timeline-header">
               <div className="hub-timeline-header-label">
                 {isZh ? '已排期项目' : 'Scheduled Projects'} ({timelineData.scheduled.length})
@@ -1046,7 +1056,7 @@ export function ProjectsView({
                 {timelineData.todayPct >= 0 && timelineData.todayPct <= 100 && (
                   <span
                     className="hub-timeline-today-tag"
-                    style={{ left: `${timelineData.todayPct}%` }}
+                    style={{ left: `clamp(24px, ${timelineData.todayPct}%, 100% - 24px)` }}
                   >
                     {isZh ? '今天' : 'Today'}
                   </span>
@@ -1058,7 +1068,7 @@ export function ProjectsView({
               <div className="hub-empty">
                 <span>
                   {isZh
-                    ? '暂无已排期项目，可在下方「未排期项目」直接设置开始或截止日期'
+                    ? '暂无已排期项目，可在下方补排期'
                     : 'No scheduled projects yet. Set start or due dates below.'}
                 </span>
               </div>
@@ -1093,19 +1103,16 @@ export function ProjectsView({
                       <div className="hub-timeline-name">
                         <span
                           className="hub-stage-ring"
-                          style={{ borderColor: stage?.color ?? 'var(--accent)' }}
+                          style={{ borderColor: project.color ?? stage?.color ?? 'var(--accent)' }}
                         />
-                        <span
-                          style={{
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                            fontSize: 13,
-                            fontWeight: 500,
-                          }}
-                        >
-                          {project.name}
-                        </span>
+                        <div className="hub-project-timeline-label">
+                          <strong title={project.name}>{project.name}</strong>
+                          <span className="hub-project-stage-summary">
+                            {project.progress}% · {stage?.name ?? (isZh ? '未归类阶段' : 'Unclassified')}
+                          </span>
+                          <span className="hub-project-dates">{project.startDate ?? '—'} – {project.dueDate ?? '—'}</span>
+                          {summary(project)}
+                        </div>
                       </div>
                       <div className="hub-timeline-track">
                         {timelineData.todayPct >= 0 && timelineData.todayPct <= 100 && (
@@ -1115,17 +1122,9 @@ export function ProjectsView({
                             aria-hidden="true"
                           />
                         )}
-                        <div
-                          className="hub-timeline-bar"
-                          style={{
-                            left: `${leftPct}%`,
-                            width: `${widthPct}%`,
-                            backgroundColor: stage?.color ?? 'var(--accent)',
-                          }}
-                          title={`${project.name} (${project.startDate ?? '—'} ~ ${project.dueDate ?? '—'}) · ${project.progress}%`}
-                        >
-                          {project.name} · {project.progress}%
-                        </div>
+                        <ScheduleBar dates={project} days={timelineData.spanMs / MS_PER_DAY}
+                          title={project.name} left={leftPct} width={widthPct} disabled={readOnly} zh={isZh}
+                          color={project.color ?? stage?.color} onEdit={({startDate,dueDate}) => scheduleProject(project, {startDate,dueDate})} />
                       </div>
                     </div>
                   )
@@ -1144,7 +1143,7 @@ export function ProjectsView({
                 <span className="hub-badge">{timelineData.unscheduled.length}</span>
               </div>
               <span className="hub-subtitle">
-                {isZh ? '填入开始或截止日期后自动进入上方时间轴' : 'Set a date to place on timeline'}
+                {isZh ? '确认排期后进入上方时间轴' : 'Confirm a date to add to the timeline'}
               </span>
             </header>
 
@@ -1157,7 +1156,7 @@ export function ProjectsView({
                 {timelineData.unscheduled.map(project => {
                   const stage = stageMap.get(project.stageId)
                   return (
-                    <div key={project.id} className="hub-unscheduled-row">
+                    <div key={project.id} className="hub-unscheduled-row hub-project-unscheduled">
                       <button
                         type="button"
                         className="hub-link-btn"
@@ -1166,40 +1165,14 @@ export function ProjectsView({
                       >
                         <span
                           className="hub-stage-ring"
-                          style={{ borderColor: stage?.color ?? 'var(--accent)' }}
+                          style={{ borderColor: project.color ?? stage?.color ?? 'var(--accent)' }}
                         />
-                        <span>{project.name}</span>
+                        <span className="hub-project-ellipsis" title={project.name}>{project.name}</span>
                       </button>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, color: 'var(--muted)' }}>
-                          <span>{isZh ? '开始' : 'Start'}</span>
-                          <input
-                            type="date"
-                            className="hub-input hub-input--sm hub-num"
-                            value=""
-                            disabled={readOnly}
-                            onChange={e => {
-                              if (e.target.value) {
-                                void onUpdateProject(project.id, { startDate: e.target.value })
-                              }
-                            }}
-                          />
-                        </label>
-                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, color: 'var(--muted)' }}>
-                          <span>{isZh ? '截止' : 'Due'}</span>
-                          <input
-                            type="date"
-                            className="hub-input hub-input--sm hub-num"
-                            value=""
-                            disabled={readOnly}
-                            onChange={e => {
-                              if (e.target.value) {
-                                void onUpdateProject(project.id, { dueDate: e.target.value })
-                              }
-                            }}
-                          />
-                        </label>
-                      </div>
+                      <div className="hub-project-timeline-label">{project.progress}% · {stage?.name}{summary(project)}</div>
+                      <button type="button" className="hub-btn" disabled={readOnly} onClick={() => scheduleProject(project)}>
+                        {isZh ? '补排期' : 'Schedule'}
+                      </button>
                     </div>
                   )
                 })}
@@ -1233,7 +1206,7 @@ export function ProjectsView({
                   <span
                     className="hub-stage-ring"
                     style={{
-                      borderColor: stageMap.get(selectedProject.stageId)?.color ?? 'var(--accent)',
+                      borderColor: selectedProject.color ?? stageMap.get(selectedProject.stageId)?.color ?? 'var(--accent)',
                     }}
                   />
                   <span className="hub-badge">
@@ -1261,6 +1234,7 @@ export function ProjectsView({
             </header>
 
             <div className="hub-drawer-body">
+              {summary(selectedProject)}
               {/* 进度与日期 */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <div className="hub-progress-cell">
@@ -1270,7 +1244,7 @@ export function ProjectsView({
                       style={{
                         width: `${Math.min(100, Math.max(0, selectedProject.progress))}%`,
                         backgroundColor:
-                          stageMap.get(selectedProject.stageId)?.color ?? 'var(--accent)',
+                          selectedProject.color ?? stageMap.get(selectedProject.stageId)?.color ?? 'var(--accent)',
                       }}
                     />
                   </div>
@@ -1288,6 +1262,8 @@ export function ProjectsView({
                   <div>
                     <div className="hub-subtitle">{isZh ? '对接部门' : 'Department'}</div>
                     <div>{selectedProject.department || '—'}</div>
+                    <div className="hub-subtitle">{isZh?'地点':'Location'}</div>
+                    <div style={{overflowWrap:'anywhere'}}>{selectedProject.location || '—'}</div>
                   </div>
                   <div>
                     <div className="hub-subtitle">{isZh ? '项目类型' : 'Type'}</div>
@@ -1389,22 +1365,30 @@ export function ProjectsView({
               </div>
             </div>
 
+            {confirmDeleteId === selectedProject.id && <p className="hub-subtitle">
+              {isZh ? '项目可从「已移除」恢复，原目录和文件不变。' : 'Restore this project from Removed. Original folders and files stay intact.'}
+            </p>}
+            {confirmDeleteId === selectedProject.id && deleteFailure?.id === selectedProject.id &&
+              <div className="hub-alert-danger" role="alert">{deleteFailure.message}</div>}
             <footer className="hub-drawer-footer">
               {confirmDeleteId === selectedProject.id ? (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <button
                     type="button"
                     className="hub-btn hub-btn--danger hub-btn--sm"
-                    disabled={readOnly}
-                    onClick={() => {
+                    disabled={readOnly || deleting}
+                    onClick={async () => {
                       const id = selectedProject.id
-                      setConfirmDeleteId(null)
-                      setDrawerOpen(false)
-                      setSelectedProjectId(null)
-                      void onDeleteProject(id)
+                      setDeleting(true)
+                      try {
+                        const message = await onDeleteProject(id, removalRevision.current)
+                        if (message) setDeleteFailure({ id, message })
+                      } finally {
+                        setDeleting(false)
+                      }
                     }}
                   >
-                    {isZh ? '确认删除' : 'Confirm'}
+                    {isZh ? '确认移除' : 'Confirm removal'}
                   </button>
                   <button
                     type="button"
@@ -1419,10 +1403,10 @@ export function ProjectsView({
                   type="button"
                   className="hub-btn hub-btn--ghost hub-btn--sm"
                   disabled={readOnly}
-                  onClick={() => setConfirmDeleteId(selectedProject.id)}
+                  onClick={() => { remove(selectedProject.id) }}
                 >
                   <Trash2 />
-                  <span>{isZh ? '删除项目' : 'Delete'}</span>
+                  <span>{isZh ? '移除项目' : 'Remove project'}</span>
                 </button>
               )}
 

@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
+import { homedir } from "node:os";
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, symlinkSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { readdirSync, closeSync, copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { basename, join, resolve, relative } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
@@ -23,7 +25,50 @@ function run(command, args, options = {}) {
   return result.stdout?.trim();
 }
 
-function inspect(app, expectedArch) {
+export function verifyBetaSources(legal, version) {
+  const sbom = JSON.parse(readFileSync(join(legal, "sbom.json"), "utf8"));
+  const sources = join(legal, "sources");
+  const expected = new Set(["cssparser", "cssparser-macros", "dtoa-short", "option-ext", "selectors"]);
+  if (sbom.metadata.component.version !== version || !lstatSync(sources).isDirectory() ||
+      readdirSync(sources).length !== expected.size) throw new Error("依赖清单版本或源码数量不符");
+  const lock = readFileSync(join(root, "Cargo.lock"), "utf8").split("[[package]]");
+  for (const item of sbom.components) {
+    const archive = item.properties?.find(p => p.name === "folderweave:source-archive");
+    if (!archive) continue;
+    const name = item.name + "-" + item.version + ".crate";
+    if (!expected.delete(item.name) || !/^\d+\.\d+\.\d+$/.test(item.version) ||
+        archive.value !== "sources/" + name) throw new Error("源码清单错误");
+    const file = join(sources, name);
+    const meta = lstatSync(file);
+    if (!meta.isFile() || !meta.size) throw new Error("源码归档缺失或为空");
+    const digest = createHash("sha256").update(readFileSync(file)).digest("hex");
+    if (item.hashes?.find(h => h.alg === "SHA-256")?.content !== digest ||
+        !lock.some(entry => entry.includes('name = "' + item.name + '"\nversion = "' + item.version + '"') &&
+          entry.includes('checksum = "' + digest + '"'))) throw new Error("源码摘要不匹配 " + name);
+  }
+  if (expected.size) throw new Error("源码不完整");
+}
+
+function buildPrefixes(target, env) {
+  return [...new Set([homedir(), root, env.CARGO_HOME, target].filter(Boolean).map(dir => resolve(dir)))];
+}
+
+// 只改变本次子进程。Rust 的 panic 位置信息也可能携带构建账户和缓存路径。
+export function betaBuildEnv(target, env = process.env) {
+  const inherited = env.CARGO_ENCODED_RUSTFLAGS?.split("\x1f") ?? (env.RUSTFLAGS ?? "").split(/ +/);
+  const paths = buildPrefixes(target, env);
+  const args = paths.map((dir, i) => "--remap-path-prefix=" + dir + "=/build/source" + i);
+  return { ...env, CARGO_ENCODED_RUSTFLAGS: [...inherited.filter(Boolean), ...args].join("\x1f") };
+}
+
+export function verifyBuildPaths(bytes, env = process.env, target = env.CARGO_TARGET_DIR) {
+  if (buildPrefixes(target, env).some(dir => dir.length > 1 && bytes.includes(dir + "/")) ||
+      bytes.includes("/Development/Caches/") || bytes.includes(".local/dev/cargo/")) {
+    throw new Error("候选包含本地构建目录，请核查 Rust 路径映射");
+  }
+}
+
+function inspect(app, expectedArch, target) {
   const contents = join(app, "Contents");
   const info = JSON.parse(run("/usr/bin/plutil", ["-convert", "json", "-o", "-", join(contents, "Info.plist")]));
   const version = info.CFBundleShortVersionString;
@@ -40,6 +85,16 @@ function inspect(app, expectedArch) {
   if (info.CFBundleIconFile !== "icon.icns") throw new Error("应用图标路径错误");
   const icon = lstatSync(join(contents, "Resources", info.CFBundleIconFile));
   if (!icon.isFile() || icon.size === 0) throw new Error("应用图标资源无效");
+  if (version === "0.2.0-beta.1") {
+    if (expectedArch !== "arm64") throw new Error("此 Beta 只提供 Apple Silicon 版本");
+    verifyBuildPaths(readFileSync(executable), process.env, target);
+    const legal = join(contents, "Resources", "Legal");
+    for (const file of ["LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.txt", "sbom.json"]) {
+      const entry = lstatSync(join(legal, file));
+      if (!entry.isFile() || !entry.size) throw new Error("缺少发布声明 " + file);
+    }
+    verifyBetaSources(legal, version);
+  }
   return { version, executable };
 }
 
@@ -112,8 +167,8 @@ function isValidIcns(filePath) {
   }
 }
 
-function pack(arch, app, output) {
-  const { version } = inspect(app, architectures[arch].macho);
+function pack(arch, app, output, target) {
+  const { version } = inspect(app, architectures[arch].macho, target);
   const imageName = `FolderWeave-${version}-macos-${arch}.dmg`;
   const image = join(output, imageName);
   if (existsSync(image)) throw new Error(`安装包已存在：${image}`);
@@ -147,7 +202,8 @@ function pack(arch, app, output) {
       run("/usr/bin/hdiutil", ["resize", "-sectors", String(minSectors + 32768), rwImage]);
     }
 
-    const attachPlist = run("/usr/bin/hdiutil", ["attach", "-readwrite", "-noverify", "-noautoopen", "-plist", rwImage]);
+    const visibility = process.env.FOLDERWEAVE_DMG_SKIP_FINDER_LAYOUT === "1" ? ["-nobrowse"] : [];
+    const attachPlist = run("/usr/bin/hdiutil", ["attach", "-readwrite", ...visibility, "-noverify", "-noautoopen", "-plist", rwImage]);
     const { device, mountPoint } = parseAttachInfo(attachPlist);
     try {
       // 阻止 Spotlight 在临时挂载卷上建索引导致卸载时 Resource busy
@@ -199,17 +255,47 @@ function build({ arches, output }) {
     const { target } = architectures[arch];
     ensureBuildSpace();
     const targetArgs = target === host ? [] : ["--target", target];
-    run("pnpm", ["--dir", "desktop", "tauri", "build", "--bundles", "app", "--ci", "--no-sign", ...targetArgs,
-      "--", "--locked"], {
-      stdio: "inherit", env: { ...process.env, CARGO_NET_OFFLINE: "true" },
-    });
+    const beta = metadata.packages.some(pkg => pkg.name === "folderweave" && pkg.version === "0.2.0-beta.1");
+    if (beta && (arches.length !== 1 || arch !== "arm64")) throw new Error("本轮仅构建 Apple Silicon");
+    const scratch = beta ? mkdtempSync(join(root, "desktop", "src-tauri", ".beta-legal-")) : null;
+    try {
+      const config = [];
+      if (scratch) {
+        const legal = join(scratch, "Legal");
+        run(process.execPath, ["scripts/beta-legal.mjs", legal], { stdio: "inherit" });
+        const base = join(root, "desktop", "src-tauri");
+        const { bundle: { resources } } = JSON.parse(readFileSync(join(base, "tauri.macos.conf.json"), "utf8"));
+        const files = ["LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.txt", "sbom.json",
+          ...readdirSync(join(legal, "sources")).map(name => "sources/" + name)];
+        for (const file of files) resources[relative(base, join(legal, file))] = "Legal/" + file;
+        config.push("--config", JSON.stringify({ bundle: { resources } }));
+      }
+      run("pnpm", ["--dir", "desktop", "tauri", "build", "--bundles", "app", "--ci", "--no-sign", ...targetArgs,
+        ...config, "--", "--locked"], {
+        stdio: "inherit", env: { ...(beta ? betaBuildEnv(metadata.target_directory) : process.env), CARGO_NET_OFFLINE: "true" },
+      });
+    } finally {
+      if (scratch) rmSync(scratch, { recursive: true });
+    }
     const targetDirectory = target === host ? metadata.target_directory : join(metadata.target_directory, target);
-    pack(arch, join(targetDirectory, "release", "bundle", "macos", "FolderWeave.app"), output);
+    pack(arch, join(targetDirectory, "release", "bundle", "macos", "FolderWeave.app"), output, metadata.target_directory);
   }
   ensureBuildSpace();
 }
 
-async function verify(arch, image, interactive) {
+// 只让系统导入器解析隔离副本，不注册应用、不修改 Spotlight 索引。
+export function verifySpotlightNames(app, directory) {
+  const metadata = join(directory, "application-metadata.plist");
+  run("/usr/bin/mdimport", ["-t", "-o", metadata, app]);
+  const names = JSON.parse(run("/usr/bin/plutil", ["-extract", "kMDItemDisplayName", "json", "-o", "-", metadata]));
+  const expected = "织档 FolderWeave";
+  for (const lang of ["en", "zh-Hans"]) {
+    if (names[lang] !== expected) throw new Error(`Spotlight 缺少双语应用名称（${lang}）`);
+  }
+  console.log(`Spotlight 英文与简体中文显示名称已核对：${expected}`);
+}
+
+async function verify(arch, image, mode) {
   const { macho } = architectures[arch];
   const scratch = resolve(process.env.FOLDERWEAVE_INSTALLER_WORK_DIR ?? join(root, ".local", "installer"));
   mkdirSync(scratch, { recursive: true });
@@ -230,16 +316,32 @@ async function verify(arch, image, interactive) {
   console.log(`主机 ${hardware}，制品 ${macho}`);
   run("/usr/bin/hdiutil", ["verify", image]);
   console.log(run("/usr/bin/shasum", ["-a", "256", image]));
-  run("/usr/bin/hdiutil", ["attach", "-readonly", "-nobrowse", "-mountpoint", mount, image]);
+  run("/usr/bin/hdiutil", ["attach", "-readonly", "-noautoopen", "-nobrowse", "-mountpoint", mount, image]);
   try {
     const app = join(mount, "FolderWeave.app");
     const { version } = inspect(app, macho);
     run("/usr/bin/ditto", [app, install]);
-    console.log(`已从只读 DMG 复制并安装 ${version}`);
+    console.log(`已从只读 DMG 复制至隔离目录 ${version}`);
   } finally {
     run("/usr/bin/hdiutil", ["detach", mount]);
   }
   const { executable } = inspect(install, macho);
+  if (mode === "--static") {
+    // 只在确认卸载成功后回收本次隔离副本，不进入原生启动流程。
+    try {
+      if (process.env.FOLDERWEAVE_NOTARIZED_REFERENCE) {
+        run("/usr/bin/codesign", ["--verify", "--deep", "--strict", install]);
+        run("/usr/bin/xcrun", ["stapler", "validate", install]);
+        const legal = "Contents/Resources/Legal";
+        run("/usr/bin/diff", ["-r", join(process.env.FOLDERWEAVE_NOTARIZED_REFERENCE, legal), join(install, legal)]);
+      }
+      verifySpotlightNames(install, directory);
+    } finally {
+      rmSync(directory, { recursive: true });
+    }
+    console.log("静态核验通过，未启动应用，已清理隔离副本");
+    return;
+  }
   if (macho === "arm64" && !appleSilicon) throw new Error("Intel 主机无法执行 arm64 应用");
   const log = openSync(logfile, "wx", 0o600);
   const policy = '(version 1)(allow default)(deny network-outbound (remote ip "*:*"))';
@@ -269,7 +371,7 @@ async function verify(arch, image, interactive) {
       if (Date.now() >= deadline) throw new Error(`未观察到本地界面调用工作空间 IPC，日志 ${logfile}`);
     }
     console.log(`${macho === hardware ? "原生" : "Rosetta 转译"}启动已离线加载打包界面并创建隔离工作空间`);
-    if (interactive) {
+    if (mode === "--interactive") {
       console.log(`请在应用内新建工作空间，输入「${inputName}」，然后退出应用。`);
       const result = await closed;
       if (result.status !== 0 || interruption) throw new Error(`交互验收中断，日志 ${logfile}`);
@@ -302,12 +404,12 @@ async function main([action, ...args]) {
     build(macBuildPlan(args));
     return;
   }
-  if (action === "verify" && (args.length === 2 || args.length === 3 && args[2] === "--interactive") &&
+  if (action === "verify" && (args.length === 2 || args.length === 3 && ["--interactive", "--static"].includes(args[2])) &&
       Object.hasOwn(architectures, args[0])) {
-    await verify(args[0], resolve(args[1]), args[2] === "--interactive");
+    await verify(args[0], resolve(args[1]), args[2]);
     return;
   }
-  throw new Error("用法：installer-macos.mjs build [--arch=arm64|x64|all] [输出目录] | pack <arm64|x64> <应用路径> [输出目录] | verify <arm64|x64> <DMG> [--interactive]");
+  throw new Error("用法：installer-macos.mjs build [--arch=arm64|x64|all] [输出目录] | pack <arm64|x64> <应用路径> [输出目录] | verify <arm64|x64> <DMG> [--interactive|--static]");
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

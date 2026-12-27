@@ -1,8 +1,8 @@
+import { versionLabels } from './versions/useVisibleVersions'
 import { useEffect, useState } from 'react'
 import {
   ArrowRightLeft,
   BookOpen,
-  Clock,
   Copy,
   Crosshair,
   Eye,
@@ -29,43 +29,22 @@ import {
   Table2,
   Trash2,
   UnfoldVertical,
+  UserPlus,
   X,
 } from 'lucide-react'
 import type {
   HubCanvasNodeMeta,
-  HubCanvasTopic,
   HubDirEntry,
   HubKnowledgePage,
   HubLinkedFolder,
   HubProjectCanvasMeta,
 } from '../bridge/hub'
+import { createKinds, type CreateKind } from '../bridge/hubTransfer'
+import { createLabel } from './CanvasCreate'
+import type { ExternalAction } from '../bridge/hubExternal'
 import type { ContextMenuItem } from './ContextMenu'
 import { FileTypeIcon } from './FileTypeIcon'
-
-export type NodeColorSpec = {
-  id: string
-  zh: string
-  en: string
-  hex: string
-}
-
-export const NODE_COLORS: readonly NodeColorSpec[] = [
-  { id: 'blue', zh: '蓝', en: 'Blue', hex: '#3b82f6' },
-  { id: 'green', zh: '绿', en: 'Green', hex: '#22c55e' },
-  { id: 'amber', zh: '琥珀', en: 'Amber', hex: '#f59e0b' },
-  { id: 'orange', zh: '橙', en: 'Orange', hex: '#f97316' },
-  { id: 'red', zh: '红', en: 'Red', hex: '#ef4444' },
-  { id: 'pink', zh: '粉', en: 'Pink', hex: '#ec4899' },
-  { id: 'purple', zh: '紫', en: 'Purple', hex: '#a855f7' },
-  { id: 'indigo', zh: '靛蓝', en: 'Indigo', hex: '#6366f1' },
-  { id: 'cyan', zh: '青', en: 'Cyan', hex: '#06b6d4' },
-  { id: 'gray', zh: '灰', en: 'Gray', hex: '#64748b' },
-]
-
-export function getNodeColorHex(colorId: string | null | undefined): string | null {
-  if (!colorId) return null
-  return NODE_COLORS.find(c => c.id === colorId)?.hex ?? null
-}
+import { branchPalette, type ColorChange } from './BranchColors'
 
 export function emptyCanvasMeta(): HubProjectCanvasMeta {
   return {
@@ -98,9 +77,12 @@ export function sortAndFilterEntries(
   parentKey: string,
   meta: HubProjectCanvasMeta,
   showHidden: boolean,
+  hostOrdered = false,
 ): { entries: HubDirEntry[]; sortMode: 'name' | 'timeline' | 'sequence' } {
   const parentMeta = getNodeMeta(meta, parentKey)
   const sortMode = parentMeta.sortMode ?? 'name'
+  // 分页前宿主已统一执行过滤、置顶和全目录排序。再次按本机区域排序会打乱页边界。
+  if (hostOrdered) return { entries, sortMode }
   const hiddenExtSet = new Set(meta.hiddenExts.map(e => e.toLowerCase()))
 
   const filtered = entries.filter(entry => {
@@ -135,37 +117,65 @@ export function sortAndFilterEntries(
   return { entries: sorted, sortMode }
 }
 
+export type ShareVisibility = NonNullable<HubCanvasNodeMeta['visibility']>
+
+export function shareVisibilityMenu(isZh: boolean, visibility: ShareVisibility | undefined, disabled: boolean,
+  select: (value: ShareVisibility) => void): ContextMenuItem {
+  const labels: [ShareVisibility, string, string][] = [
+    ['public', '公开', 'Public'], ['internal', '内部', 'Internal'], ['private', '私密', 'Private'],
+  ]
+  return {
+    id: 'share-visibility', label: isZh ? '外发可见性' : 'Outbound visibility',
+    icon: <Eye size={14} />, disabled,
+    children: [
+      ...labels.map(([value, cn, en]) => ({
+        id: 'share-visibility-' + value, label: isZh ? cn : en, checked: (visibility ?? 'public') === value,
+        onSelect: () => select(value),
+      })),
+      { id: 'local-visibility-note', label: isZh ? '本机仍按原样浏览' : 'Local browsing stays the same', disabled: true },
+    ],
+  }
+}
+
 export type CanvasContextActionHandlers = {
   isZh: boolean
   readOnly: boolean
+  canManageOriginals: boolean
   onlyTodos: boolean
+  pendingAnnotations: Set<string>
   meta: HubProjectCanvasMeta
   projectFolders: HubLinkedFolder[]
   moveTargets: Array<{ folderId: string; relPath: string[]; label: string; key: string }>
   onToggleOnlyTodos: () => void
   onCreateStickyNote: (canvasX: number, canvasY: number) => void
+  onCreateOriginal: (folderId: string, parent: string[], kind: CreateKind) => void
   onOpenModal: (modal: CanvasModalState) => void
+  onAssignContact: (folderId: string, entry: HubDirEntry) => void
+  onAddLinkedTodo: (folderId: string, relPath: string[], kind: 'file' | 'folder') => void
   onFocusFolder: (folderId: string, relPath: string[], name: string) => void
   onExpandAllFolder: (folderId: string, relPath: string[]) => void
   onPreviewFolder: (folderId: string, relPath: string[], name: string) => void
-  onOpenFile: (folderId: string, relPath: string[]) => void
+  onExternal: (item: ReferenceSource, action: ExternalMenuAction) => void
   onPreviewFile: (folderId: string, entry: HubDirEntry) => void
-  onRevealFinder: (folderId: string, relPath: string[]) => void
-  onProtectedRename: (folderId: string) => void
+  onOriginal: (action: 'rename' | 'trash', folderId: string, entry: HubDirEntry) => void
+  onBatchRename: (folderId: string, relPath: string[], names: string[]) => void
+  onOrder: (folderId: string, relPath: string[]) => void
+  orderDisabled: boolean
   onPatchNodeMeta: (key: string, patch: Partial<HubCanvasNodeMeta>) => void
-  onStartLinkFrom: (key: string, label: string) => void
+  onStartLinkFrom: (folderId: string, path: string[], kind: 'file' | 'folder', label: string) => void
   onPullFolderCard: (folderId: string, relPath: string[], name: string) => void
   onMoveItem: (
     srcFolderId: string,
     srcRelPath: string[],
     dstFolderId: string,
     dstRelPath: string[],
-    dstLabel: string,
+    hint: 'copy' | 'move',
   ) => void
-  onAddToTopic: (topicId: string, itemKey: string) => void
-  onAddToInbox: (title: string, note: string) => void
-  onCopyText: (folderId: string, relPath: string[], mode: 'name' | 'fullPath') => void
-  onOpenDelivery: () => void
+  onAddToCanvas: (sources: ReferenceSource[]) => void
+  onAddToTopic: (topicId: string, sources: ReferenceSource[]) => void
+  onAddToInbox: (sources: ReferenceSource[]) => void
+  onOpenDelivery: (sources: ReferenceSource[]) => void
+  onShareVisibility?: (target: ReferenceSource, value: ShareVisibility) => void
   onOpenVersions: (folderId: string) => void
   onHideExt: (ext: string) => void
 }
@@ -174,11 +184,12 @@ function buildColorChildren(
   current: string | null,
   isZh: boolean,
   onPick: (color: string | null) => void,
+  root = false,
 ): ContextMenuItem[] {
-  const list: ContextMenuItem[] = NODE_COLORS.map(c => ({
+  const list: ContextMenuItem[] = branchPalette.map(c => ({
     id: `color-${c.id}`,
     label: isZh ? c.zh : c.en,
-    swatch: c.hex,
+    swatch: c.ink,
     checked: current === c.id,
     onSelect: () => onPick(c.id),
   }))
@@ -186,7 +197,7 @@ function buildColorChildren(
     list.push({ type: 'divider', id: 'color-div' })
     list.push({
       id: 'color-clear',
-      label: isZh ? '清除颜色' : 'Clear color',
+      label: root ? (isZh ? '恢复自动配色' : 'Use automatic color') : (isZh ? '恢复继承' : 'Inherit color'),
       icon: <X size={13} />,
       onSelect: () => onPick(null),
     })
@@ -194,48 +205,74 @@ function buildColorChildren(
   return list
 }
 
-function buildTopicChildren(
-  itemKey: string,
-  itemName: string,
-  topics: HubCanvasTopic[],
-  isZh: boolean,
-  readOnly: boolean,
-  onNewTopic: () => void,
-  onAddToTopic: (topicId: string, key: string) => void,
-  onAddToInbox: (title: string, note: string) => void,
-): ContextMenuItem[] {
-  const items: ContextMenuItem[] = [
-    {
+export type ReferenceSource = Pick<SelectedCanvasItem, 'folderId' | 'kind' | 'relPath'>
+
+export type ExternalMenuAction = Exclude<ExternalAction, 'recheck' | 'openPreferred' | 'dragOut'>
+
+export function externalMenuItems(kind: 'folder' | 'file', zh: boolean, perform: (action: ExternalMenuAction) => void) {
+  const item = (action: ExternalMenuAction, cn: string, en: string, shortcut?: string): ContextMenuItem => ({
+    id: kind + '-' + action, label: zh ? cn : en, shortcut,
+    icon: action.startsWith('copy') ? <Copy size={14} /> : <FolderOpen size={14} />,
+    onSelect: () => perform(action),
+  })
+  return {
+    open: kind === 'folder' ? item('open', '系统默认打开', 'Open with default app') : item('open', '打开', 'Open', 'Enter'),
+    other: [item('openWith', '选择应用打开…', 'Choose an app…'), item('reveal', '在访达中显示', 'Reveal in Finder')],
+    copy: [
+      ...(kind === 'file' ? [item('copyFile', '复制文件', 'Copy file')] : []),
+      item('copyName', '复制名称', 'Copy name', '⌘+C'),
+      item('copyRelativePath', '复制相对路径', 'Copy relative path'),
+      item('copyPath', '复制路径', 'Copy path'),
+    ],
+  }
+}
+
+function canvasReferenceItem(sources: ReferenceSource[], h: CanvasContextActionHandlers): ContextMenuItem {
+  return {
+    id: 'canvas-reference',
+    label: h.isZh ? '引用到画布' : 'Reference on canvas',
+    icon: <Link2 size={14} />,
+    disabled: h.readOnly || sources.length > 100,
+    onSelect: () => h.onAddToCanvas(sources),
+  }
+}
+
+function buildTopicChildren(sources: ReferenceSource[], h: CanvasContextActionHandlers): ContextMenuItem[] {
+  const { isZh, readOnly, meta: { topics } } = h
+  const items: ContextMenuItem[] = []
+  const disabled = readOnly || sources.length > 100
+  if (sources.length === 1) {
+    items.push({
       id: 'topic-new',
       label: isZh ? '新建主题…' : 'New topic…',
       icon: <Plus size={13} />,
-      disabled: readOnly,
-      onSelect: onNewTopic,
-    },
-  ]
-  if (topics.length > 0) {
-    items.push({ type: 'divider', id: 'topic-div-1' })
-    for (const topic of topics) {
-      const exists = topic.itemKeys.includes(itemKey)
-      items.push({
-        id: `topic-${topic.id}`,
-        label: topic.name,
-        icon: <Hash size={13} style={{ color: topic.color || 'var(--accent)' }} />,
-        checked: exists,
-        disabled: readOnly,
-        onSelect: () => onAddToTopic(topic.id, itemKey),
-      })
-    }
+      disabled,
+      onSelect: () => h.onOpenModal({ kind: 'createTopic', source: sources[0] }),
+    })
   }
-  items.push({ type: 'divider', id: 'topic-div-2' })
+  if (topics.length && items.length) items.push({ type: 'divider', id: 'topic-div-1' })
+  for (const topic of topics) {
+    items.push({
+      id: `topic-${topic.id}`,
+      label: topic.name,
+      icon: <Hash size={13} style={{ color: topic.color || 'var(--accent)' }} />,
+      disabled,
+      onSelect: () => h.onAddToTopic(topic.id, sources),
+    })
+  }
+  if (items.length) items.push({ type: 'divider', id: 'topic-div-2' })
   items.push({
     id: 'topic-inbox',
     label: isZh ? '收集箱' : 'Inbox',
-    icon: <FolderInput size={13} style={{ color: '#38bdf8' }} />,
-    disabled: readOnly,
-    onSelect: () => onAddToInbox(itemName, isZh ? '来自画布右键加入收集箱' : 'Added from canvas'),
+    icon: <FolderInput size={13} />,
+    disabled: disabled || sources.some(source => !source.relPath.length),
+    onSelect: () => h.onAddToInbox(sources),
   })
   return items
+}
+
+export function buildReferenceChoices(sources: ReferenceSource[], h: CanvasContextActionHandlers): ContextMenuItem[] {
+  return [canvasReferenceItem(sources, h), { type: 'divider', id: 'canvas-ref-div' }, ...buildTopicChildren(sources, h)]
 }
 
 export function buildCanvasBlankMenu(
@@ -245,6 +282,13 @@ export function buildCanvasBlankMenu(
 ): ContextMenuItem[] {
   const { isZh, readOnly, onlyTodos } = h
   return [
+    {
+      id: 'canvas-topic',
+      label: isZh ? '新建主题…' : 'New topic…',
+      icon: <Hash size={14} />,
+      disabled: readOnly,
+      onSelect: () => h.onOpenModal({ kind: 'createTopic', point: { x: canvasX, y: canvasY } }),
+    },
     {
       id: 'canvas-note',
       label: isZh ? '便笺' : 'Sticky note',
@@ -292,21 +336,12 @@ export function buildFolderContextMenu(
   name: string,
   h: CanvasContextActionHandlers,
 ): ContextMenuItem[] {
+  const external = externalMenuItems('folder', h.isZh, action =>
+    h.onExternal({ folderId, relPath, kind: 'folder' }, action))
   const { isZh, readOnly, meta } = h
   const key = `${folderId}::${relPath.join('/')}`
   const nodeMeta = getNodeMeta(meta, key)
   const isRoot = relPath.length === 0
-  const parentKey = isRoot ? '' : `${folderId}::${relPath.slice(0, -1).join('/')}`
-
-  const moveChildren: ContextMenuItem[] = h.moveTargets
-    .filter(t => t.key !== key && !t.key.startsWith(`${key}/`))
-    .map(t => ({
-      id: `move-${t.key}`,
-      label: t.label,
-      icon: <FileTypeIcon kind="folder" name={t.label} size={14} />,
-      disabled: readOnly || isRoot || t.key === parentKey,
-      onSelect: () => h.onMoveItem(folderId, relPath, t.folderId, t.relPath, t.label),
-    }))
 
   return [
     {
@@ -330,12 +365,10 @@ export function buildFolderContextMenu(
       shortcut: isZh ? '空格' : 'Space',
       onSelect: () => h.onPreviewFolder(folderId, relPath, name),
     },
-    {
-      id: 'folder-reveal',
-      label: isZh ? '在访达中显示' : 'Reveal in Finder',
-      icon: <FolderOpen size={14} />,
-      onSelect: () => h.onRevealFinder(folderId, relPath),
-    },
+    ...(h.onShareVisibility ? [shareVisibilityMenu(isZh, nodeMeta.visibility, readOnly || h.pendingAnnotations.has(folderId),
+      value => h.onShareVisibility?.({ folderId, relPath, kind: 'folder' }, value))] : []),
+    external.open,
+    ...external.other,
     { type: 'divider', id: 'f-div-1' },
     {
       id: 'folder-new',
@@ -343,45 +376,31 @@ export function buildFolderContextMenu(
       icon: <Plus size={14} />,
       disabled: readOnly,
       children: [
-        {
-          id: 'new-folder',
-          label: isZh ? '新建文件夹' : 'New folder',
-          icon: <FolderPlus size={14} />,
-          onSelect: () => h.onOpenModal({ kind: 'createItem', folderId, parentRelPath: relPath, itemKind: 'folder' }),
-        },
-        {
-          id: 'new-md',
-          label: isZh ? '新建 Markdown 文档' : 'New Markdown (.md)',
-          icon: <FileText size={14} />,
-          onSelect: () => h.onOpenModal({ kind: 'createItem', folderId, parentRelPath: relPath, itemKind: 'md' }),
-        },
-        {
-          id: 'new-csv',
-          label: isZh ? '新建表格 (CSV)' : 'New table (.csv)',
-          icon: <Table2 size={14} />,
-          onSelect: () => h.onOpenModal({ kind: 'createItem', folderId, parentRelPath: relPath, itemKind: 'csv' }),
-        },
-        {
-          id: 'new-txt',
-          label: isZh ? '新建文本文档' : 'New text file (.txt)',
-          icon: <FilePlus size={14} />,
-          onSelect: () => h.onOpenModal({ kind: 'createItem', folderId, parentRelPath: relPath, itemKind: 'txt' }),
-        },
+        ...createKinds.map(itemKind => ({
+          id: 'new-' + itemKind,
+          disabled: !h.canManageOriginals,
+          label: (isZh ? '新建' : 'New ') + createLabel(itemKind, isZh),
+          icon: itemKind === 'folder' ? <FolderPlus size={14} /> :
+            itemKind === 'csv' || itemKind === 'xlsx' ? <Table2 size={14} /> :
+              itemKind === 'txt' ? <FilePlus size={14} /> : <FileText size={14} />,
+          onSelect: () => h.onCreateOriginal(folderId, relPath, itemKind),
+        })),
         { type: 'divider', id: 'new-div' },
         {
           id: 'new-topic-from-folder',
           label: isZh ? '新建主题' : 'New topic',
           icon: <Hash size={14} />,
-          onSelect: () => h.onOpenModal({ kind: 'createTopic', initialItemKey: key }),
+          onSelect: () => h.onOpenModal({ kind: 'createTopic', source: { folderId, relPath, kind: 'folder' } }),
         },
       ],
     },
     {
       id: 'folder-rename',
+      disabled: true,
       label: isZh ? '重命名（受保护）' : 'Protected rename',
       icon: <Pencil size={14} />,
       shortcut: 'F2',
-      onSelect: () => h.onProtectedRename(folderId),
+
     },
     {
       id: 'folder-pin',
@@ -396,50 +415,33 @@ export function buildFolderContextMenu(
       label: nodeMeta.note ? (isZh ? '编辑备注…' : 'Edit note…') : (isZh ? '添加备注…' : 'Add note…'),
       icon: <StickyNote size={14} />,
       shortcut: 'E',
-      disabled: readOnly,
-      onSelect: () => h.onOpenModal({ kind: 'editNote', nodeKey: key, name, initialNote: nodeMeta.note }),
+      disabled: readOnly || h.pendingAnnotations.has(folderId),
+      onSelect: () => h.onOpenModal({ kind: 'editNote', source: { folderId, relPath, kind: 'folder' }, nodeKey: key, name, initialNote: nodeMeta.note }),
     },
     {
       id: 'folder-color',
       label: isZh ? '颜色' : 'Color',
       icon: <Palette size={14} />,
-      disabled: readOnly,
-      children: buildColorChildren(nodeMeta.color, isZh, color => h.onPatchNodeMeta(key, { color })),
+      disabled: readOnly || h.pendingAnnotations.has(folderId),
+      children: buildColorChildren(nodeMeta.color, isZh, color => h.onOpenModal({
+        kind: 'color', color, items: [{ folderId, relPath, kind: 'folder' }],
+      }), isRoot),
     },
     {
-      id: 'folder-timeline',
-      label: isZh ? '按时间线排' : 'Sort by timeline',
-      icon: <Clock size={14} />,
-      checked: nodeMeta.sortMode === 'timeline',
-      disabled: readOnly,
-      onSelect: () =>
-        h.onPatchNodeMeta(key, { sortMode: nodeMeta.sortMode === 'timeline' ? 'name' : 'timeline' }),
-    },
-    {
-      id: 'folder-order',
-      label: isZh ? '顺序' : 'Order',
+      id: 'folder-order', requiresRoot: folderId,
+      label: isZh ? '顺序与编号…' : 'Order and numbering…',
       icon: <ListOrdered size={14} />,
-      disabled: readOnly,
-      children: [
-        {
-          id: 'order-name',
-          label: isZh ? '默认名称排序' : 'Default (Name)',
-          checked: !nodeMeta.sortMode || nodeMeta.sortMode === 'name',
-          onSelect: () => h.onPatchNodeMeta(key, { sortMode: 'name' }),
-        },
-        {
-          id: 'order-timeline',
-          label: isZh ? '按时间线排（最新在前）' : 'Timeline (Newest first)',
-          checked: nodeMeta.sortMode === 'timeline',
-          onSelect: () => h.onPatchNodeMeta(key, { sortMode: 'timeline' }),
-        },
-        {
-          id: 'order-seq',
-          label: isZh ? '按顺序编号显示 (01, 02…)' : 'Numbered sequence (01, 02…)',
-          checked: nodeMeta.sortMode === 'sequence',
-          onSelect: () => h.onPatchNodeMeta(key, { sortMode: 'sequence' }),
-        },
-      ],
+      disabled: readOnly || h.orderDisabled || meta.omittedOrderFolders?.includes(folderId) ||
+        [...relPath, ''].some((_, i) => meta.nodeStyles[folderId + '::' + relPath.slice(0, i).join('/')]?.hidden),
+      onSelect: () => h.onOrder(folderId, relPath),
+    },
+    {
+      id: 'folder-batch-rename', requiresRoot: folderId,
+      label: isZh ? '批量编号与改名…' : 'Batch numbering and rename…',
+      icon: <Hash size={14} />,
+      disabled: !h.canManageOriginals || readOnly || h.orderDisabled ||
+        [...relPath, ''].some((_, i) => meta.nodeStyles[folderId + '::' + relPath.slice(0, i).join('/')]?.hidden),
+      onSelect: () => h.onBatchRename(folderId, relPath, []),
     },
     {
       id: 'folder-save-template',
@@ -456,7 +458,7 @@ export function buildFolderContextMenu(
       icon: <Link2 size={14} />,
       shortcut: 'L',
       disabled: readOnly,
-      onSelect: () => h.onStartLinkFrom(key, name),
+      onSelect: () => h.onStartLinkFrom(folderId, relPath, 'folder', name),
     },
     {
       id: 'folder-pull-card',
@@ -465,17 +467,6 @@ export function buildFolderContextMenu(
       disabled: readOnly,
       onSelect: () => h.onPullFolderCard(folderId, relPath, name),
     },
-    ...(isRoot
-      ? []
-      : [
-          {
-            id: 'folder-move',
-            label: isZh ? '移动到' : 'Move to',
-            icon: <ArrowRightLeft size={14} />,
-            disabled: readOnly || moveChildren.length === 0,
-            children: moveChildren,
-          } satisfies ContextMenuItem,
-        ]),
     {
       id: 'folder-todo',
       label: isZh ? '待办' : 'Todo',
@@ -487,45 +478,27 @@ export function buildFolderContextMenu(
           label: isZh ? '加一件…' : 'Add todo…',
           icon: <Plus size={13} />,
           shortcut: 'T',
-          onSelect: () => h.onOpenModal({ kind: 'addTodo', refName: name }),
+          onSelect: () => h.onAddLinkedTodo(folderId, relPath, 'folder'),
         },
       ],
     },
+    canvasReferenceItem([{ folderId, relPath, kind: 'folder' }], h),
     {
       id: 'folder-topic',
-      label: isZh ? '添加到主题' : 'Add to topic',
-      icon: <Hash size={14} />,
+      label: isZh ? '添加引用到主题' : 'Reference in topic',
+      icon: <Link2 size={14} />,
+      shortcut: 'R',
       disabled: readOnly,
-      children: buildTopicChildren(
-        key,
-        name,
-        meta.topics,
-        isZh,
-        readOnly,
-        () => h.onOpenModal({ kind: 'createTopic', initialItemKey: key }),
-        h.onAddToTopic,
-        h.onAddToInbox,
-      ),
+      children: buildTopicChildren([{ folderId, relPath, kind: 'folder' }], h),
     },
     { type: 'divider', id: 'f-div-3' },
-    {
-      id: 'folder-copy-name',
-      label: isZh ? '复制名称' : 'Copy name',
-      icon: <Copy size={14} />,
-      shortcut: '⌘+C',
-      onSelect: () => h.onCopyText(folderId, relPath, 'name'),
-    },
-    {
-      id: 'folder-copy-path',
-      label: isZh ? '复制路径' : 'Copy path',
-      icon: <Copy size={14} />,
-      onSelect: () => h.onCopyText(folderId, relPath, 'fullPath'),
-    },
+    ...external.copy,
     {
       id: 'folder-delivery',
       label: isZh ? '打包交付…' : 'Package delivery…',
       icon: <Package size={14} />,
-      onSelect: h.onOpenDelivery,
+      requiresRoot: folderId, disabled: readOnly || h.orderDisabled,
+      onSelect: () => h.onOpenDelivery([{folderId,relPath,kind:'folder'}]),
     },
     { type: 'divider', id: 'f-div-4' },
     {
@@ -543,12 +516,7 @@ export function buildFolderContextMenu(
       icon: <Trash2 size={14} />,
       shortcut: '⌘⌫',
       danger: true,
-      disabled: readOnly || isRoot,
-      onSelect: () =>
-        h.onOpenModal({
-          kind: 'confirmTrash',
-          items: [{ folderId, relPath, name, isFolder: true }],
-        }),
+      disabled: true,
     },
   ]
 }
@@ -558,6 +526,8 @@ export function buildFileContextMenu(
   entry: HubDirEntry,
   h: CanvasContextActionHandlers,
 ): ContextMenuItem[] {
+  const external = externalMenuItems('file', h.isZh, action =>
+    h.onExternal({ folderId, relPath: entry.relPath, kind: 'file' }, action))
   const { isZh, readOnly, meta } = h
   const key = `${folderId}::${entry.relPath.join('/')}`
   const nodeMeta = getNodeMeta(meta, key)
@@ -572,16 +542,17 @@ export function buildFileContextMenu(
           ? (isZh ? '草稿' : 'Draft')
           : undefined
 
-  const moveChildren: ContextMenuItem[] = h.moveTargets
+  const fileDestinations = (hint: 'copy' | 'move'): ContextMenuItem[] => h.moveTargets
     .filter(t => t.key !== parentKey)
     .map(t => ({
-      id: `move-${t.key}`,
+      id: `${hint}-${t.key}`,
       label: t.label,
       icon: <FileTypeIcon kind="folder" name={t.label} size={14} />,
-      disabled: readOnly,
-      onSelect: () => h.onMoveItem(folderId, entry.relPath, t.folderId, t.relPath, t.label),
+      disabled: !h.canManageOriginals,
+      onSelect: () => h.onMoveItem(folderId, entry.relPath, t.folderId, t.relPath, hint),
     }))
 
+  const moveChildren = fileDestinations('move')
   const hideChildren: ContextMenuItem[] = [
     {
       id: 'hide-single',
@@ -604,13 +575,9 @@ export function buildFileContextMenu(
   }
 
   return [
-    {
-      id: 'file-open',
-      label: isZh ? '打开' : 'Open',
-      icon: <FolderOpen size={14} />,
-      shortcut: 'Enter',
-      onSelect: () => h.onOpenFile(folderId, entry.relPath),
-    },
+    ...(h.onShareVisibility ? [shareVisibilityMenu(isZh, nodeMeta.visibility, readOnly || h.pendingAnnotations.has(folderId),
+      value => h.onShareVisibility?.({ folderId, relPath: entry.relPath, kind: 'file' }, value))] : []),
+    external.open,
     {
       id: 'file-preview',
       label: isZh ? '预览' : 'Preview',
@@ -618,19 +585,22 @@ export function buildFileContextMenu(
       shortcut: isZh ? '空格' : 'Space',
       onSelect: () => h.onPreviewFile(folderId, entry),
     },
-    {
-      id: 'file-reveal',
-      label: isZh ? '在访达中显示' : 'Reveal in Finder',
-      icon: <FolderOpen size={14} />,
-      onSelect: () => h.onRevealFinder(folderId, entry.relPath),
-    },
+    ...external.other,
     { type: 'divider', id: 'file-div-1' },
     {
       id: 'file-rename',
+      disabled: !h.canManageOriginals || (entry.sizeBytes ?? 0) > 64 * 1024 * 1024,
       label: isZh ? '重命名（受保护）' : 'Protected rename',
       icon: <Pencil size={14} />,
       shortcut: 'F2',
-      onSelect: () => h.onProtectedRename(folderId),
+      onSelect: () => h.onOriginal('rename', folderId, entry),
+    },
+    {
+      id: 'file-batch-rename', requiresRoot: folderId,
+      label: isZh ? '批量编号与改名…' : 'Batch numbering and rename…',
+      icon: <Hash size={14} />,
+      disabled: !h.canManageOriginals || readOnly || h.orderDisabled || (entry.sizeBytes ?? 0) > 64 * 1024 * 1024,
+      onSelect: () => h.onBatchRename(folderId, entry.relPath.slice(0, -1), [entry.name]),
     },
     {
       id: 'file-pin',
@@ -645,15 +615,17 @@ export function buildFileContextMenu(
       label: nodeMeta.note ? (isZh ? '编辑备注…' : 'Edit note…') : (isZh ? '添加备注…' : 'Add note…'),
       icon: <StickyNote size={14} />,
       shortcut: 'E',
-      disabled: readOnly,
-      onSelect: () => h.onOpenModal({ kind: 'editNote', nodeKey: key, name: entry.name, initialNote: nodeMeta.note }),
+      disabled: readOnly || h.pendingAnnotations.has(folderId),
+      onSelect: () => h.onOpenModal({ kind: 'editNote', source: { folderId, relPath: entry.relPath, kind: 'file' }, nodeKey: key, name: entry.name, initialNote: nodeMeta.note }),
     },
     {
       id: 'file-color',
       label: isZh ? '颜色' : 'Color',
       icon: <Palette size={14} />,
-      disabled: readOnly,
-      children: buildColorChildren(nodeMeta.color, isZh, color => h.onPatchNodeMeta(key, { color })),
+      disabled: readOnly || h.pendingAnnotations.has(folderId),
+      children: buildColorChildren(nodeMeta.color, isZh, color => h.onOpenModal({
+        kind: 'color', color, items: [{ folderId, relPath: entry.relPath, kind: 'file' }],
+      })),
     },
     {
       id: 'file-version',
@@ -704,14 +676,28 @@ export function buildFileContextMenu(
       icon: <Link2 size={14} />,
       shortcut: 'L',
       disabled: readOnly,
-      onSelect: () => h.onStartLinkFrom(key, entry.name),
+      onSelect: () => h.onStartLinkFrom(folderId, entry.relPath, 'file', entry.name),
     },
     {
       id: 'file-move',
       label: isZh ? '移动到' : 'Move to',
       icon: <ArrowRightLeft size={14} />,
-      disabled: readOnly || moveChildren.length === 0,
+      disabled: !h.canManageOriginals || moveChildren.length === 0,
       children: moveChildren,
+    },
+    {
+      id: 'file-copy-to',
+      label: isZh ? '复制到' : 'Copy to',
+      icon: <Copy size={14} />,
+      disabled: !h.canManageOriginals || !moveChildren.length,
+      children: fileDestinations('copy'),
+    },
+    {
+      id: 'file-contact',
+      label: isZh ? '指派联系人' : 'Assign contact',
+      icon: <UserPlus size={14} />,
+      disabled: readOnly,
+      onSelect: () => h.onAssignContact(folderId, entry),
     },
     {
       id: 'file-todo',
@@ -724,45 +710,27 @@ export function buildFileContextMenu(
           label: isZh ? '加一件…' : 'Add todo…',
           icon: <Plus size={13} />,
           shortcut: 'T',
-          onSelect: () => h.onOpenModal({ kind: 'addTodo', refName: entry.name }),
+          onSelect: () => h.onAddLinkedTodo(folderId, entry.relPath, 'file'),
         },
       ],
     },
+    canvasReferenceItem([{ folderId, relPath: entry.relPath, kind: 'file' }], h),
     {
       id: 'file-topic',
-      label: isZh ? '添加到主题' : 'Add to topic',
-      icon: <Hash size={14} />,
+      label: isZh ? '添加引用到主题' : 'Reference in topic',
+      icon: <Link2 size={14} />,
+      shortcut: 'R',
       disabled: readOnly,
-      children: buildTopicChildren(
-        key,
-        entry.name,
-        meta.topics,
-        isZh,
-        readOnly,
-        () => h.onOpenModal({ kind: 'createTopic', initialItemKey: key }),
-        h.onAddToTopic,
-        h.onAddToInbox,
-      ),
+      children: buildTopicChildren([{ folderId, relPath: entry.relPath, kind: 'file' }], h),
     },
     { type: 'divider', id: 'file-div-3' },
-    {
-      id: 'file-copy-name',
-      label: isZh ? '复制名称' : 'Copy name',
-      icon: <Copy size={14} />,
-      shortcut: '⌘+C',
-      onSelect: () => h.onCopyText(folderId, entry.relPath, 'name'),
-    },
-    {
-      id: 'file-copy-path',
-      label: isZh ? '复制路径' : 'Copy path',
-      icon: <Copy size={14} />,
-      onSelect: () => h.onCopyText(folderId, entry.relPath, 'fullPath'),
-    },
+    ...external.copy,
     {
       id: 'file-delivery',
       label: isZh ? '打包交付…' : 'Package delivery…',
       icon: <Package size={14} />,
-      onSelect: h.onOpenDelivery,
+      requiresRoot: folderId, disabled: readOnly || h.orderDisabled,
+      onSelect: () => h.onOpenDelivery([{folderId,relPath:entry.relPath,kind:'file'}]),
     },
     { type: 'divider', id: 'file-div-4' },
     {
@@ -778,12 +746,8 @@ export function buildFileContextMenu(
       icon: <Trash2 size={14} />,
       shortcut: '⌘⌫',
       danger: true,
-      disabled: readOnly,
-      onSelect: () =>
-        h.onOpenModal({
-          kind: 'confirmTrash',
-          items: [{ folderId, relPath: entry.relPath, name: entry.name, isFolder: false }],
-        }),
+      disabled: !h.canManageOriginals || (entry.sizeBytes ?? 0) > 64 * 1024 * 1024,
+      onSelect: () => h.onOriginal('trash', folderId, entry),
     },
   ]
 }
@@ -800,15 +764,14 @@ export function buildBatchContextMenu(
   items: SelectedCanvasItem[],
   h: CanvasContextActionHandlers & {
     onBatchMove: (items: SelectedCanvasItem[], dstFolderId: string, dstRelPath: string[], dstLabel: string) => void
-    onBatchCopy: (items: SelectedCanvasItem[], mode: 'name' | 'fullPath') => void
+    onBatchCopy: (items: SelectedCanvasItem[], mode: 'name' | 'fullPath' | 'relativePath') => void
     onBatchPatchMeta: (keys: string[], patch: Partial<HubCanvasNodeMeta>) => void
-    onBatchAddToTopic: (topicId: string, keys: string[]) => void
-    onBatchAddToInbox: (items: SelectedCanvasItem[]) => void
   },
 ): ContextMenuItem[] {
   const { isZh, readOnly, meta } = h
   const keys = items.map(i => i.key)
   const movable = items.filter(i => i.relPath.length > 0)
+  const unsupportedBatch = items.length > 100 || items.some(i => !i.relPath.length || i.kind !== 'file')
   const allPinned = keys.every(k => getNodeMeta(meta, k).pinned)
 
   const moveChildren: ContextMenuItem[] = h.moveTargets
@@ -817,27 +780,9 @@ export function buildBatchContextMenu(
       id: `batch-move-${t.key}`,
       label: t.label,
       icon: <FileTypeIcon kind="folder" name={t.label} size={14} />,
-      disabled: readOnly || movable.length === 0,
+      disabled: !h.canManageOriginals || unsupportedBatch,
       onSelect: () => h.onBatchMove(movable, t.folderId, t.relPath, t.label),
     }))
-
-  const topicChildren: ContextMenuItem[] = [
-    ...meta.topics.map(topic => ({
-      id: `batch-topic-${topic.id}`,
-      label: topic.name,
-      icon: <Hash size={13} style={{ color: topic.color || 'var(--accent)' }} />,
-      disabled: readOnly,
-      onSelect: () => h.onBatchAddToTopic(topic.id, keys),
-    })),
-    ...(meta.topics.length > 0 ? [{ type: 'divider' as const, id: 'batch-topic-div' }] : []),
-    {
-      id: 'batch-topic-inbox',
-      label: isZh ? '收集箱' : 'Inbox',
-      icon: <FolderInput size={13} style={{ color: '#38bdf8' }} />,
-      disabled: readOnly,
-      onSelect: () => h.onBatchAddToInbox(items),
-    },
-  ]
 
   return [
     {
@@ -848,10 +793,26 @@ export function buildBatchContextMenu(
     },
     { type: 'divider', id: 'batch-div-0' },
     {
+      id: 'selection-batch-rename', requiresRoot: items[0]?.folderId,
+      label: isZh ? '批量编号与改名…' : 'Batch numbering and rename…',
+      icon: <Hash size={14} />,
+      disabled: !h.canManageOriginals || h.orderDisabled || readOnly || unsupportedBatch ||
+        items.some(item => item.folderId !== items[0]!.folderId ||
+          JSON.stringify(item.relPath.slice(0,-1)) !== JSON.stringify(items[0]!.relPath.slice(0,-1))),
+      onSelect: () => h.onBatchRename(items[0]!.folderId, items[0]!.relPath.slice(0,-1), items.map(i => i.name)),
+    },
+    {
+      id: 'batch-delivery', requiresRoot: items[0]?.folderId,
+      label: isZh ? '打包交付…' : 'Package delivery…',
+      icon: <Package size={14} />,
+      disabled: readOnly || h.orderDisabled || items.length > 100,
+      onSelect: () => h.onOpenDelivery(items),
+    },
+    {
       id: 'batch-move',
-      label: isZh ? `移动到 (${movable.length} 项)` : `Move ${movable.length} items to`,
+      label: isZh ? `复制或移动到 (${items.length} 项)` : `Copy or move ${items.length} items to`,
       icon: <ArrowRightLeft size={14} />,
-      disabled: readOnly || movable.length === 0 || moveChildren.length === 0,
+      disabled: !h.canManageOriginals || unsupportedBatch || moveChildren.length === 0,
       children: moveChildren,
     },
     {
@@ -865,15 +826,17 @@ export function buildBatchContextMenu(
       id: 'batch-color',
       label: isZh ? '批量设置颜色' : 'Set color for all',
       icon: <Palette size={14} />,
-      disabled: readOnly,
-      children: buildColorChildren(null, isZh, color => h.onBatchPatchMeta(keys, { color })),
+      disabled: readOnly || items.some(item => h.pendingAnnotations.has(item.folderId)),
+      children: buildColorChildren(keys.some(k => meta.nodeStyles[k]?.color) ? 'mixed' : null, isZh,
+        color => h.onOpenModal({ kind: 'color', color, items })),
     },
+    canvasReferenceItem(items, h),
     {
       id: 'batch-topic',
-      label: isZh ? '批量添加到主题' : 'Add all to topic',
+      label: isZh ? '批量添加引用到主题' : 'Reference all in topic',
       icon: <Hash size={14} />,
       disabled: readOnly,
-      children: topicChildren,
+      children: buildTopicChildren(items, h),
     },
     { type: 'divider', id: 'batch-div-1' },
     {
@@ -889,6 +852,12 @@ export function buildBatchContextMenu(
       icon: <Copy size={14} />,
       onSelect: () => h.onBatchCopy(items, 'fullPath'),
     },
+    {
+      id: 'batch-copy-relative',
+      label: isZh ? `复制全部相对路径 (${items.length})` : `Copy ${items.length} relative paths`,
+      icon: <Copy size={14} />,
+      onSelect: () => h.onBatchCopy(items, 'relativePath'),
+    },
     { type: 'divider', id: 'batch-div-2' },
     {
       id: 'batch-hide',
@@ -903,88 +872,76 @@ export function buildBatchContextMenu(
       icon: <Trash2 size={14} />,
       shortcut: '⌘⌫',
       danger: true,
-      disabled: readOnly || movable.length === 0,
-      onSelect: () =>
-        h.onOpenModal({
-          kind: 'confirmTrash',
-          items: movable.map(m => ({
-            folderId: m.folderId,
-            relPath: m.relPath,
-            name: m.name,
-            isFolder: m.kind === 'folder',
-          })),
-        }),
+      disabled: true,
     },
   ]
 }
 
 export type CanvasModalState =
+  | ColorChange
   | null
-  | { kind: 'createItem'; folderId: string; parentRelPath: string[]; itemKind: 'folder' | 'txt' | 'md' | 'csv' }
-  | { kind: 'editNote'; nodeKey: string; name: string; initialNote: string }
+  | { kind: 'detached' }
+  | { kind: 'editNote'; source: ReferenceSource; nodeKey: string; name: string; initialNote: string }
   | { kind: 'saveTemplate'; folderId: string; relPath: string[]; defaultName: string }
-  | { kind: 'createTopic'; initialItemKey?: string }
-  | { kind: 'addTodo'; refName: string }
+  | { kind: 'createTopic'; source?: ReferenceSource; point?: { x: number; y: number } }
   | { kind: 'pickMedia'; mediaType: 'image' | 'video'; x: number; y: number }
   | { kind: 'pickKnowledge'; x: number; y: number }
-  | { kind: 'confirmTrash'; items: Array<{ folderId: string; relPath: string[]; name: string; isFolder: boolean }> }
 
 type CanvasActionModalProps = {
-  modal: CanvasModalState
+  verified: boolean
+  panel: React.RefObject<HTMLDivElement | null>
+  modal: Exclude<CanvasModalState, ColorChange>
   isZh: boolean
   knowledgePages: HubKnowledgePage[]
   mediaCandidates: Array<{ folderId: string; entry: HubDirEntry }>
   onClose: () => void
-  onCreateItem: (folderId: string, parentRelPath: string[], kind: 'folder' | 'txt' | 'md' | 'csv', name: string) => Promise<void>
-  onSaveNote: (nodeKey: string, note: string) => Promise<void>
+  onSaveNote: (nodeKey: string, note: string) => Promise<void | boolean>
   onSaveTemplate: (folderId: string, relPath: string[], templateName: string) => Promise<void>
-  onCreateTopic: (name: string, initialItemKey?: string) => Promise<void>
-  onAddTodo: (title: string) => Promise<void>
-  onPinMediaCard: (mediaType: 'image' | 'video', folderId: string, entry: HubDirEntry, x: number, y: number) => Promise<void>
-  onPinKnowledgeCard: (page: HubKnowledgePage, x: number, y: number) => Promise<void>
-  onConfirmTrash: (items: Array<{ folderId: string; relPath: string[]; name: string; isFolder: boolean }>) => Promise<void>
+  onCreateTopic: (name: string, source?: ReferenceSource) => Promise<void | boolean>
+  onPinMediaCard: (mediaType: 'image' | 'video', folderId: string, entry: HubDirEntry, x: number, y: number) => Promise<void | boolean>
+  draggingPage?: boolean
+  onDragPage?: (id: string, transfer: DataTransfer) => void
+  onEndPage?: () => void
+  onPinKnowledgeCard: (page: HubKnowledgePage, x: number, y: number) => Promise<void | boolean>
 }
 
 export function CanvasActionModal({
-  modal,
+  panel, modal, verified,
   isZh,
   knowledgePages,
   mediaCandidates,
   onClose,
-  onCreateItem,
   onSaveNote,
   onSaveTemplate,
   onCreateTopic,
-  onAddTodo,
   onPinMediaCard,
-  onPinKnowledgeCard,
-  onConfirmTrash,
+  onPinKnowledgeCard, draggingPage, onDragPage, onEndPage,
 }: CanvasActionModalProps) {
-  const [text, setText] = useState('')
+  // 只记录实际输入。默认模板名仅作提示，原备注仅在未编辑时显示。
+  const [draft, setDraft] = useState<string>()
+  const pageLabels = versionLabels(knowledgePages.map(p=>({id:p.id,name:p.title})))
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     setError(null)
     setSubmitting(false)
-    if (!modal) {
-      setText('')
-      return
-    }
-    if (modal.kind === 'editNote') setText(modal.initialNote)
-    else if (modal.kind === 'saveTemplate') setText(modal.defaultName)
-    else if (modal.kind === 'addTodo') setText(isZh ? `处理「${modal.refName}」` : `Review ${modal.refName}`)
-    else setText('')
-  }, [modal, isZh])
+    if (modal?.kind !== 'detached') setDraft(undefined)
+  }, [modal])
 
   if (!modal) return null
 
-  const run = async (fn: () => Promise<void>) => {
+  const text = draft ?? (modal.kind === 'editNote' ? modal.initialNote : '')
+  const verifying = modal.kind === 'editNote' && !verified
+  const invalidNote = modal.kind === 'editNote' && (Array.from(text.trim()).length > 4096 || text.includes('\0'))
+  const submitted = text.trim() || (modal.kind === 'saveTemplate' ? modal.defaultName : '')
+
+  const run = async (fn: () => Promise<void | boolean>) => {
     setSubmitting(true)
     setError(null)
     try {
-      await fn()
-      onClose()
+      if (await fn() !== false) onClose()
+      else if (modal.kind === 'editNote') setError(isZh ? '备注未保存' : 'Note was not saved')
     } catch (e) {
       const code = (e as { code?: string })?.code
       setError(
@@ -998,65 +955,37 @@ export function CanvasActionModal({
   }
 
   return (
-    <div className="hub-modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget && !submitting) onClose() }}>
-      <div className="hub-modal" style={{ maxWidth: 440 }} role="dialog" aria-modal="true">
+    <div data-dragging-page={draggingPage || undefined} className={modal.kind === 'editNote' ? 'hub-modal-backdrop hub-note-backdrop' : 'hub-modal-backdrop'}
+      onKeyDown={e => {
+        if ((modal.kind === 'editNote' || modal.kind === 'detached') && e.key === 'Escape' && !e.nativeEvent.isComposing && e.keyCode !== 229 && !submitting) {
+          e.stopPropagation()
+          onClose()
+        }
+      }}
+      onMouseDown={e => { if (e.target === e.currentTarget && !submitting) onClose() }}>
+      <div className="hub-modal" ref={panel} tabIndex={-1} style={{ maxWidth: 440 }} role="dialog" aria-modal="true">
         <div className="hub-modal-header">
-          <strong>
-            {modal.kind === 'createItem'
-              ? modal.itemKind === 'folder'
-                ? (isZh ? '新建文件夹' : 'New Folder')
-                : modal.itemKind === 'md'
-                  ? (isZh ? '新建 Markdown 文档' : 'New Markdown')
-                  : modal.itemKind === 'csv'
-                    ? (isZh ? '新建表格 (CSV)' : 'New CSV')
-                    : (isZh ? '新建文本文档' : 'New Text File')
+          <strong style={{ overflowWrap: 'anywhere', maxHeight: '20vh', overflow: 'auto' }}>
+            {modal.kind === 'detached'
+              ? (isZh ? '目标不可用，可复制下方草稿' : 'Target unavailable. You can copy the draft.')
               : modal.kind === 'editNote'
                 ? (isZh ? `节点备注 · ${modal.name}` : `Note · ${modal.name}`)
                 : modal.kind === 'saveTemplate'
                   ? (isZh ? '存为文件夹模板' : 'Save as Folder Template')
                   : modal.kind === 'createTopic'
                     ? (isZh ? '新建画布主题' : 'New Canvas Topic')
-                    : modal.kind === 'addTodo'
-                      ? (isZh ? '添加关联待办' : 'Add Linked Todo')
                       : modal.kind === 'pickMedia'
                         ? (modal.mediaType === 'image' ? (isZh ? '选择项目图片放到画布' : 'Pin Image to Canvas') : (isZh ? '选择项目视频放到画布' : 'Pin Video to Canvas'))
-                        : modal.kind === 'pickKnowledge'
-                          ? (isZh ? '关联知识库页面到画布' : 'Pin Knowledge Page')
-                          : (isZh ? '确认移入系统废纸篓' : 'Move to Trash')}
+                        : (isZh ? '关联知识库页面到画布' : 'Pin Knowledge Page')}
           </strong>
-          <button type="button" className="hub-icon-btn" onClick={onClose} disabled={submitting}>
+          <button type="button" className="hub-icon-btn" aria-label={isZh ? '关闭' : 'Close'} onClick={onClose} disabled={submitting}>
             <X size={15} />
           </button>
         </div>
 
         <div className="hub-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {modal.kind === 'confirmTrash' ? (
-            <>
-              <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.6 }}>
-                {modal.items.length === 1
-                  ? (isZh
-                      ? `确定将${modal.items[0]!.isFolder ? '文件夹' : '文件'}「${modal.items[0]!.name}」移入 macOS 废纸篓吗？`
-                      : `Move "${modal.items[0]!.name}" to Trash?`)
-                  : (isZh
-                      ? `确定将已选中的 ${modal.items.length} 个项目移入 macOS 废纸篓吗？`
-                      : `Move ${modal.items.length} selected items to Trash?`)}
-              </p>
-              {modal.items.length > 1 && (
-                <ul style={{ margin: 0, paddingLeft: 18, maxHeight: 140, overflowY: 'auto', fontSize: 12, color: 'var(--muted)' }}>
-                  {modal.items.slice(0, 12).map(it => (
-                    <li key={`${it.folderId}::${it.relPath.join('/')}`}>{it.name}</li>
-                  ))}
-                  {modal.items.length > 12 && (
-                    <li>{isZh ? `…等共 ${modal.items.length} 项` : `…and ${modal.items.length - 12} more`}</li>
-                  )}
-                </ul>
-              )}
-              <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>
-                {isZh
-                  ? '此操作不会永久删除文件，您随时可以在系统废纸篓中还原。'
-                  : 'This moves items to Trash and can be restored anytime.'}
-              </p>
-            </>
+          {modal.kind === 'detached' ? (
+            <textarea className="hub-textarea" rows={4} readOnly autoFocus value={text} aria-label={isZh ? '未保存的草稿' : 'Unsaved draft'} />
           ) : modal.kind === 'pickMedia' ? (
             mediaCandidates.length === 0 ? (
               <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>
@@ -1092,51 +1021,55 @@ export function CanvasActionModal({
                   <button
                     key={page.id}
                     type="button"
+                    draggable={!!onDragPage && !submitting}
+                    title={isZh ? '点选或拖到画布空白处' : 'Select or drag onto the blank canvas'}
+                    onDragStart={e => onDragPage?.(page.id, e.dataTransfer)}
+                    onDragEnd={onEndPage}
                     className="hub-fp-list-row"
                     disabled={submitting}
                     onClick={() => void run(() => onPinKnowledgeCard(page, modal.x, modal.y))}
                   >
                     <BookOpen size={15} style={{ color: 'var(--accent)', flexShrink: 0 }} />
-                    <span className="hub-fp-list-name">{page.title}</span>
+                    <span className="hub-fp-list-name">{pageLabels.get(page.id)}</span>
+                    <small className="hub-project-ellipsis">{page.content.slice(0,42)}</small>
                   </button>
                 ))}
               </div>
             )
           ) : modal.kind === 'editNote' ? (
-            <textarea
+            <><textarea
+              readOnly={verifying}
+              aria-busy={verifying}
+              aria-invalid={invalidNote}
               className="hub-textarea"
               autoFocus
               rows={4}
+              aria-label={isZh ? '节点备注' : 'Node note'}
               value={text}
               placeholder={isZh ? '输入关于该文件或文件夹的说明、交付提醒或版本备注…' : 'Enter a note…'}
-              onChange={e => setText(e.target.value)}
+              onChange={e => { if (!verifying) setDraft(e.target.value) }}
             />
+            {verifying && <small role="status">{isZh ? '正在核实原件…' : 'Verifying original…'}</small>}
+            {invalidNote && <span role="alert">{isZh ? '备注最多 4096 个字符，不能包含空字符' : 'Use up to 4096 characters without null characters'}</span>}</>
           ) : (
             <input
               className="hub-input"
               autoFocus
               value={text}
+              aria-label={modal.kind === 'saveTemplate' ? (isZh ? '输入文件夹模板名称' : 'Template name') : undefined}
               placeholder={
-                modal.kind === 'createItem'
-                  ? (isZh ? '输入名称（无需包含路径分隔符）' : 'Enter name')
-                  : modal.kind === 'saveTemplate'
-                    ? (isZh ? '输入文件夹模板名称' : 'Template name')
-                    : modal.kind === 'createTopic'
-                      ? (isZh ? '例如：合同材料 / 交付归档 / 审批资料' : 'Topic name')
-                      : (isZh ? '输入待办标题' : 'Todo title')
+                modal.kind === 'saveTemplate'
+                    ? modal.defaultName
+                    : (isZh ? '例如：合同材料 / 交付归档 / 审批资料' : 'Topic name')
               }
-              onChange={e => setText(e.target.value)}
+              onChange={e => setDraft(e.target.value)}
               onKeyDown={e => {
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing && text.trim()) {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing && !submitting && submitted) {
                   e.preventDefault()
-                  if (modal.kind === 'createItem') {
-                    void run(() => onCreateItem(modal.folderId, modal.parentRelPath, modal.itemKind, text.trim()))
-                  } else if (modal.kind === 'saveTemplate') {
-                    void run(() => onSaveTemplate(modal.folderId, modal.relPath, text.trim()))
+                  if (modal.kind === 'saveTemplate') {
+                    void run(() => onSaveTemplate(modal.folderId, modal.relPath, submitted))
                   } else if (modal.kind === 'createTopic') {
-                    void run(() => onCreateTopic(text.trim(), modal.initialItemKey))
-                  } else if (modal.kind === 'addTodo') {
-                    void run(() => onAddTodo(text.trim()))
+                    void run(() => onCreateTopic(text.trim(), modal.source))
                   }
                 }
               }}
@@ -1148,45 +1081,29 @@ export function CanvasActionModal({
 
         {modal.kind !== 'pickMedia' && modal.kind !== 'pickKnowledge' && (
           <div className="hub-modal-footer">
+            {modal.kind === 'editNote' && modal.initialNote && <button type="button" className="hub-btn"
+              disabled={submitting || verifying} onClick={() => void run(() => onSaveNote(modal.nodeKey, ''))}>
+              {isZh ? '清除备注' : 'Clear note'}
+            </button>}
             <button type="button" className="hub-btn" onClick={onClose} disabled={submitting}>
               {isZh ? '取消' : 'Cancel'}
             </button>
-            {modal.kind === 'confirmTrash' ? (
-              <button
-                type="button"
-                className="hub-btn hub-btn--danger"
-                disabled={submitting}
-                onClick={() => void run(() => onConfirmTrash(modal.items))}
-              >
-                <Trash2 size={14} />
-                <span>
-                  {modal.items.length > 1
-                    ? (isZh ? `确认移入回收站 (${modal.items.length})` : `Move ${modal.items.length} to Trash`)
-                    : (isZh ? '确认移入回收站' : 'Move to Trash')}
-                </span>
-              </button>
-            ) : (
               <button
                 type="button"
                 className="hub-btn hub-btn--primary"
-                disabled={submitting || (modal.kind !== 'editNote' && !text.trim())}
+                disabled={submitting || verifying || invalidNote || modal.kind === 'detached' || (modal.kind !== 'editNote' && !submitted)}
                 onClick={() => {
-                  if (modal.kind === 'createItem') {
-                    void run(() => onCreateItem(modal.folderId, modal.parentRelPath, modal.itemKind, text.trim()))
-                  } else if (modal.kind === 'editNote') {
+                  if (modal.kind === 'editNote') {
                     void run(() => onSaveNote(modal.nodeKey, text.trim()))
                   } else if (modal.kind === 'saveTemplate') {
-                    void run(() => onSaveTemplate(modal.folderId, modal.relPath, text.trim()))
+                    void run(() => onSaveTemplate(modal.folderId, modal.relPath, submitted))
                   } else if (modal.kind === 'createTopic') {
-                    void run(() => onCreateTopic(text.trim(), modal.initialItemKey))
-                  } else if (modal.kind === 'addTodo') {
-                    void run(() => onAddTodo(text.trim()))
+                    void run(() => onCreateTopic(text.trim(), modal.source))
                   }
                 }}
               >
                 {isZh ? '确定' : 'Save'}
               </button>
-            )}
           </div>
         )}
       </div>

@@ -6,7 +6,7 @@ import { TaskExit } from './TaskExit'
 import { Library } from './navigation/Library'
 import { resolveHit, type GraphHit } from './bridge/graphSearch'
 import { graphKey } from './navigation/bookmarks'
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   ListChecks, Command, Inbox, Star, ArrowLeft, ArrowRight, ChevronRight, FileText, FolderClosed, FolderOpen,
   FolderPlus, Languages, Layers, LayoutGrid, PanelsTopLeft, Monitor, NotebookPen, RotateCcw, Shapes, Search, GitFork, X
@@ -37,8 +37,9 @@ import { shortcutLabel } from './commands/shortcuts'
 import { useNavigationTargets, type Destination } from './navigation/targets'
 import { readCatalog, readMetadata } from './bridge/catalog'
 import { readSmart } from './bridge/smart'
-import type { ThemePreferencesState } from './bridge/platform'
+import type { ThemeChange, ThemePreferencesState } from './bridge/platform'
 import { createDefaultThemePreferences } from './bridge/platform'
+import type { ThemePersistence } from './theme/useThemePreferences'
 import { SUITE_CATALOG, SuiteWorkspace, type SuiteId } from './SuiteDrawer'
 import { HubShell } from './workbench/HubShell'
 import './styles/navigation.css'
@@ -69,7 +70,7 @@ const copy = {
 const actions = [FolderOpen, FolderPlus, Layers, Shapes]
 const icons = [Shapes, FileText, NotebookPen]
 
-export function Start({ host, language, toggle, workspace, onChange, restoreFocus, initial, themePrefs, onThemeChange }: {
+export function Start({ host, language, toggle, workspace, onChange, restoreFocus, initial, themePrefs, onThemeChange, themePersistence }: {
   initial: WindowInitial | null
   restoreFocus: boolean
   workspace: Workspace | null
@@ -78,11 +79,12 @@ export function Start({ host, language, toggle, workspace, onChange, restoreFocu
   language: keyof typeof copy
   toggle: () => void
   themePrefs?: ThemePreferencesState
-  onThemeChange?: (next: ThemePreferencesState) => void
+  onThemeChange?: ThemeChange
+  themePersistence?: ThemePersistence
 }) {
   const [fallbackTheme, setFallbackTheme] = useState<ThemePreferencesState>(() => createDefaultThemePreferences())
   const effectiveTheme = themePrefs ?? fallbackTheme
-  const handleThemeChange = onThemeChange ?? setFallbackTheme
+  const handleThemeChange: ThemeChange = onThemeChange ?? (patch => setFallbackTheme(previous => ({ ...previous, ...patch })))
   const [activeSuite, setActiveSuite] = useState<SuiteId | null>(null)
   const [hubProjectContext, setHubProjectContext] = useState<string | null>(null)
   const hubEnabled = host.capabilities.includes('hub') && !!workspace && !initial
@@ -135,7 +137,10 @@ export function Start({ host, language, toggle, workspace, onChange, restoreFocu
   const [filePage, setFilePage] = useState(false)
   const [fileDirty, setFileDirty] = useState(false)
   const [openFailed, setOpenFailed] = useState(false)
-  const hasDraft = dirty.size > 0 || editorDirty || fileDirty
+  const [knowledgeDirty,setKnowledgeDirty]=useState(false)
+  // 知识页有独立的逐窗落盘确认，不参与阻止所有窗口退出的一般脏标记。
+  const otherDraft=dirty.size > 0 || editorDirty || fileDirty
+  const hasDraft = otherDraft || knowledgeDirty
   const [browsers,setBrowsers]=useState<Record<string,'browse'|'locate'>>({})
   const overviewEnabled=multi && host.capabilities.includes('overview') && !initial
   const showOverview=!!folder.page && overviewEnabled && !browsers[folderId(folder.page)]
@@ -242,6 +247,7 @@ export function Start({ host, language, toggle, workspace, onChange, restoreFocu
     })
   }, [openRequests, deferOpen, files, session, initial])
   async function pickProject(create: boolean) {
+    if (hasDraft || folder.busy || savingProject) return
     const page = await folder.run('pick')
     if (page && !page.identity && create) setEditor({ page })
   }
@@ -251,12 +257,12 @@ export function Start({ host, language, toggle, workspace, onChange, restoreFocu
     setEditor(null)
   }
   useEffect(() => {
-    if (!session || !multi || hasDraft === dirtySignal.current.dirty) return
-    dirtySignal.current.dirty = hasDraft
+    if (!session || !multi || otherDraft === dirtySignal.current.dirty) return
+    dirtySignal.current.dirty = otherDraft
     dirtySignal.current.pending = dirtySignal.current.pending
-      .then(() => setWindowDirty(session, hasDraft))
+      .then(() => setWindowDirty(session, otherDraft))
       .catch(() => { /* The local guard still preserves edits in the current window. */ })
-  }, [hasDraft, multi, session])
+  }, [otherDraft, multi, session])
   useEffect(() => {
     if (!hasDraft) { setCloseBlocked(false); return }
     const blocked = () => setCloseBlocked(true)
@@ -278,7 +284,7 @@ export function Start({ host, language, toggle, workspace, onChange, restoreFocu
     if (previouslyBrowsing.current && !browsing) folderButton.current?.focus()
     previouslyBrowsing.current = browsing
   }, [browsing])
-  const hubOverlayActive = browsing || tasksOpen || filePage || searchOpen || inboxOpen || !!editor || !!catalogPage || !!activeSuite
+  const hubOverlayActive = sample || browsing || tasksOpen || filePage || searchOpen || inboxOpen || !!editor || !!catalogPage || !!activeSuite
   const inTool=tasksOpen||pendingCopy||inboxOpen||searchOpen||!!editor||!!catalogPage||filePage||sample||!!activeSuite
   const blocked=inTool||temporary||folder.busy||savingProject||hasDraft||!session||(hubEnabled&&!hubOverlayActive)
   function openSearch(query='',smartId='') {
@@ -441,7 +447,8 @@ export function Start({ host, language, toggle, workspace, onChange, restoreFocu
   const sampleButton = useRef<HTMLButtonElement>(null)
   const leaves = useRef<HTMLDivElement>(null)
   const origin = useRef<number | 'menu' | null>(null)
-  useEffect(() => {
+  // 画面可交互前完成恢复，避免首页首次挂载的延迟 effect 清掉用户刚选中的入口。
+  useLayoutEffect(() => {
     if (sample || origin.current === null) return
     const target = origin.current === 'menu'
       ? sampleButton.current
@@ -461,6 +468,17 @@ export function Start({ host, language, toggle, workspace, onChange, restoreFocu
     {hubEnabled && workspace && (
       <div style={{ display: hubOverlayActive ? 'none' : 'contents' }}>
         <HubShell
+          launcher={{
+            intro, status: folder.status, busy: folder.busy || savingProject || hasDraft,
+            folder: session ? () => void pickProject(false) : undefined,
+            project: session && organization ? () => void pickProject(false) : undefined,
+            sample: available ? () => { setExample(0); open(0, 'menu') } : undefined,
+            toggle: () => {
+              localStorage.setItem('folderweave.skipIntro', String(intro))
+              setIntro(!intro)
+            },
+          }}
+          onKnowledgeDirty={setKnowledgeDirty}
           host={host}
           workspace={workspace}
           language={language}
@@ -468,6 +486,7 @@ export function Start({ host, language, toggle, workspace, onChange, restoreFocu
           suspended={hubOverlayActive}
           themePrefs={effectiveTheme}
           onThemeChange={handleThemeChange}
+          themePersistence={themePersistence}
           onWorkspaceChange={onChange}
           onToggleLanguage={toggle}
           onExpired={onExpired}

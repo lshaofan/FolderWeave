@@ -178,7 +178,7 @@ afterEach(() => {
   cleanup()
 })
 
-describe('HubShell (Foundation Framework T01–T06)', () => {
+describe('HubShell', () => {
   it('renders persistent sidebar and Workbench without excluded cloud/ad modules', async () => {
     render(<App language="zh" connect={hubHost} />)
 
@@ -187,12 +187,14 @@ describe('HubShell (Foundation Framework T01–T06)', () => {
     expect(screen.getByText('本周待办')).toBeTruthy()
     expect(screen.getByText('最近项目')).toBeTruthy()
 
-    // Strictly verify excluded cloud/ad modules do NOT exist
+    // 不展示云服务和广告入口
     expect(screen.queryByText(/注册登录/)).toBeNull()
     expect(screen.queryByText(/专业版/)).toBeNull()
-    expect(screen.queryByText('通讯录')).toBeNull()
     expect(screen.queryByText('附近同事')).toBeNull()
     expect(screen.queryByText('智能体')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '通讯录' }))
+    expect(await screen.findByText('暂无联系人')).toBeTruthy()
+    expect(screen.queryByText(/注册登录|云端同步|附近同事/)).toBeNull()
   })
 
   it('creates an unbound project without a folder and shows mandatory modules + folder link options', async () => {
@@ -315,4 +317,17 @@ describe('HubShell (Foundation Framework T01–T06)', () => {
       expect(alerts.some((a) => a.textContent?.includes('创建本地备份失败'))).toBe(true)
     })
   })
+})
+
+it('快速开始取消选择留在原工作台，跳过后可从常驻入口再次打开', async () => {
+  const original = invokeMock.getMockImplementation()!
+  invokeMock.mockImplementation(async (cmd, args) => cmd === 'folder_pick' ? null : original(cmd, args))
+  render(<App language="zh" connect={hubHost} />)
+  fireEvent.click(await screen.findByRole('button', { name: '打开文件夹' }))
+  await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('folder_pick', { session: workspaceFixture.session }))
+  fireEvent.click(screen.getByRole('button', { name: '跳过引导' }))
+  expect(screen.queryByRole('button', { name: '打开已有项目' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '开始使用' }))
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '打开文件夹' }))
+  expect(mockState.projects).toHaveLength(0)
 })

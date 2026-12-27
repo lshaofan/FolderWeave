@@ -1,0 +1,111 @@
+.hub-folder-page,
+.hub-page-unread {
+  pointer-events: auto;
+}
+
+.hub-folder-page {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 220px;
+  max-width: 100%;
+  font-size: 12px;
+  color: var(--text);
+  line-height: 1.5;
+}
+
+.hub-page-child {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+
+.hub-folder-page--list {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 6px 20px;
+  border-bottom: 1px solid var(--line);
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+
+.hub-page-summary,
+.hub-page-types,
+.hub-page-filters,
+.hub-page-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 7px;
+}
+
+.hub-page-types,
+.hub-page-summary [role="status"] {
+  color: var(--muted);
+}
+
+.hub-page-incomplete {
+  font-weight: 600;
+}
+
+.hub-page-filters select {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 122px;
+  padding: 3px;
+  height: 26px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font: inherit;
+  text-overflow: ellipsis;
+}
+
+.hub-page-nav {
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+
+.hub-folder-page .hub-icon-btn {
+  width: 24px;
+  height: 24px;
+}
+
+/* 列表滚动时让吸顶表头紧贴滚动容器，避免其上方露出半行内容。 */
+.hub-thumbs-scroll.hub-thumbs-scroll--list {
+  padding-top: 0;
+}
+
+.hub-page-range,
+.hub-page-nav input {
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 2px 5px;
+}
+
+.hub-page-range {
+  cursor: pointer;
+}
+
+.hub-page-range:hover {
+  background: var(--hover);
+}
+
+.hub-page-nav input {
+  width: 65px;
+}
+
+/* 小窗口用浮层保留列表列宽与点击位置，避免预览打开时文件行重排。 */
+@container canvas-workspace (max-width: 940px) {
+  .hub-thumbs-page ~ .hub-preview-drawer {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    max-width: 100%;
+  }
+}

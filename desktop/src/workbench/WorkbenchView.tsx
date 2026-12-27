@@ -1,3 +1,7 @@
+import { StandardReminders } from './library/StandardReminders'
+import { progressBasis } from './ProjectFields'
+import type { SaveNote } from './NoteDrafts'
+import { TodoEntry, todoRow } from './TodoEntry'
 import { useMemo, useState } from 'react'
 import {
   ArrowRight,
@@ -13,8 +17,8 @@ import {
 import {
   computeWorkbenchMetrics,
   isProjectDone,
+  isProjectActive,
   isProjectNeedsAttention,
-  type HubNoteInput,
   type HubProject,
   type HubStage,
   type HubState,
@@ -30,8 +34,13 @@ import {
   parseIsoDate,
 } from './lunarCalendar'
 import { StickyNoteCard } from './NotesPage'
+import { useCalendarDayFocus } from './useCalendarDayFocus'
+import { useLocalToday } from './useLocalToday'
 
 export type WorkbenchViewProps = {
+  session: string
+  openLibrary: (id: string) => void
+  stale: () => void
   state: HubState
   readOnly: boolean
   busy: boolean
@@ -39,11 +48,11 @@ export type WorkbenchViewProps = {
   onNewProject: () => void
   onOpenProject: (projectId: string) => void
   onNavigate: (route: 'projects' | 'todos' | 'notes' | 'todoCalendar', filter?: string) => void
-  onQuickAddTodo: (title: string, projectId: string | null, dueDate: string | null) => Promise<void>
+  onQuickAddTodo: (title: string, projectId: string | null, dueDate: string | null) => Promise<boolean>
   onToggleTodo: (todo: HubTodo) => Promise<void>
-  onUpsertNote: (input: HubNoteInput) => Promise<void>
-  onDeleteNote: (noteId: string) => Promise<void>
-  onNoteToTodo: (noteId: string) => Promise<void>
+  onUpsertNote: SaveNote
+  onDeleteNote: (noteId: string, revision: number) => Promise<void>
+  onNoteToTodo: (noteId: string, revision?: number) => Promise<void>
 }
 
 type TodoTab = 'today' | 'week' | 'all'
@@ -85,6 +94,7 @@ function getDueTone(dueDate: string | null, todayIso: string): 'normal' | 'soon'
 }
 
 export function WorkbenchView({
+  session, openLibrary, stale,
   state,
   readOnly,
   busy,
@@ -99,10 +109,9 @@ export function WorkbenchView({
   onNoteToTodo,
 }: WorkbenchViewProps) {
   const isZh = language === 'zh'
-  const now = useMemo(() => new Date(), [])
-  const todayIso = useMemo(() => formatIsoDate(now), [now])
-  const todayLunar = useMemo(() => getLunarDayInfo(now), [now])
-  const holiday = useMemo(() => getNextHolidayCountdown(now), [now])
+  const { today, todayIso, hour, refreshToday } = useLocalToday()
+  const todayLunar = useMemo(() => getLunarDayInfo(today), [today])
+  const holiday = useMemo(() => getNextHolidayCountdown(today), [today])
   const metrics = useMemo(() => computeWorkbenchMetrics(state, todayIso), [state, todayIso])
   const weekBounds = useMemo(() => getWeekBoundsIso(todayIso), [todayIso])
 
@@ -121,9 +130,10 @@ export function WorkbenchView({
   const [projectTab, setProjectTab] = useState<ProjectTab>('attention')
 
   // Calendar state
-  const [calAnchor, setCalAnchor] = useState<Date>(() => new Date(now.getFullYear(), now.getMonth(), now.getDate()))
+  const [calendarDate, setCalendarDate] = useState<string | null>(null)
   const [calMonthExpanded, setCalMonthExpanded] = useState(false)
-  const [selectedIso, setSelectedIso] = useState<string>(todayIso)
+  const selectedIso = calendarDate ?? todayIso
+  const calAnchor = useMemo(() => parseIsoDate(selectedIso), [selectedIso])
 
   const stageMap = useMemo(() => {
     const map = new Map<string, HubStage>()
@@ -165,7 +175,7 @@ export function WorkbenchView({
     const attention = state.projects.filter(p =>
       isProjectNeedsAttention(p, state.todos, state.prefs.stages, todayIso),
     )
-    const active = state.projects.filter(p => !isProjectDone(p, state.prefs.stages))
+    const active = state.projects.filter(p => isProjectActive(p, state.prefs.stages))
     const recent = state.projects.slice().sort((a, b) => b.updatedAt - a.updatedAt)
     return {
       attentionProjects: attention.slice().sort((a, b) => {
@@ -216,10 +226,11 @@ export function WorkbenchView({
 
   const calendarCells = useMemo(() => {
     if (calMonthExpanded) {
-      return getMonthGrid(calAnchor.getFullYear(), calAnchor.getMonth(), now)
+      return getMonthGrid(calAnchor.getFullYear(), calAnchor.getMonth(), today)
     }
-    return getWeekDays(calAnchor, now)
-  }, [calAnchor, calMonthExpanded, now])
+    return getWeekDays(calAnchor, today)
+  }, [calAnchor, calMonthExpanded, today])
+  const calendarFocus = useCalendarDayFocus(calendarCells, selectedIso, language)
 
   const selectedDayInfo = useMemo(() => {
     const d = parseIsoDate(selectedIso)
@@ -256,36 +267,34 @@ export function WorkbenchView({
     if (!trimmed || readOnly || addingTodo) return
     setAddingTodo(true)
     try {
-      const targetDue = todoTab === 'today' || todoTab === 'week' ? todayIso : null
+      const submittedToday = refreshToday()
+      const targetDue = todoTab === 'today' || todoTab === 'week' ? submittedToday : null
       const targetProject = quickTodoProjectId || null
-      await onQuickAddTodo(trimmed, targetProject, targetDue)
-      setQuickTodoTitle('')
+      if (await onQuickAddTodo(trimmed, targetProject, targetDue)) setQuickTodoTitle('')
     } finally {
       setAddingTodo(false)
     }
   }
 
   const stepCalendar = (delta: number) => {
-    setCalAnchor(prev => {
-      if (calMonthExpanded) {
-        return new Date(prev.getFullYear(), prev.getMonth() + delta, 1)
-      }
-      return new Date(prev.getFullYear(), prev.getMonth(), prev.getDate() + delta * 7)
-    })
+    const next = calMonthExpanded
+      ? new Date(calAnchor.getFullYear(), calAnchor.getMonth() + delta, 1)
+      : new Date(calAnchor.getFullYear(), calAnchor.getMonth(), calAnchor.getDate() + delta * 7)
+    setCalendarDate(formatIsoDate(next))
   }
 
   const jumpCalendarToday = () => {
-    setCalAnchor(new Date(now.getFullYear(), now.getMonth(), now.getDate()))
-    setSelectedIso(todayIso)
+    refreshToday()
+    setCalendarDate(null)
   }
 
   // Greeting date line
   const dateSubtitle = useMemo(() => {
-    const mm = String(now.getMonth() + 1).padStart(2, '0')
-    const dd = String(now.getDate()).padStart(2, '0')
-    const weekday = FULL_WEEKDAY_ZH[now.getDay()] ?? ''
+    const mm = String(today.getMonth() + 1).padStart(2, '0')
+    const dd = String(today.getDate()).padStart(2, '0')
+    const weekday = FULL_WEEKDAY_ZH[today.getDay()] ?? ''
     if (!isZh) {
-      const enDate = now.toLocaleDateString('en-US', {
+      const enDate = today.toLocaleDateString('en-US', {
         weekday: 'short',
         month: 'short',
         day: 'numeric',
@@ -294,7 +303,7 @@ export function WorkbenchView({
     }
     const base = `${mm}月${dd}日 ${weekday} · 农历${todayLunar.lunarFull}`
     return todayLunar.solarTerm ? `${base} · ${todayLunar.solarTerm}` : base
-  }, [isZh, now, todayLunar])
+  }, [isZh, today, todayLunar])
 
   // Stage bar chart max
   const maxStageCount = useMemo(
@@ -311,12 +320,12 @@ export function WorkbenchView({
   const overdueArc = weekTotal > 0 ? (metrics.weekOverdue / weekTotal) * donutCircumference : 0
 
   return (
-    <section className="hub-page" aria-label={isZh ? '工作台' : 'Workbench'}>
+    <section data-search-dirty={!!quickTodoTitle} className="hub-page" aria-label={isZh ? '工作台' : 'Workbench'}>
       {/* 顶部问候与快捷操作 */}
       <header className="hub-topbar">
         <div className="hub-topbar-left">
           <div className="hub-topbar-title-row">
-            <h1 className="hub-title">{getGreeting(now.getHours(), language)}</h1>
+            <h1 className="hub-title">{getGreeting(hour, language)}</h1>
             <span className="hub-subtitle">{dateSubtitle}</span>
           </div>
         </div>
@@ -360,6 +369,9 @@ export function WorkbenchView({
           </button>
         </div>
       </header>
+
+      {state.libraryItems.some(item => item.expiryDate || item.validity === 'superseded' || item.validity === 'obsolete') &&
+        <StandardReminders key={state.revision} state={state} session={session} open={openLibrary} zh={isZh} stale={stale} />}
 
       {/* 三张核心 KPI 卡片 */}
       <div className="hub-kpi-grid">
@@ -596,7 +608,7 @@ export function WorkbenchView({
                     const linkedProj = todo.projectId ? projectMap.get(todo.projectId) : undefined
                     const overdue = todo.dueDate !== null && todo.dueDate < todayIso
                     return (
-                      <div key={todo.id} className="hub-todo-row">
+                      <div key={todo.id} {...todoRow(todo.id)} className="hub-todo-row">
                         <button
                           type="button"
                           role="checkbox"
@@ -611,6 +623,7 @@ export function WorkbenchView({
                         <span className={`hub-todo-title${todo.completed ? ' hub-todo-title--done' : ''}`}>
                           {todo.title}
                         </span>
+                        <TodoEntry todo={todo} zh={isZh} />
                         <div className="hub-todo-meta">
                           {linkedProj && (
                             <button
@@ -746,7 +759,7 @@ export function WorkbenchView({
                         <div className="hub-proj-name-cell">
                           <span
                             className="hub-stage-ring"
-                            style={{ borderColor: stage?.color ?? 'var(--accent)' }}
+                            style={{ borderColor: project.color ?? stage?.color ?? 'var(--accent)' }}
                             aria-hidden="true"
                           />
                           <div className="hub-proj-name-text">
@@ -773,11 +786,11 @@ export function WorkbenchView({
                               className="hub-progress-fill"
                               style={{
                                 width: `${Math.min(100, Math.max(0, project.progress))}%`,
-                                backgroundColor: stage?.color ?? 'var(--accent)',
+                                backgroundColor: project.color ?? stage?.color ?? 'var(--accent)',
                               }}
                             />
                           </div>
-                          <span className="hub-progress-pct">{project.progress}%</span>
+                          <span className="hub-progress-pct" title={progressBasis(project, isZh)}>{project.progress}%</span>
                         </div>
                       </button>
                     )
@@ -847,7 +860,7 @@ export function WorkbenchView({
                 ))}
               </div>
 
-              <div className="hub-cal-grid">
+              <div className="hub-cal-grid" ref={calendarFocus.gridRef} role="group" aria-label={isZh ? '选择日期' : 'Choose a date'}>
                 {calendarCells.map(cell => {
                   const hasEvent = (eventCountByIso.get(cell.iso) ?? 0) > 0
                   const isSelected = cell.iso === selectedIso
@@ -866,8 +879,8 @@ export function WorkbenchView({
                       key={cell.iso}
                       type="button"
                       className={classes}
-                      aria-pressed={isSelected}
-                      onClick={() => setSelectedIso(cell.iso)}
+                      {...calendarFocus.dayProps(cell)}
+                      onClick={() => setCalendarDate(cell.iso)}
                     >
                       <span className="hub-cal-day">{cell.day}</span>
                       <span
@@ -890,7 +903,7 @@ export function WorkbenchView({
                   {selectedDayInfo.lunar.solarTerm ? ` · ${selectedDayInfo.lunar.solarTerm}` : ''}
                   {isZh
                     ? ` · ${selectedDayInfo.dayItems.length} 项日程`
-                    : ` · ${selectedDayInfo.dayItems.length} items`}
+                    : ` · ${selectedDayInfo.dayItems.length} item${selectedDayInfo.dayItems.length === 1 ? '' : 's'}`}
                 </span>
                 <button
                   type="button"
@@ -907,6 +920,8 @@ export function WorkbenchView({
                   {selectedDayInfo.dayItems.slice(0, 3).map(item => (
                     <button
                       key={item.id}
+                      data-todo-row={item.kind==='todo' ? item.id.slice(2) : undefined}
+                      data-todo-open={item.kind==='todo' ? '' : undefined}
                       type="button"
                       className="hub-upcoming-item"
                       onClick={() => {
@@ -944,6 +959,8 @@ export function WorkbenchView({
                     {metrics.upcomingEvents.slice(0, 5).map(ev => (
                       <button
                         key={ev.id}
+                        data-todo-row={ev.kind==='todo' ? ev.id.slice('todo:'.length) : undefined}
+                        data-todo-open={ev.kind==='todo' ? '' : undefined}
                         type="button"
                         className="hub-upcoming-item"
                         onClick={() => {

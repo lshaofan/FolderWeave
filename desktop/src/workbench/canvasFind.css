@@ -1,0 +1,56 @@
+.hub-canvas-find {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+}
+.hub-canvas-find .hub-input { flex: 1 1 130px; width: 0; min-width: 90px; max-width: 320px; height: 30px; }
+.hub-canvas-find .hub-icon-btn { flex: none; }
+.hub-find-label { flex: 1 1 80px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); }
+.hub-find-file { display: flex; color: var(--text); user-select: text; }
+.hub-find-file > span { min-width: 0; text-overflow: ellipsis; overflow: hidden; }
+.hub-find-file > span + span { flex: none; max-width: 60%; }
+.hub-find-count { padding: 0 4px; font-variant-numeric: tabular-nums; }
+.hub-pcanvas-viewport [data-canvas-node-key][data-find-current] {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+  z-index: 3;
+}
+.hub-relation-wires [data-find-current] > rect {
+  stroke: var(--accent);
+  stroke-width: 3px;
+  stroke-opacity: 1;
+}
+.hub-relation-wires [data-find-current] > text { font-weight: 700; }
+.hub-pcanvas-viewport .hub-find-topic { display: block; margin: 8px; overflow-wrap: anywhere; }
+
+/* 窄窗口为画布让出一行。视图图标保留原标签供读屏和键盘定位。 */
+.hub-pcanvas-page > .hub-topbar .hub-canvas-actions { gap: 8px; }
+.hub-pcanvas-workspace { container: canvas-workspace / inline-size; }
+@media (max-width: 840px) {
+  .hub-pcanvas-page > .hub-topbar .hub-canvas-actions { gap: 4px; }
+  .hub-pcanvas-page > .hub-topbar .hub-seg > button:not(.hub-seg-active) > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+@container canvas-workspace (min-width: 440px) and (max-width: 780px) {
+  .hub-pcanvas-stage .hub-pcanvas-links-bar {
+    left: 254px;
+    bottom: 14px;
+    max-width: calc(100% - 268px);
+    max-height: none;
+    flex-wrap: nowrap;
+    padding: 4px 6px;
+  }
+  .hub-pcanvas-links-bar > button { flex: none; }
+}

@@ -15,3 +15,11 @@ export function navigateList(e: KeyboardEvent<HTMLElement>, selector = 'button')
     items[target]?.focus()
   }
 }
+
+// 每次按键重新取可用控件。提交中按钮会禁用，保存重试也可能动态出现。
+export function dialogTabStops(panel: HTMLElement) {
+  return [...panel.querySelectorAll<HTMLElement>(
+    'button, input, select, textarea',
+  )].filter(element => element.tabIndex >= 0 && !element.matches(':disabled') && !element.closest('[hidden], [inert]') &&
+    !(element instanceof HTMLInputElement && element.type === 'hidden'))
+}

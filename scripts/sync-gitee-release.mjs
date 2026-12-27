@@ -20,12 +20,14 @@ export function buildGiteeReleaseNotesWithMirrors({
   const cnbReleaseUrl = `https://cnb.cool/${cnbRepo}/-/releases/tag/${encodeURIComponent(tag)}`;
   const githubReleaseUrl = `https://github.com/${githubRepo}/releases/tag/${encodeURIComponent(tag)}`;
   const mirrorHeader = [
-    "## 安装包直链下载（免验证码）",
+    "## 安装包下载",
     "",
-    `- **国内高速直链（CNB 镜像，推荐）**：${cnbReleaseUrl}`,
+    `- **国内下载（CNB 镜像）**：${cnbReleaseUrl}`,
     `- **国际官方源（GitHub Releases）**：${githubReleaseUrl}`,
     "",
-    "> 说明：Gitee 仅作为国内源码镜像与版本公告页；三端安装包统一托管于 CNB（国内免验证直链）与 GitHub Releases。",
+    tag === "v0.2.0-beta.1"
+      ? "> 此测试版仅适用于 Apple 芯片 Mac。Gitee 提供源码和公告。"
+      : "> Gitee 提供源码和公告。安装包以对应版本的 CNB 与 GitHub Releases 附件为准。",
     "",
     "---",
     "",
@@ -48,7 +50,7 @@ export function buildGiteeReleasePayload({ tag, title, body, prerelease, targetC
       tag,
       body: body || `织档 ${tag} 国内镜像发行版（自动同步自 GitHub Releases）。`,
     }),
-    prerelease: Boolean(prerelease),
+    prerelease: tag === "v0.2.0-beta.1" || Boolean(prerelease),
     target_commitish: targetCommitish || "main",
   };
 }
@@ -79,9 +81,10 @@ async function ensureRelease({ owner, repo, token, payload }) {
     if (!updated.ok) {
       throw new Error(`更新 Gitee Release 失败 (${updated.status})：${updated.text.slice(0, 300)}`);
     }
-    return updated.json;
+    return { action: "updated", id: releaseId };
   }
 
+  if (existing.status !== 404) throw new Error("无法核实 Gitee 标签 " + existing.status);
   const createUrl = `${API_BASE}/repos/${owner}/${repo}/releases`;
   const created = await giteeRequest(createUrl, {
     method: "POST",
@@ -91,19 +94,20 @@ async function ensureRelease({ owner, repo, token, payload }) {
   if (!created.ok || !created.json?.id) {
     throw new Error(`创建 Gitee Release 失败 (${created.status})：${created.text.slice(0, 300)}`);
   }
-  return created.json;
+  return { action: "created", id: created.json.id };
 }
 
 async function listAttachFiles({ owner, repo, token, releaseId }) {
   const url = `${API_BASE}/repos/${owner}/${repo}/releases/${releaseId}/attach_files?access_token=${encodeURIComponent(token)}&per_page=100`;
   const res = await giteeRequest(url);
-  if (!res.ok || !Array.isArray(res.json)) return [];
+  if (!res.ok || !Array.isArray(res.json)) throw new Error("无法读取附件列表");
   return res.json;
 }
 
 async function deleteAttachFile({ owner, repo, token, releaseId, attachFileId }) {
   const url = `${API_BASE}/repos/${owner}/${repo}/releases/${releaseId}/attach_files/${attachFileId}?access_token=${encodeURIComponent(token)}`;
-  await giteeRequest(url, { method: "DELETE" });
+  const response = await giteeRequest(url, { method: "DELETE" });
+  if (!response.ok) throw new Error("无法替换已有附件");
 }
 
 async function uploadAttachFile({ owner, repo, token, releaseId, filePath }) {
@@ -170,28 +174,23 @@ async function main() {
   const notesPath = process.env.RELEASE_NOTES_FILE?.trim();
   const body = notesPath ? readFileSync(notesPath, "utf8") : (process.env.RELEASE_BODY ?? "");
 
+  const result = await syncGiteeRelease({ owner, repo, token, tag, name: title, body, prerelease, targetCommitish,
+    assetsDir: syncAttachments ? assetsDirArg : undefined, syncAttachments });
+  console.log("Gitee " + result.action + " " + tag + "，同步附件 " + result.uploadedAssets.length + " 个");
+}
+
+export async function syncGiteeRelease({ owner, repo, token, tag, name: title, body, prerelease, targetCommitish,
+  assetsDir, syncAttachments = false, upload = uploadAttachFile }) {
+  if (!token) throw new Error("缺少 GITEE_TOKEN");
   const payload = buildGiteeReleasePayload({ tag, title, body, prerelease, targetCommitish });
-  const release = await ensureRelease({ owner, repo, token, payload });
-  const releaseId = release.id;
-  console.log(`Gitee Release 已就绪：https://gitee.com/${owner}/${repo}/releases/tag/${tag} (id=${releaseId})`);
-
-  if (!syncAttachments) {
-    console.log("已按默认策略跳过 Gitee 二进制附件上传（安装包直链托管于 CNB 与 GitHub Releases）。");
-    return;
-  }
-
-  if (!assetsDirArg) {
-    throw new Error("启用 GITEE_SYNC_ATTACHMENTS=true 时需传入安装包目录参数");
-  }
-  const assetsDir = resolve(assetsDirArg);
-  const files = readdirSync(assetsDir)
-    .filter((name) => !name.startsWith("."))
-    .sort()
-    .map((name) => join(assetsDir, name));
-  if (files.length === 0) {
-    throw new Error(`未在目录 ${assetsDir} 中找到可上传的安装包文件。`);
-  }
-
+  if (syncAttachments && !assetsDir) throw new Error("缺少安装包目录");
+  const files = syncAttachments ? readdirSync(assetsDir, { withFileTypes: true })
+    .filter(entry => entry.isFile() && !entry.name.startsWith("."))
+    .map(entry => join(assetsDir, entry.name)).sort() : [];
+  if (syncAttachments && !files.length) throw new Error("无可上传附件");
+  const { id: releaseId, action } = await ensureRelease({ owner, repo, token, payload });
+  const result = { releaseId, action, uploadedAssets: [], replacedAssets: [] };
+  if (!syncAttachments) return result;
   const existingFiles = await listAttachFiles({ owner, repo, token, releaseId });
   const existingByName = new Map(existingFiles.map((item) => [item.name, item.id]));
 
@@ -205,10 +204,12 @@ async function main() {
         releaseId,
         attachFileId: existingByName.get(fileName),
       });
+      result.replacedAssets.push(fileName);
     }
-    const uploaded = await uploadAttachFile({ owner, repo, token, releaseId, filePath });
-    console.log(`已上传附件：${fileName} -> ${uploaded?.browser_download_url ?? "ok"}`);
+    await upload({ owner, repo, token, releaseId, filePath });
+    result.uploadedAssets.push(fileName);
   }
+  return result;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

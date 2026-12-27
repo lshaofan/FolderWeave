@@ -478,6 +478,8 @@ fn map_wire_anchor_to_core(anchor: &WireAnnotationAnchor) -> Result<SourceAnchor
                 return Err(ProjectError::InvalidMetadata.into());
             }
             SourceAnchor::CadCoordLayer {
+                space: Some(space.clone()),
+                hidden_layers: None,
                 layer: layer.clone(),
                 x: *x,
                 y: *y,

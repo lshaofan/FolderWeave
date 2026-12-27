@@ -15,6 +15,33 @@ use std::{
 };
 use uuid::Uuid;
 
+/// 有界展开单个 zlib 数据流，尾部仅允许文档格式的空白分隔。
+pub fn bounded_zlib(data: &[u8], limit: usize) -> Option<Vec<u8>> {
+    use flate2::{Decompress, FlushDecompress, Status};
+    let mut decoder = Decompress::new(true);
+    let mut buf = [0u8; 16384];
+    let mut output = Vec::new();
+    loop {
+        let start = decoder.total_in() as usize;
+        let status = decoder
+            .decompress(&data[start..], &mut buf, FlushDecompress::None)
+            .ok()?;
+        let used = decoder.total_in() as usize;
+        let count = decoder.total_out() as usize;
+        if count > limit || (used == start && count == output.len() && status != Status::StreamEnd)
+        {
+            return None;
+        }
+        output.extend_from_slice(&buf[..count - output.len()]);
+        if status == Status::StreamEnd {
+            return data[used..]
+                .iter()
+                .all(u8::is_ascii_whitespace)
+                .then_some(output);
+        }
+    }
+}
+
 const SIG_LOCAL_FILE_HEADER: u32 = 0x0403_4b50;
 const SIG_CENTRAL_DIR_HEADER: u32 = 0x0201_4b50;
 const SIG_END_OF_CENTRAL_DIR: u32 = 0x0605_4b50;
@@ -432,6 +459,37 @@ fn decompress_checked(
         return Err(ProjectError::InvalidProject);
     }
     Ok(decompressed)
+}
+
+/// 内存中的有界只读检查，不解包到文件系统。所有嵌套层共享同一剩余条数和字节数。
+pub fn inspect_zip_members(
+    bytes: &[u8],
+    budget: &mut ArchiveLimits,
+    mut accept: impl FnMut(&str, &[u8], &mut ArchiveLimits) -> bool,
+) -> Result<bool, ProjectError> {
+    let entries = parse_central_directory(bytes, budget.max_entries)?;
+    budget.max_entries = budget
+        .max_entries
+        .checked_sub(entries.len())
+        .ok_or(ProjectError::CatalogLimit)?;
+    let mut seen = HashSet::new();
+    for item in entries {
+        let entry = &item.entry;
+        validate_entry_path(&entry.name, entry.is_dir, budget.max_depth)?;
+        if entry.encrypted
+            || !seen.insert(entry.name.clone())
+            || ((item.external_attr >> 16) & UNIX_FILE_TYPE_MASK) == UNIX_FILE_TYPE_SYMLINK
+        {
+            return Err(ProjectError::InvalidProject);
+        }
+        let payload = read_local_payload(bytes, &item)?;
+        let data = decompress_checked(payload, entry, budget.max_total_bytes, budget)?;
+        budget.max_total_bytes -= data.len() as u64;
+        if !accept(&entry.name, &data, budget) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 fn ensure_safe_directory(dest_dir: &Path, dir_segments: &[&str]) -> Result<PathBuf, ProjectError> {

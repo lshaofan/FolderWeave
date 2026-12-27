@@ -52,28 +52,32 @@ function extractErrorMessage(err: unknown, language: 'zh' | 'en'): string {
 }
 
 // ============================================================================
-// 1. 新建项目弹窗（无项目模板按钮）
+// 1. 新建项目页
 // ============================================================================
 
-export type NewProjectModalProps = {
+export type NewProjectPageProps = {
+  previewing: boolean
   open: boolean
   stages: HubStage[]
   projectTypes: HubProjectType[]
   busy?: boolean
   language?: 'zh' | 'en'
   onClose: () => void
+  onTemplate?: () => void
   onSubmit: (input: HubProjectCreateInput) => Promise<void>
 }
 
-export function NewProjectModal({
+export function NewProjectPage({
+  previewing,
   open,
   stages,
   projectTypes,
   busy = false,
   language = 'zh',
   onClose,
+  onTemplate,
   onSubmit,
-}: NewProjectModalProps) {
+}: NewProjectPageProps) {
   const isZh = language === 'zh'
   const titleId = useId()
   const nameInputRef = useRef<HTMLInputElement | null>(null)
@@ -85,6 +89,7 @@ export function NewProjectModal({
   const [name, setName] = useState('')
   const [notes, setNotes] = useState('')
   const [department, setDepartment] = useState('')
+  const [location, setLocation] = useState('')
   const [code, setCode] = useState('')
   const [projectType, setProjectType] = useState(defaultTypeName)
   const [stageId, setStageId] = useState(defaultStageId)
@@ -104,6 +109,7 @@ export function NewProjectModal({
     setName('')
     setNotes('')
     setDepartment('')
+    setLocation('')
     setCode('')
     setProjectType(projectTypes[0]?.name ?? '日常工作')
     setStageId(stages[0]?.id ?? 'stage-plan')
@@ -114,27 +120,16 @@ export function NewProjectModal({
     setSubmitting(false)
   }, [open, projectTypes, stages])
 
+  const templateButton = useRef<HTMLButtonElement>(null)
+  const returning = useRef(false)
   useEffect(() => {
-    if (!open) return
-    const raf = window.requestAnimationFrame(() => {
-      nameInputRef.current?.focus()
-    })
-    return () => window.cancelAnimationFrame(raf)
-  }, [open])
+    if (!open) { returning.current = false; return }
+    if (previewing) { returning.current = true; return }
+    const target = returning.current ? templateButton : nameInputRef
+    target.current?.focus()
+  }, [open, previewing])
 
-  useEffect(() => {
-    if (!open) return
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !submitting) {
-        e.preventDefault()
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', handleKey)
-    return () => window.removeEventListener('keydown', handleKey)
-  }, [open, onClose, submitting])
-
-  if (!open) return null
+  if (!open || previewing) return null
 
   const handleSubmit = async () => {
     const trimmedName = name.trim()
@@ -151,6 +146,7 @@ export function NewProjectModal({
         name: trimmedName,
         notes: notes.trim(),
         department: department.trim(),
+        ...(location.trim() && { location: location.trim() }),
         code: code.trim(),
         projectType,
         stageId,
@@ -168,19 +164,14 @@ export function NewProjectModal({
   }
 
   return (
-    <div
-      className="hub-modal-backdrop"
-      role="presentation"
-      onMouseDown={e => {
-        if (e.target === e.currentTarget && !submitting) onClose()
-      }}
-    >
-      <div
-        className="hub-modal"
-        role="dialog"
-        aria-modal="true"
+    <main className="hub-main-frame hub-create-page">
+      <div className="hub-modal" role="region"
         aria-labelledby={titleId}
         onKeyDown={e => {
+          if (e.key === 'Escape' && !submitting && !busy && !e.nativeEvent.isComposing) {
+            e.preventDefault()
+            onClose()
+          }
           if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
             e.preventDefault()
             void handleSubmit()
@@ -250,6 +241,12 @@ export function NewProjectModal({
             </label>
           </div>
 
+          <label className="hub-field-label">
+            <span>{isZh ? '地点' : 'Location'}</span>
+            <input className="hub-input" value={location} maxLength={512} disabled={submitting || busy}
+              placeholder={isZh ? '省 / 市 / 区县' : 'Province / City / District'}
+              onChange={e => setLocation(e.target.value)} />
+          </label>
           <div className="hub-pill-row">
             <label className="hub-pill-control" title={isZh ? '项目类型' : 'Project type'}>
               <Tag size={13} />
@@ -286,9 +283,9 @@ export function NewProjectModal({
               </select>
             </label>
 
-            <label className="hub-pill-control" title={isZh ? '负责人' : 'Owner'}>
+            <label className="hub-pill-control" title={isZh ? '按姓名记录成员角色。可在项目列表中另选通讯录负责人。' : 'Records a member role by name. Select the project owner from Contacts in the project list.'}>
               <User size={13} />
-              <span>{isZh ? '负责人' : 'Owner'}</span>
+              <span>{isZh ? '负责成员' : 'Lead member'}</span>
               <input
                 type="text"
                 value={ownerName}
@@ -331,6 +328,10 @@ export function NewProjectModal({
         </div>
 
         <footer className="hub-modal-footer">
+          {onTemplate && <button ref={templateButton} type="button" className="hub-btn hub-btn--ghost" style={{ marginInlineEnd: 'auto' }}
+            disabled={submitting || busy} onClick={onTemplate}>
+            {isZh ? '从模板新建' : 'Create from template'}
+          </button>}
           <button
             type="button"
             className="hub-btn"
@@ -353,7 +354,7 @@ export function NewProjectModal({
           </button>
         </footer>
       </div>
-    </div>
+    </main>
   )
 }
 

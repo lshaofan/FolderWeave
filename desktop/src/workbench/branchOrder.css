@@ -1,0 +1,42 @@
+.hub-order > header small, .hub-order-status, .hub-order-row time {
+  color: var(--muted);
+  font-size: 12px;
+}
+.hub-order-tools, .hub-order-status, .hub-order-list, .hub-order > footer {
+  padding-inline: max(16px, calc((100% - 800px) / 2));
+}
+.hub-order-tools, .hub-order-row, .hub-order label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.hub-order-tools {
+  padding-block: 12px 8px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.hub-order-tools [aria-pressed=true] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--selected);
+}
+.hub-order label { font-size: 13px; min-height: 28px; cursor: pointer; }
+.hub-order input[type=checkbox] { accent-color: var(--accent); }
+.hub-order-status { padding-bottom: 8px; }
+.hub-order-status [role=alert] { color: var(--danger); }
+.hub-order-list { flex: 1; overflow: auto; list-style: none; margin: 0; border-top: 1px solid var(--line); }
+.hub-order-list li { padding-block: 6px; border-bottom: 1px solid var(--line); }
+.hub-order-list [data-drop=before] { box-shadow: inset 0 2px var(--accent); }
+.hub-order-list [data-drop=after] { box-shadow: inset 0 -2px var(--accent); }
+.hub-order-list .hub-input { display: block; width: 100%; box-sizing: border-box; font-size: 13px; margin-bottom: 4px; }
+.hub-order-row { min-height: 32px; font-size: 13px; }
+.hub-order-row bdi { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.hub-order-row time { text-align: right; max-width: 35%; }
+.hub-order-row .hub-icon-btn { flex: none; width: 28px; height: 28px; }
+.hub-order-row [data-grip] { cursor: grab; }
+.hub-order-row [data-grip]:active { cursor: grabbing; }
+.hub-order > footer { justify-content: center; font-size: 13px; border-top: 1px solid var(--line); padding-block: 8px; }
+.hub-order-reason { display: inline-flex; vertical-align: middle; color: var(--accent); flex: none; }
+.hub-order-path { max-width: min(36vw, 360px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; }
+.hub-order-list li small { overflow-wrap: anywhere; color: var(--muted); }
+.hub-order-tools .hub-btn { min-height: 32px; }

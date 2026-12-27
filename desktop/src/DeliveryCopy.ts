@@ -276,7 +276,7 @@ export const deliveryCopy: Record<DeliveryLanguage, DeliveryWords> = {
       importBlockedAlert: '当前交换包未满足安全前置条件，已阻止导入。',
       importSuccess: (pkgId) => `已完成离线包 ${pkgId} 导入，冲突项按“保留双方”处理，重复导入将自动幂等跳过。`,
       importIdempotentBadge: '该包已按 packageId 幂等应用',
-      deliveryTitle: '交付中心预检',
+      deliveryTitle: '交付预检演练',
       recipientLabel: '交付接收方',
       recipientPlaceholder: '输入接收单位或审查组名称',
       outputModeLabel: '交付输出形态',
@@ -290,11 +290,11 @@ export const deliveryCopy: Record<DeliveryLanguage, DeliveryWords> = {
       missingBytesLabel: '缺失字节原件数量',
       missingFinalsCount: (count) => `缺失定稿：${count}`,
       duplicatesCount: (count) => `重名冲突：${count}`,
-      preflightPassBadge: '预检通过，可生成本地交付包',
+      preflightPassBadge: '演练预检通过，未生成文件',
       preflightBlockedAlert: '交付预检未通过：存在私密/撤权来源、缺失定稿或接收方为空，已阻止生成。',
       missingBytesWarning: '存在缺失字节的条目：生成清单不会宣称“可完整复现”。',
-      runDeliveryAction: '生成本地交付包',
-      deliverySuccess: (recipient, mode) => `已为「${recipient}」生成本地交付包（${mode}），未执行任何自动外发。`,
+      runDeliveryAction: '演练交付预检',
+      deliverySuccess: (recipient, mode) => `「${recipient}」预检演练完成（${mode}）。未生成交付包，未执行任何自动外发。请在项目中右键选择“打包交付”。`,
       reportTitle: '周期汇总与报表导出',
       periodLabel: '统计周期',
       periods: {
@@ -492,7 +492,7 @@ export const deliveryCopy: Record<DeliveryLanguage, DeliveryWords> = {
       importSuccess: (pkgId) =>
         `Imported package ${pkgId} with keep-both conflict preservation; duplicate imports are idempotent.`,
       importIdempotentBadge: 'Applied idempotently by packageId',
-      deliveryTitle: 'Delivery Center Preflight',
+      deliveryTitle: 'Delivery preflight rehearsal',
       recipientLabel: 'Delivery recipient',
       recipientPlaceholder: 'Enter recipient organization or review board',
       outputModeLabel: 'Output mode',
@@ -506,14 +506,14 @@ export const deliveryCopy: Record<DeliveryLanguage, DeliveryWords> = {
       missingBytesLabel: 'Missing-byte originals',
       missingFinalsCount: (count) => `Missing finals: ${count}`,
       duplicatesCount: (count) => `Duplicates: ${count}`,
-      preflightPassBadge: 'Preflight passed — ready to generate locally',
+      preflightPassBadge: 'Rehearsal passed. No files created.',
       preflightBlockedAlert:
         'Delivery preflight blocked: resolve private/revoked sources, missing finals, or empty recipient first.',
       missingBytesWarning:
         'Items with missing bytes detected: manifest will never claim full reproducibility.',
-      runDeliveryAction: 'Generate local delivery package',
+      runDeliveryAction: 'Rehearse delivery preflight',
       deliverySuccess: (recipient, mode) =>
-        `Generated local delivery package for "${recipient}" (${mode}) with zero auto-send.`,
+        `Preflight rehearsal for "${recipient}" (${mode}) complete. No package created or sent. Use Package delivery in the project menu.`,
       reportTitle: 'Period Reports & Export',
       periodLabel: 'Report period',
       periods: {

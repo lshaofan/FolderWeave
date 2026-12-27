@@ -56,7 +56,11 @@ pub struct CadBounds {
 
 /// 支持的二维 DXF 实体类型。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum CadEntity {
     Line {
         layer: String,
@@ -75,7 +79,9 @@ pub enum CadEntity {
         space: CadSpace,
         center: CadPoint,
         radius: f64,
+        #[serde(alias = "start_angle_deg")]
         start_angle_deg: f64,
+        #[serde(alias = "end_angle_deg")]
         end_angle_deg: f64,
     },
     Text {
@@ -84,6 +90,7 @@ pub enum CadEntity {
         position: CadPoint,
         height: f64,
         content: String,
+        #[serde(alias = "is_mtext")]
         is_mtext: bool,
     },
 }
@@ -238,10 +245,24 @@ impl CadDocument {
                     expand(center.x + radius, center.y + radius);
                 }
                 CadEntity::Text {
-                    position, height, ..
+                    position,
+                    height,
+                    content,
+                    ..
                 } => {
-                    expand(position.x, position.y);
-                    expand(position.x + height.max(1.0), position.y + height.max(1.0));
+                    // 与前端使用同一多行包络，不依赖系统字体是否可用。
+                    let h = height.max(1.0);
+                    let mut width = 1;
+                    let mut lines = 0;
+                    for line in content.split('\n') {
+                        width = width.max(line.chars().count());
+                        lines += 1;
+                    }
+                    expand(
+                        position.x,
+                        position.y - h * (0.4 + 1.2 * f64::from(lines - 1)),
+                    );
+                    expand(position.x + 2. * h * width as f64, position.y + 1.3 * h);
                 }
             }
         }
@@ -394,14 +415,23 @@ impl CadDocument {
                     ..
                 } => {
                     let ty = map_y(position.y);
-                    let font_size = height.max(1.5);
+                    let font_size = height.max(1.);
                     svg.push_str(&format!(
-                        "    <text data-layer=\"{}\" x=\"{:.3}\" y=\"{:.3}\" fill=\"{fg_color}\" stroke=\"none\" font-size=\"{font_size:.3}\" font-family=\"sans-serif\">{}</text>\n",
-                        escape_svg_attr(layer),
-                        position.x,
-                        ty,
-                        escape_svg_text(content)
-                    ));
+                        r#"    <text data-layer="{}" x="{:.3}" y="{ty:.3}" fill="{fg_color}" stroke="none" font-size="{font_size:.3}" font-family="sans-serif">"#,
+                        escape_svg_attr(layer),position.x));
+                    for (idx, line) in content.split('\n').enumerate() {
+                        if idx == 0 {
+                            svg.push_str(&escape_svg_text(line));
+                        } else {
+                            svg.push_str(&format!(
+                                r#"<tspan x="{:.3}" y="{:.3}">{}</tspan>"#,
+                                position.x,
+                                ty + idx as f64 * 1.2 * font_size,
+                                escape_svg_text(line)
+                            ));
+                        }
+                    }
+                    svg.push_str("</text>\n");
                 }
             }
         }
@@ -426,7 +456,7 @@ impl CadDocument {
     }
 }
 
-/// 真实解析 ASCII DXF 文本（支持 `TABLES/LAYER` 与 `ENTITIES` 段中的 `LINE`、`CIRCLE`、`ARC`、`TEXT`、`MTEXT`）。
+/// 真实解析 ASCII DXF 文本（支持 `TABLES/LAYER` 与 `ENTITIES` 段中的 `LINE`、直边 `LWPOLYLINE`、`CIRCLE`、`ARC`、`TEXT`、`MTEXT`）。
 pub fn parse_dxf(text: &str) -> Result<CadDocument, PreviewFormatError> {
     let trimmed = text.trim();
     if trimmed.is_empty() {
@@ -480,6 +510,7 @@ pub fn parse_dxf(text: &str) -> Result<CadDocument, PreviewFormatError> {
     let mut layer_index: HashMap<String, usize> = HashMap::new();
     let mut entities: Vec<CadEntity> = Vec::new();
     let mut saw_entities_section = false;
+    let mut paper_layout = None;
 
     let mut i = 0usize;
     while i < pairs.len() {
@@ -522,6 +553,7 @@ pub fn parse_dxf(text: &str) -> Result<CadDocument, PreviewFormatError> {
                     &mut layers,
                     &mut layer_index,
                     &mut entities,
+                    &mut paper_layout,
                 )?;
             }
             continue;
@@ -536,6 +568,17 @@ pub fn parse_dxf(text: &str) -> Result<CadDocument, PreviewFormatError> {
         });
     }
 
+    if layers.iter().any(|l| {
+        l.name.trim().is_empty()
+            || l.name.chars().count() > 128
+            || l.name.chars().any(char::is_control)
+    }) {
+        return Err(PreviewFormatError::InvalidSyntax {
+            format: "dxf".to_owned(),
+            line: None,
+            reason: "invalid layer name".to_owned(),
+        });
+    }
     Ok(CadDocument {
         format: "dxf".to_string(),
         active_space: CadSpace::Model,
@@ -612,6 +655,7 @@ fn parse_dxf_entities_section(
     layers: &mut Vec<CadLayerState>,
     layer_index: &mut HashMap<String, usize>,
     entities: &mut Vec<CadEntity>,
+    paper_layout: &mut Option<String>,
 ) -> Result<(), PreviewFormatError> {
     let mut i = 0usize;
     while i < pairs.len() {
@@ -628,8 +672,46 @@ fn parse_dxf_entities_section(
         }
         let body = &pairs[start..i];
 
+        let unsupported = || PreviewFormatError::UnsupportedFormat {
+            format: "dxf".into(),
+            reason: "multiple paper layouts or unsupported entity".into(),
+        };
+        // 不可见实体不进入图元、文字、边界或图层推导，不允许切图层后复现。
+        if body
+            .iter()
+            .any(|(key, value, _)| *key == 60 && value.trim() == "1")
+        {
+            continue;
+        }
+        if body
+            .iter()
+            .any(|(key, value, _)| *key == 60 && value.trim() != "0")
+        {
+            return Err(unsupported());
+        }
+        // 缺坐标的实体不得用默认零点拼出可测量的图形。
+        let required: &[i32] = match entity_type.as_str() {
+            "LINE" => &[10, 20, 11, 21],
+            "ARC" => &[10, 20, 40, 50, 51],
+            "CIRCLE" => &[10, 20, 40],
+            "TEXT" | "MTEXT" => &[10, 20],
+            "LWPOLYLINE" => &[90],
+            _ => return Err(unsupported()),
+        };
+        let invalid = || PreviewFormatError::InvalidSyntax {
+            format: "dxf".into(),
+            line: Some(entity_line),
+            reason: "missing or inconsistent 2D entity geometry".into(),
+        };
+        if required
+            .iter()
+            .any(|key| body.iter().filter(|(code, _, _)| code == key).count() != 1)
+        {
+            return Err(invalid());
+        }
         let mut layer = "0".to_string();
-        let mut space = CadSpace::Model;
+        let mut layout = None;
+        let mut paper = None;
         let mut x1 = 0.0_f64;
         let mut y1 = 0.0_f64;
         let mut x2 = 0.0_f64;
@@ -648,9 +730,19 @@ fn parse_dxf_entities_section(
                         layer = name;
                     }
                 }
+                410 if !val.trim().is_empty() => {
+                    if layout.replace(decode_dxf_text(val.trim())).is_some() {
+                        return Err(invalid());
+                    }
+                }
                 67 => {
-                    if val.trim() == "1" {
-                        space = CadSpace::Layout;
+                    let is_paper = match val.trim() {
+                        "0" => false,
+                        "1" => true,
+                        _ => return Err(invalid()),
+                    };
+                    if paper.replace(is_paper).is_some() {
+                        return Err(invalid());
                     }
                 }
                 10 => x1 = parse_dxf_f64(val, line_no)?,
@@ -666,7 +758,78 @@ fn parse_dxf_entities_section(
             }
         }
 
+        // 当前协议只有一个纸空间；不同布局若合并成一组，坐标与量距都会错。
+        let named_paper = layout
+            .as_ref()
+            .map(|name| !name.eq_ignore_ascii_case("model"));
+        if paper
+            .zip(named_paper)
+            .is_some_and(|(flag, named)| flag != named)
+        {
+            return Err(unsupported());
+        }
+        let space = if named_paper.or(paper).unwrap_or(false) {
+            let name = layout.unwrap_or_default();
+            if paper_layout.get_or_insert_with(|| name.clone()) != &name {
+                return Err(unsupported());
+            }
+            CadSpace::Layout
+        } else {
+            CadSpace::Model
+        };
         match entity_type.as_str() {
+            "LWPOLYLINE" => {
+                // 仅将直线边拆分。带凸度的圆弧不能用弦长近似给出测量结果。
+                if body
+                    .iter()
+                    .any(|(k, v, _)| *k == 42 && v.trim().parse::<f64>() != Ok(0.))
+                {
+                    return Err(unsupported());
+                }
+                let attr = |key| {
+                    body.iter()
+                        .find(|(k, _, _)| *k == key)
+                        .map(|(_, v, _)| v.trim())
+                };
+                let n = attr(90)
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .ok_or_else(invalid)?;
+                let close = attr(70)
+                    .unwrap_or("0")
+                    .parse::<u16>()
+                    .map_err(|_| invalid())?
+                    & 1
+                    != 0;
+                if !(2..=50000).contains(&n) || layer.len() > 512 || entities.len() + n > 50001 {
+                    return Err(invalid());
+                }
+                let mut points = Vec::new();
+                let mut x = None;
+                for &(k, v, line) in body {
+                    match k {
+                        10 if x.is_none() => x = Some(parse_dxf_f64(v, line)?),
+                        10 => return Err(invalid()),
+                        20 => points.push(CadPoint {
+                            x: x.take().ok_or_else(invalid)?,
+                            y: parse_dxf_f64(v, line)?,
+                        }),
+                        _ => {}
+                    }
+                }
+                if points.len() != n || x.is_some() {
+                    return Err(invalid());
+                }
+                if close {
+                    points.push(points[0]);
+                }
+                ensure_layer(layers, layer_index, &layer, true);
+                entities.extend(points.windows(2).map(|pair| CadEntity::Line {
+                    layer: layer.clone(),
+                    space,
+                    start: pair[0],
+                    end: pair[1],
+                }));
+            }
             "LINE" => {
                 ensure_layer(layers, layer_index, &layer, true);
                 entities.push(CadEntity::Line {
@@ -678,11 +841,11 @@ fn parse_dxf_entities_section(
             }
             "CIRCLE" => {
                 let radius = radius_or_height.unwrap_or(0.0);
-                if !radius.is_finite() || radius < 0.0 {
+                if !radius.is_finite() || radius <= 0.0 {
                     return Err(PreviewFormatError::InvalidSyntax {
                         format: "dxf".to_string(),
                         line: Some(entity_line),
-                        reason: "CIRCLE radius must be non-negative".to_string(),
+                        reason: "CIRCLE radius must be positive".to_string(),
                     });
                 }
                 ensure_layer(layers, layer_index, &layer, true);
@@ -695,11 +858,11 @@ fn parse_dxf_entities_section(
             }
             "ARC" => {
                 let radius = radius_or_height.unwrap_or(0.0);
-                if !radius.is_finite() || radius < 0.0 {
+                if !radius.is_finite() || radius <= 0.0 {
                     return Err(PreviewFormatError::InvalidSyntax {
                         format: "dxf".to_string(),
                         line: Some(entity_line),
-                        reason: "ARC radius must be non-negative".to_string(),
+                        reason: "ARC radius must be positive".to_string(),
                     });
                 }
                 ensure_layer(layers, layer_index, &layer, true);
@@ -749,11 +912,11 @@ fn parse_dxf_f64(raw: &str, line_no: usize) -> Result<f64, PreviewFormatError> {
             line: Some(line_no),
             reason: format!("invalid floating-point coordinate '{}'", raw.trim()),
         })?;
-    if !parsed.is_finite() {
+    if !parsed.is_finite() || parsed.abs() > 1e15 {
         return Err(PreviewFormatError::InvalidSyntax {
             format: "dxf".to_string(),
             line: Some(line_no),
-            reason: "non-finite DXF coordinate".to_string(),
+            reason: "invalid or unrepresentable DXF coordinate".to_string(),
         });
     }
     Ok(parsed)

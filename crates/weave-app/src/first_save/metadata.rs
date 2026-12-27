@@ -54,10 +54,38 @@ impl WorkspaceStore {
         cursor: &str,
         scope: Scope,
     ) -> Result<MetadataView> {
-        let owner = self.project_scope(session).map_err(|_| StorageChanged)?;
+        self.read_metadata(session, browser, cursor, scope, false)?
+            .ok_or(InvalidProject)
+    }
+
+    /// 只读聚合不登记新项目，也不让临时身份获得持久项目的标签。
+    pub fn existing_metadata(
+        &mut self,
+        session: &str,
+        browser: &Browser,
+        scope: Scope,
+    ) -> Result<Option<MetadataView>> {
+        self.read_metadata(session, browser, browser.cursor(), scope, true)
+    }
+
+    fn read_metadata(
+        &mut self,
+        session: &str,
+        browser: &Browser,
+        cursor: &str,
+        scope: Scope,
+        preview: bool,
+    ) -> Result<Option<MetadataView>> {
+        let mut owner = self.project_scope(session).map_err(|_| StorageChanged)?;
+        owner.preview_only = preview;
         let tabs = [(browser, cursor, "")];
         let snap = owner.snapshot(cursor, &tabs)?;
-        let project = snap.view.project_id.ok_or(InvalidProject)?;
+        if preview && snap.temporary {
+            return Err(IdentityChanged);
+        }
+        let Some(project) = snap.view.project_id else {
+            return Ok(None);
+        };
         let data = if snap.temporary {
             None
         } else {
@@ -66,12 +94,12 @@ impl WorkspaceStore {
         let revision = revision(&snap.view.owner_revision, scope, data.as_deref());
         let mut view = match scope {
             Scope::Project => {
-                return Ok(snap.metadata.unwrap_or_default().view(
+                return Ok(Some(snap.metadata.unwrap_or_default().view(
                     project,
                     revision,
                     snap.view.can_save,
                     scope,
-                ))
+                )))
             }
             Scope::Space => data
                 .as_deref()
@@ -84,7 +112,7 @@ impl WorkspaceStore {
             self.space_aliases(session, &snap.root.key, snap.metadata.as_ref())?
                 .project_view(&mut view)?;
         }
-        Ok(view)
+        Ok(Some(view))
     }
 
     pub fn metadata_apply(

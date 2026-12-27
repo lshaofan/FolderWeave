@@ -16,7 +16,7 @@ export function buildCnbReleasePayload({ tag, title, body, prerelease, targetCom
   if (!tag || !tag.startsWith("v")) {
     throw new Error(`无效的发布标签：${tag}`);
   }
-  const isPrerelease = Boolean(prerelease);
+  const isPrerelease = tag === "v0.2.0-beta.1" || Boolean(prerelease);
   return {
     tag_name: tag,
     name: title || `FolderWeave ${tag.slice(1)}`,

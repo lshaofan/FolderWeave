@@ -155,10 +155,10 @@ describe('platform-release-v1 contract alignment', () => {
 
     render(<PlatformSuitePage language="zh" initialTab="shortcuts" />)
     const shortcutToggle = screen.getByLabelText(
-      '启用系统级全局快捷键（默认关闭）',
+      '检查快捷键冲突',
     ) as HTMLInputElement
     const menuToggle = screen.getByLabelText(
-      '启用系统文件管理器右键菜单（默认关闭）',
+      '模拟系统右键菜单',
     ) as HTMLInputElement
     expect(shortcutToggle.checked).toBe(false)
     expect(menuToggle.checked).toBe(false)
@@ -299,28 +299,28 @@ describe('I01 Global Shortcuts & I02 System Context Menu', () => {
     expect(disabled.bindings.every((b) => !b.registered)).toBe(true)
 
     render(<PlatformSuitePage language="zh" initialTab="shortcuts" />)
-    const masterToggle = screen.getByLabelText('启用系统级全局快捷键（默认关闭）')
+    const masterToggle = screen.getByLabelText('检查快捷键冲突')
     fireEvent.click(masterToggle)
 
     const searchRow = document.querySelector('[data-shortcut-action="quick_search"]') as HTMLElement
-    expect(searchRow.getAttribute('data-registered')).toBe('true')
+    expect(searchRow.getAttribute('data-preview-valid')).toBe('true')
 
     // Introduce duplicate conflict with summon_window (Alt+Shift+W)
     const searchInput = within(searchRow).getByLabelText('全局快速检索 组合键')
     fireEvent.change(searchInput, { target: { value: 'Alt+Shift+W' } })
     expect(within(searchRow).getByRole('alert').textContent).toContain('冲突')
-    expect(searchRow.getAttribute('data-registered')).toBe('false')
+    expect(searchRow.getAttribute('data-preview-valid')).toBe('false')
 
     // Recover fallback binding
     fireEvent.click(within(searchRow).getByRole('button', { name: '恢复默认键位' }))
     expect(within(searchRow).queryByRole('alert')).toBeNull()
-    expect(searchRow.getAttribute('data-registered')).toBe('true')
+    expect(searchRow.getAttribute('data-preview-valid')).toBe('true')
 
     // Disable master switch releases all bindings
     fireEvent.click(masterToggle)
     for (const action of contractFixture.globalShortcuts.actions) {
       const row = document.querySelector(`[data-shortcut-action="${action}"]`)
-      expect(row?.getAttribute('data-registered')).toBe('false')
+      expect(row?.getAttribute('data-preview-valid')).toBe('false')
     }
   })
 
@@ -347,13 +347,13 @@ describe('I01 Global Shortcuts & I02 System Context Menu', () => {
     )
 
     render(<PlatformSuitePage language="zh" initialTab="shortcuts" />)
-    fireEvent.click(screen.getByLabelText('启用系统文件管理器右键菜单（默认关闭）'))
+    fireEvent.click(screen.getByLabelText('模拟系统右键菜单'))
 
     const macCard = document.querySelector('[data-context-platform="macos_finder"]') as HTMLElement
-    const macSelect = within(macCard).getByLabelText('系统集成权限状态')
+    const macSelect = within(macCard).getByLabelText('模拟授权状态')
     fireEvent.change(macSelect, { target: { value: 'denied' } })
-    expect(within(macCard).getByRole('alert').textContent).toContain('绝不尝试绕过权限边界')
-    expect(macCard.getAttribute('data-residue')).toBe('false')
+    expect(within(macCard).getByRole('alert').textContent).toContain('模拟拒绝授权')
+    expect(macCard.getAttribute('data-simulated-residue')).toBe('false')
   })
 })
 
@@ -550,4 +550,25 @@ describe('Bilingual zh/en switching, keyboard navigation & zero modal/dialog ele
     fireEvent.click(screen.getByRole('button', { name: '中文' }))
     expect(screen.getByText('平台偏好、诊断与发布就绪中心')).toBeTruthy()
   })
+})
+
+it.each(['zh', 'en'] as const)('系统集成预览不误报真实注册结果 %s', (language) => {
+  render(<PlatformSuitePage language={language} initialTab="shortcuts" />)
+  const zh = language === 'zh'
+  const check = screen.getByLabelText(zh ? '检查快捷键冲突' : 'Check shortcut conflicts')
+  const input = screen.getByLabelText(zh ? '全局快速检索 组合键' : 'Quick search shortcut')
+  fireEvent.change(input, { target: { value: 'Alt+Shift+W' } })
+  expect(screen.queryAllByRole('alert')).toHaveLength(0)
+  fireEvent.click(check)
+  expect(screen.getAllByRole('alert').length).toBeGreaterThan(0)
+  expect(screen.getAllByText(zh ? '未发现预设冲突' : 'No preset conflict').length).toBeGreaterThan(0)
+  fireEvent.click(check)
+  expect(screen.queryAllByRole('alert')).toHaveLength(0)
+  expect(screen.getByText(zh ? '仅预览，不修改系统菜单或权限' : 'Preview only. System menus and permissions stay unchanged.')).toBeTruthy()
+  expect(screen.getByText(zh ? '仅本地检查，不注册系统快捷键' : 'Local check only. No system shortcuts are registered.')).toBeTruthy()
+  fireEvent.click(screen.getByLabelText(zh ? '模拟系统右键菜单' : 'Simulate the system context menu'))
+  const permission = screen.getAllByLabelText(zh ? '模拟授权状态' : 'Simulated permission')[0]!
+  fireEvent.change(permission, { target: {value: 'granted'} })
+  expect(screen.getByText(zh ? '预览 3 项动作' : 'Preview of 3 actions')).toBeTruthy()
+  expect(screen.queryByText(/已注册|^Registered$|actions registered/)).toBeNull()
 })

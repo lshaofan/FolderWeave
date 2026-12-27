@@ -23,6 +23,7 @@ import {
   DENSITY_MODES,
   THEME_IDS,
   type DensityMode,
+  type ThemeChange,
   type ThemeId,
   type ThemePreferencesState,
 } from './bridge/platform'
@@ -263,7 +264,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
 export type ThemeToolbarProps = {
   language: 'zh' | 'en'
   themePrefs: ThemePreferencesState
-  onThemeChange: (next: ThemePreferencesState) => void
+  onThemeChange: ThemeChange
 }
 
 export function ThemeToolbar({ language, themePrefs, onThemeChange }: ThemeToolbarProps) {
@@ -284,8 +285,8 @@ export function ThemeToolbar({ language, themePrefs, onThemeChange }: ThemeToolb
             type="button"
             className="suite-pill-btn"
             data-quick-theme={themeId}
-            aria-pressed={themePrefs.activeTheme === themeId}
-            onClick={() => onThemeChange({ ...themePrefs, activeTheme: themeId })}
+            aria-pressed={!themePrefs.followSystem && themePrefs.activeTheme === themeId}
+            onClick={() => onThemeChange({ activeTheme: themeId, followSystem: false })}
           >
             {t.themes[themeId]}
           </button>
@@ -301,7 +302,7 @@ export function ThemeToolbar({ language, themePrefs, onThemeChange }: ThemeToolb
             className="suite-pill-btn"
             data-quick-density={density}
             aria-pressed={themePrefs.density === density}
-            onClick={() => onThemeChange({ ...themePrefs, density })}
+            onClick={() => onThemeChange({ density })}
           >
             {t.densities[density]}
           </button>
@@ -314,7 +315,7 @@ export function ThemeToolbar({ language, themePrefs, onThemeChange }: ThemeToolb
             type="checkbox"
             checked={themePrefs.followSystem}
             onChange={(event) =>
-              onThemeChange({ ...themePrefs, followSystem: event.target.checked })
+              onThemeChange({ followSystem: event.target.checked })
             }
           />
           <span>{t.followSystem}</span>
@@ -325,7 +326,7 @@ export function ThemeToolbar({ language, themePrefs, onThemeChange }: ThemeToolb
             type="checkbox"
             checked={themePrefs.highContrast}
             onChange={(event) =>
-              onThemeChange({ ...themePrefs, highContrast: event.target.checked })
+              onThemeChange({ highContrast: event.target.checked })
             }
           />
           <span>{t.highContrast}</span>
@@ -336,7 +337,7 @@ export function ThemeToolbar({ language, themePrefs, onThemeChange }: ThemeToolb
             type="checkbox"
             checked={themePrefs.reducedMotion}
             onChange={(event) =>
-              onThemeChange({ ...themePrefs, reducedMotion: event.target.checked })
+              onThemeChange({ reducedMotion: event.target.checked })
             }
           />
           <span>{t.reducedMotion}</span>
@@ -356,7 +357,7 @@ export type SuiteWorkspaceProps = {
   readOnly?: boolean
   currentVersion?: string
   themePrefs: ThemePreferencesState
-  onThemeChange: (next: ThemePreferencesState) => void
+  onThemeChange: ThemeChange
   onExpired?: () => void
 }
 

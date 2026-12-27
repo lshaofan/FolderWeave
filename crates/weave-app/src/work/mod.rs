@@ -4,7 +4,7 @@
 
 pub mod calendar;
 pub mod contacts;
-mod date_util;
+pub(crate) mod date_util;
 pub mod review;
 pub mod schedule;
 pub mod tasks;

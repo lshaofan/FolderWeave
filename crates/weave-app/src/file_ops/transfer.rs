@@ -18,6 +18,34 @@ use std::{
 
 pub const TRANSFER_JOURNAL_VERSION: u32 = 1;
 
+/// 基于调用方已核验的文件描述符做有界流式校验。恢复时不重新解析绝对路径。
+pub(crate) fn copy_digest(
+    mut input: impl Read,
+    mut output: impl Write,
+    limit: u64,
+    active: impl Fn() -> bool,
+) -> io::Result<(String, u64)> {
+    let mut hasher = Sha256::new();
+    let mut size = 0;
+    let mut buf = [0u8; STREAM_BUF_SIZE];
+    loop {
+        if !active() {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let n = input.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        size += n as u64;
+        if size > limit {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        output.write_all(&buf[..n])?;
+        hasher.update(&buf[..n]);
+    }
+    Ok((hex_lower(&hasher.finalize()), size))
+}
+
 /// 排他新建普通文件，目标已存在时返回 `AlreadyExists` 且绝不覆盖原内容。
 pub fn create_exclusive_file(
     dir: &Path,

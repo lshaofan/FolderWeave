@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   AlertTriangle,
   Archive,
@@ -24,6 +24,7 @@ import {
   Upload,
 } from 'lucide-react'
 import { errorCode } from '../bridge/errors'
+import { createDefaultHubState } from '../bridge/hub'
 import type {
   HubFieldDisplay,
   HubFolderTemplate,
@@ -37,7 +38,9 @@ import type {
 import {
   DENSITY_MODES,
   THEME_IDS,
+  createDefaultThemePreferences,
   type DensityMode,
+  type ThemeChange,
   type ThemeId,
   type ThemePreferencesState,
 } from '../bridge/platform'
@@ -47,6 +50,8 @@ import {
   saveClosePromptRemembered,
 } from '../bridge/windowControl'
 import { UpdaterPanel } from './UpdaterPanel'
+import type { PreferenceUpdate } from './useWorkspacePreferences'
+import type { ThemePersistence } from '../theme/useThemePreferences'
 
 export type SettingsSection =
   | 'projectTypes'
@@ -77,8 +82,9 @@ export type SettingsViewProps = {
   availableUpdate?: UpdateCheckResult | null
   onUpdateResult?: (result: UpdateCheckResult | null) => void
   themePrefs: ThemePreferencesState
-  onThemeChange: (next: ThemePreferencesState) => void
-  onSavePrefs: (prefs: HubPrefs) => Promise<void>
+  onThemeChange: ThemeChange
+  themePersistence?: ThemePersistence
+  onSavePrefs: (update: PreferenceUpdate) => Promise<boolean>
   onCreateBackup: () => Promise<void>
   onRestoreBackup: (backupId: string) => Promise<void>
   onExportPackage: (options: HubPackageExportOptions) => Promise<HubPackageExportReply | null>
@@ -150,10 +156,12 @@ const THEME_META: Record<ThemeId, { zh: string; en: string; shell: string; surfa
   song_qing: { zh: '松青', en: 'Song Qing', shell: '#eef3f0', surface: '#f8fbf9', accent: '#226b5c' },
 }
 
-const DENSITY_META: Record<DensityMode, { zh: string; en: string; descZh: string }> = {
-  compact: { zh: '紧凑', en: 'Compact', descZh: '32px 行高，适合高密度信息' },
-  comfortable: { zh: '标准', en: 'Standard', descZh: '38px 行高，默认平衡间距' },
-  relaxed: { zh: '宽松', en: 'Relaxed', descZh: '44px 行高，舒展易读' },
+const DEFAULT_PREFS = createDefaultHubState().prefs
+
+const DENSITY_META: Record<DensityMode, { zh: string; en: string; descZh: string; descEn: string }> = {
+  compact: { zh: '紧凑', en: 'Compact', descZh: '较窄的行间距', descEn: 'Less space between rows' },
+  comfortable: { zh: '标准', en: 'Standard', descZh: '默认行间距', descEn: 'Default row spacing' },
+  relaxed: { zh: '宽松', en: 'Relaxed', descZh: '较宽的行间距', descEn: 'More space between rows' },
 }
 
 function formatBytes(bytes: number): string {
@@ -176,9 +184,22 @@ function formatTime(ts: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-function mapPackageError(err: unknown): string {
+export const transferRestoreConflict: [string, string] = [
+  '备份与文件操作记录冲突。请在项目画布的「文件操作记录」中继续未完成的操作，并从回收站恢复原件。若已解除关联，请先在原项目重新授权原目录。仍有冲突时，请改选兼容的备份，保留相关项目、目录授权和收件。',
+  'Backup conflicts with file history. From the project canvas, open File history to resume pending operations and restore files from Trash. If unlinked, first reauthorize the original folder in its original project. If the conflict persists, choose a compatible backup that retains the projects, folder access and inbox items.',
+]
+
+function mapPackageError(err: unknown, zh: boolean): string {
   const code = errorCode(err)
   switch (code) {
+    case 'TRANSFER_RESTORE_CONFLICT':
+      return transferRestoreConflict[zh ? 0 : 1]
+    case 'PACKAGE_VISIBILITY_CONFLICT':
+      return zh
+        ? '项目含内部或私密资料。请取消勾选「带上项目文件夹」，并选择新的空位置导出。'
+        : 'The project has internal or private material. Uncheck Include project folders and choose a new empty location.'
+    case 'PACKAGE_ALREADY_EXISTS':
+      return zh ? '这里已有数据包。请选择它的上级目录，新包将单独保存。' : 'A package already exists here. Select its parent folder to save a separate copy.'
     case 'NOT_A_PACKAGE':
       return '这个文件夹不是织档数据包（里面没有「folderweave-package.json」），如需导入普通本地目录请先新建项目再关联文件夹'
     case 'PASSPHRASE_REQUIRED':
@@ -208,6 +229,7 @@ export function SettingsView({
   onUpdateResult,
   themePrefs,
   onThemeChange,
+  themePersistence,
   onSavePrefs,
   onCreateBackup,
   onRestoreBackup,
@@ -222,10 +244,15 @@ export function SettingsView({
 
   const [section, setSection] = useState<SettingsSection>(initialSection)
   const [askOnClose, setAskOnClose] = useState<boolean>(() => !loadClosePromptRemembered())
+  const sectionContent = useRef<HTMLElement>(null)
 
   useEffect(() => {
     setSection(initialSection)
   }, [initialSection])
+
+  useLayoutEffect(() => {
+    if (sectionContent.current) sectionContent.current.scrollTop = 0
+  }, [section])
 
   useEffect(() => {
     const syncClosePref = () => setAskOnClose(!loadClosePromptRemembered())
@@ -272,14 +299,8 @@ export function SettingsView({
   const [legacyImportNotice, setLegacyImportNotice] = useState<string | null>(null)
   const [importError, setImportError] = useState<string | null>(null)
 
-  useEffect(() => {
-    setSection(initialSection)
-  }, [initialSection])
-
-  const patchPrefs = async (updater: (current: HubPrefs) => HubPrefs) => {
-    if (readOnly) return
-    await onSavePrefs(updater(prefs))
-  }
+  const patchPrefs = (update: PreferenceUpdate) => readOnly ? Promise.resolve(false) : onSavePrefs(update)
+  const updatePrefs = (patch: Partial<HubPrefs>) => patchPrefs(p => ({ ...p, ...patch }))
 
   // Project types handlers
   const handleAddProjectType = async () => {
@@ -296,19 +317,20 @@ export function SettingsView({
   }
 
   // Project stages handlers
-  const handleUpdateStage = async (index: number, patch: Partial<HubStage>) => {
+  const handleUpdateStage = async (id: string, patch: Partial<HubStage>) => {
     if (readOnly) return
     await patchPrefs(p => ({
       ...p,
-      stages: p.stages.map((st, idx) => (idx === index ? { ...st, ...patch } : st)),
+      stages: p.stages.map(st => (st.id === id ? { ...st, ...patch } : st)),
     }))
   }
 
-  const handleMoveStage = async (index: number, delta: -1 | 1) => {
+  const handleMoveStage = async (id: string, delta: -1 | 1) => {
     if (readOnly) return
-    const target = index + delta
-    if (target < 0 || target >= prefs.stages.length) return
     await patchPrefs(p => {
+      const index = p.stages.findIndex(stage => stage.id === id)
+      const target = index + delta
+      if (index < 0 || target < 0 || target >= p.stages.length) return p
       const next = [...p.stages]
       const a = next[index]
       const b = next[target]
@@ -342,11 +364,11 @@ export function SettingsView({
     return prefs.fieldLabels[key] ?? { label: defaultLabel, visibility: 'always' }
   }
 
-  const handleUpdateFieldConfig = async (key: string, next: HubFieldDisplay) => {
+  const handleUpdateFieldConfig = async (key: string, defaultLabel: string, patch: Partial<HubFieldDisplay>) => {
     if (readOnly) return
     await patchPrefs(p => ({
       ...p,
-      fieldLabels: { ...p.fieldLabels, [key]: next },
+      fieldLabels: { ...p.fieldLabels, [key]: { ...(p.fieldLabels[key] ?? { label: defaultLabel, visibility: 'always' }), ...patch } },
     }))
   }
 
@@ -436,6 +458,12 @@ export function SettingsView({
       const code = errorCode(err)
       if (code === 'READ_ONLY') {
         setBackupError(zh ? '当前处于只读模式，无法恢复备份。' : 'Read-only mode prevents restoring backups.')
+      } else if (code === 'TRANSFER_RESTORE_CONFLICT') {
+        setBackupError(transferRestoreConflict[zh ? 0 : 1])
+      } else if (code === 'HANDOFF_BASE_MISMATCH' || code === 'HANDOFF_CHECKSUM') {
+        setBackupError(zh
+          ? '无法核实本机交接记录与备份，请改选本机可核实的备份。'
+          : 'The local handoff records could not be verified against this backup. Choose another locally verifiable backup.')
       } else {
         setBackupError(zh ? '恢复本地备份失败，原数据未被覆盖。' : 'Failed to restore local backup.')
       }
@@ -465,7 +493,7 @@ export function SettingsView({
         setExportResult(reply)
       }
     } catch (err) {
-      setExportError(mapPackageError(err))
+      setExportError(mapPackageError(err, zh))
     } finally {
       setExportBusy(false)
     }
@@ -483,7 +511,7 @@ export function SettingsView({
         setImportResult(reply)
       }
     } catch (err) {
-      setImportError(mapPackageError(err))
+      setImportError(mapPackageError(err, zh))
     } finally {
       setImportBusy(false)
     }
@@ -500,7 +528,7 @@ export function SettingsView({
         setLegacyImportNotice(zh ? '已成功导入已有织档项目（.folderweave）并加入项目列表。' : 'Legacy project imported.')
       }
     } catch (err) {
-      setImportError(mapPackageError(err))
+      setImportError(mapPackageError(err, zh))
     } finally {
       setImportBusy(false)
     }
@@ -575,29 +603,31 @@ export function SettingsView({
             <div>
               <h2 style={{ margin: '0 0 4px', fontSize: 18 }}>{zh ? '项目阶段' : 'Project Stages'}</h2>
               <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>
-                {zh ? '自定义项目推进阶段、颜色标签与默认完成进度；末阶段将作为已完成依据。' : 'Configure project stages, colors, and default progress.'}
+                {zh ? '项目状态与阶段独立设置。选择「按阶段」后，项目进度采用该阶段的默认值。' : 'Status is independent of stage. Stage-based progress uses the percentages below.'}
               </p>
             </div>
 
-            <div className="hub-card" style={{ padding: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+            <label className="hub-card" style={{ padding: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
               <div>
-                <div style={{ fontWeight: 600, fontSize: 14 }}>{zh ? '切换阶段时自动更新进度' : 'Auto-update progress on stage change'}</div>
+                <div style={{ fontWeight: 600, fontSize: 14 }}>{zh ? '旧项目按阶段计算进度' : 'Use stage progress for legacy projects'}</div>
                 <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                  {zh ? '未手动覆盖进度时，切换阶段自动套用该阶段的默认进度百分比。' : 'Apply default progress when changing project stage.'}
+                  {zh ? '仅适用于尚未指定进度方式的旧项目。新项目默认手动。' : 'Applies only to legacy projects without a progress mode. New projects default to manual.'}
                 </div>
               </div>
               <input
                 type="checkbox"
                 disabled={readOnly}
                 checked={prefs.autoStageProgress}
-                onChange={e => void patchPrefs(p => ({ ...p, autoStageProgress: e.target.checked }))}
+                onChange={e => void updatePrefs({ autoStageProgress: e.currentTarget.checked })}
               />
-            </div>
+            </label>
 
             <div className="hub-card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
               {prefs.stages.map((st, idx) => (
                 <div
                   key={st.id}
+                  role="group"
+                  aria-label={st.name}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -612,15 +642,16 @@ export function SettingsView({
                     type="color"
                     disabled={readOnly}
                     value={st.color}
-                    onChange={e => void handleUpdateStage(idx, { color: e.target.value })}
+                    onChange={e => void handleUpdateStage(st.id, { color: e.target.value })}
                     style={{ width: 28, height: 28, border: 'none', background: 'transparent', cursor: 'pointer' }}
                     aria-label={zh ? '阶段颜色' : 'Stage color'}
                   />
                   <input
                     className="hub-input"
+                    aria-label={zh ? '阶段名称' : 'Stage name'}
                     disabled={readOnly}
                     value={st.name}
-                    onChange={e => void handleUpdateStage(idx, { name: e.target.value })}
+                    onChange={e => void handleUpdateStage(st.id, { name: e.target.value })}
                     style={{ flex: 1, minWidth: 120 }}
                   />
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -628,12 +659,13 @@ export function SettingsView({
                     <input
                       type="number"
                       className="hub-input"
+                      aria-label={zh ? '默认进度' : 'Default progress'}
                       disabled={readOnly}
                       min={0}
                       max={100}
                       value={st.defaultProgress}
                       onChange={e =>
-                        void handleUpdateStage(idx, {
+                        void handleUpdateStage(st.id, {
                           defaultProgress: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
                         })
                       }
@@ -647,7 +679,7 @@ export function SettingsView({
                         type="button"
                         className="hub-btn"
                         disabled={idx === 0}
-                        onClick={() => void handleMoveStage(idx, -1)}
+                        onClick={() => void handleMoveStage(st.id, -1)}
                         style={{ padding: '4px 6px' }}
                         aria-label={zh ? '上移' : 'Move up'}
                       >
@@ -657,7 +689,7 @@ export function SettingsView({
                         type="button"
                         className="hub-btn"
                         disabled={idx === prefs.stages.length - 1}
-                        onClick={() => void handleMoveStage(idx, 1)}
+                        onClick={() => void handleMoveStage(st.id, 1)}
                         style={{ padding: '4px 6px' }}
                         aria-label={zh ? '下移' : 'Move down'}
                       >
@@ -708,6 +740,7 @@ export function SettingsView({
                   <input
                     type="number"
                     className="hub-input"
+                    aria-label={zh ? '新阶段默认进度' : 'New stage default progress'}
                     min={0}
                     max={100}
                     value={newStageProgress}
@@ -746,41 +779,35 @@ export function SettingsView({
                   style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
                 >
                   <RotateCcw size={13} />
-                  {zh ? '全部恢复默认' : 'Reset All to Default'}
+                  {zh ? '恢复默认字段显示' : 'Restore default field display'}
                 </button>
               )}
             </div>
 
             <div className="hub-card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
               {DEFAULT_PROJECT_FIELDS.map(f => {
-                const cfg = getFieldConfig(f.key, zh ? f.defaultLabel : f.defaultLabelEn)
+                const defaultLabel = zh ? f.defaultLabel : f.defaultLabelEn
+                const cfg = getFieldConfig(f.key, defaultLabel)
                 return (
-                  <div
-                    key={f.key}
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: '120px 1fr 160px',
-                      alignItems: 'center',
-                      gap: 10,
-                    }}
-                  >
-                    <span style={{ fontSize: 12, color: 'var(--muted)' }}>{zh ? f.defaultLabel : f.defaultLabelEn}</span>
+                  <div key={f.key} className="hub-setting-field-config">
+                    <span>{defaultLabel}</span>
                     <input
                       className="hub-input"
+                      aria-label={zh ? `${defaultLabel}的显示名称` : `${defaultLabel} display name`}
                       disabled={readOnly}
                       value={cfg.label}
                       onChange={e =>
-                        void handleUpdateFieldConfig(f.key, { ...cfg, label: e.target.value })
+                        void handleUpdateFieldConfig(f.key, defaultLabel, { label: e.currentTarget.value })
                       }
                     />
                     <select
                       className="hub-input"
+                      aria-label={zh ? `${defaultLabel}的显示方式` : `${defaultLabel} visibility`}
                       disabled={readOnly}
                       value={cfg.visibility}
                       onChange={e =>
-                        void handleUpdateFieldConfig(f.key, {
-                          ...cfg,
-                          visibility: e.target.value as HubFieldDisplay['visibility'],
+                        void handleUpdateFieldConfig(f.key, defaultLabel, {
+                          visibility: e.currentTarget.value as HubFieldDisplay['visibility'],
                         })
                       }
                     >
@@ -820,6 +847,7 @@ export function SettingsView({
                       <button
                         type="button"
                         className="hub-btn"
+                        aria-label={zh ? `删除模板「${tpl.name}」` : `Delete template “${tpl.name}”`}
                         onClick={() => void handleDeleteFolderTemplate(tpl.id)}
                         style={{ padding: '3px 7px', color: 'var(--danger)' }}
                       >
@@ -926,20 +954,30 @@ export function SettingsView({
       case 'sidebar':
         return (
           <div className="hub-settings-section" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div>
-              <h2 style={{ margin: '0 0 4px', fontSize: 18 }}>{zh ? '侧边栏' : 'Sidebar'}</h2>
-              <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>
-                {zh ? '选择左侧主导航栏显示的模块；隐藏模块不会删除其中的本地数据。' : 'Choose visible modules in the sidebar.'}
-              </p>
+            <div className="hub-settings-section-head">
+              <div>
+                <h2 style={{ margin: '0 0 4px', fontSize: 18 }}>{zh ? '侧边栏' : 'Sidebar'}</h2>
+                <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>
+                  {zh ? '隐藏模块不会删除本地数据。' : 'Hidden modules keep their local data.'}
+                </p>
+              </div>
+              {!readOnly && <button type="button" className="hub-btn" onClick={() => void patchPrefs(p => ({
+                ...p,
+                sidebarShowTodos: DEFAULT_PREFS.sidebarShowTodos,
+                sidebarShowKnowledge: DEFAULT_PREFS.sidebarShowKnowledge,
+                sidebarShowLibrary: DEFAULT_PREFS.sidebarShowLibrary,
+              }))}>
+                <RotateCcw size={13} /> {zh ? '恢复默认模块显示' : 'Restore default module visibility'}
+              </button>}
             </div>
             <div className="hub-card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <span>{zh ? '工作台 (总是显示)' : 'Workbench (Always shown)'}</span>
-                <input type="checkbox" checked disabled />
+                <input type="checkbox" aria-label={zh ? '工作台 (总是显示)' : 'Workbench (Always shown)'} checked disabled />
               </div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <span>{zh ? '项目 (总是显示)' : 'Projects (Always shown)'}</span>
-                <input type="checkbox" checked disabled />
+                <input type="checkbox" aria-label={zh ? '项目 (总是显示)' : 'Projects (Always shown)'} checked disabled />
               </div>
               <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: readOnly ? 'default' : 'pointer' }}>
                 <span>{zh ? '待办' : 'Todos'}</span>
@@ -947,7 +985,7 @@ export function SettingsView({
                   type="checkbox"
                   disabled={readOnly}
                   checked={prefs.sidebarShowTodos}
-                  onChange={e => void patchPrefs(p => ({ ...p, sidebarShowTodos: e.target.checked }))}
+                  onChange={e => void updatePrefs({ sidebarShowTodos: e.currentTarget.checked })}
                 />
               </label>
               <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: readOnly ? 'default' : 'pointer' }}>
@@ -956,7 +994,7 @@ export function SettingsView({
                   type="checkbox"
                   disabled={readOnly}
                   checked={prefs.sidebarShowKnowledge}
-                  onChange={e => void patchPrefs(p => ({ ...p, sidebarShowKnowledge: e.target.checked }))}
+                  onChange={e => void updatePrefs({ sidebarShowKnowledge: e.currentTarget.checked })}
                 />
               </label>
               <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: readOnly ? 'default' : 'pointer' }}>
@@ -965,7 +1003,7 @@ export function SettingsView({
                   type="checkbox"
                   disabled={readOnly}
                   checked={prefs.sidebarShowLibrary}
-                  onChange={e => void patchPrefs(p => ({ ...p, sidebarShowLibrary: e.target.checked }))}
+                  onChange={e => void updatePrefs({ sidebarShowLibrary: e.currentTarget.checked })}
                 />
               </label>
               <hr style={{ border: 'none', borderTop: '1px solid var(--line)', margin: '2px 0' }} />
@@ -980,7 +1018,7 @@ export function SettingsView({
                   type="checkbox"
                   disabled={readOnly}
                   checked={prefs.showHolidayCountdown}
-                  onChange={e => void patchPrefs(p => ({ ...p, showHolidayCountdown: e.target.checked }))}
+                  onChange={e => void updatePrefs({ showHolidayCountdown: e.currentTarget.checked })}
                 />
               </label>
             </div>
@@ -1050,15 +1088,37 @@ export function SettingsView({
       case 'appearance':
         return (
           <div className="hub-settings-section" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div>
+            <div className="hub-settings-section-head">
               <h2 style={{ margin: '0 0 4px', fontSize: 18, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                 <Palette size={18} />
                 {zh ? '外观' : 'Appearance'}
               </h2>
-              <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>
-                {zh ? '四套官方高对比度主题与三档界面密度，全部纯本地渲染。' : '4 official themes and 3 density modes.'}
-              </p>
+              <button type="button" className="hub-btn" onClick={() => {
+                const { installedThemeName: _localOnly, ...defaults } = createDefaultThemePreferences()
+                onThemeChange(defaults)
+              }}>
+                <RotateCcw size={13} /> {zh ? '恢复默认外观' : 'Restore default appearance'}
+              </button>
             </div>
+
+            {themePersistence?.status === 'readonly' && (
+              <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }} role="status">{zh ? '只读工作区的外观更改仅保存在本机。' : 'Appearance changes in this read-only workspace stay on this device.'}</p>
+            )}
+            {themePersistence?.status === 'saving' && (
+              <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }} role="status">{zh ? '正在保存外观…' : 'Saving appearance…'}</p>
+            )}
+            {(themePersistence?.status === 'pending' || themePersistence?.status === 'unverified') && (
+              <div className="hub-alert-danger" role="status">
+                <span>{themePersistence.status === 'pending'
+                  ? (zh ? '外观更改待保存，请核对后重试。' : 'Appearance changes are pending. Review them and retry.')
+                  : (zh ? '暂时无法核实工作区外观。' : 'Could not verify workspace appearance.')}</span>
+                <button className="hub-btn" type="button" onClick={themePersistence.retry}>
+                  {themePersistence.status === 'pending'
+                    ? (zh ? '重试保存外观' : 'Retry saving appearance')
+                    : (zh ? '重新读取外观' : 'Reload appearance')}
+                </button>
+              </div>
+            )}
 
             <div className="hub-card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               <label className="hub-setting-row" style={{ cursor: 'pointer', paddingTop: 0 }}>
@@ -1071,7 +1131,7 @@ export function SettingsView({
                 <input
                   type="checkbox"
                   checked={themePrefs.followSystem}
-                  onChange={e => onThemeChange({ ...themePrefs, followSystem: e.target.checked })}
+                  onChange={e => onThemeChange({ followSystem: e.target.checked })}
                 />
               </label>
 
@@ -1085,8 +1145,9 @@ export function SettingsView({
                       <button
                         key={tid}
                         type="button"
+                        aria-pressed={active}
                         className={`hub-theme-card${active ? ' hub-theme-card--active' : ''}`}
-                        onClick={() => onThemeChange({ ...themePrefs, activeTheme: tid, followSystem: false })}
+                        onClick={() => onThemeChange({ activeTheme: tid, followSystem: false })}
                       >
                         <div className="hub-theme-preview" style={{ background: meta.shell }}>
                           <div className="hub-theme-preview-rail" style={{ background: meta.shell }}>
@@ -1122,11 +1183,12 @@ export function SettingsView({
                       <button
                         key={mode}
                         type="button"
-                        onClick={() => onThemeChange({ ...themePrefs, density: mode })}
+                        aria-pressed={active}
+                        onClick={() => onThemeChange({ density: mode })}
                         className={`hub-density-card${active ? ' hub-density-card--active' : ''}`}
                       >
                         <strong>{zh ? meta.zh : meta.en}</strong>
-                        <span>{meta.descZh}</span>
+                        <span>{zh ? meta.descZh : meta.descEn}</span>
                       </button>
                     )
                   })}
@@ -1139,7 +1201,7 @@ export function SettingsView({
                   <input
                     type="checkbox"
                     checked={themePrefs.highContrast}
-                    onChange={e => onThemeChange({ ...themePrefs, highContrast: e.target.checked })}
+                    onChange={e => onThemeChange({ highContrast: e.target.checked })}
                   />
                 </label>
 
@@ -1148,7 +1210,7 @@ export function SettingsView({
                   <input
                     type="checkbox"
                     checked={themePrefs.reducedMotion}
-                    onChange={e => onThemeChange({ ...themePrefs, reducedMotion: e.target.checked })}
+                    onChange={e => onThemeChange({ reducedMotion: e.target.checked })}
                   />
                 </label>
               </div>
@@ -1206,7 +1268,7 @@ export function SettingsView({
                   type="checkbox"
                   disabled={readOnly}
                   checked={prefs.sidebarCollapsed}
-                  onChange={e => void patchPrefs(p => ({ ...p, sidebarCollapsed: e.target.checked }))}
+                  onChange={e => void updatePrefs({ sidebarCollapsed: e.currentTarget.checked })}
                 />
               </label>
             </div>
@@ -1216,20 +1278,27 @@ export function SettingsView({
       case 'fileDisplay':
         return (
           <div className="hub-settings-section" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div>
-              <h2 style={{ margin: '0 0 4px', fontSize: 18 }}>{zh ? '文件显示' : 'File Display'}</h2>
-              <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>
-                {zh ? '在浏览项目目录时隐藏临时、备份与缓存杂项文件（只影响视图显示，绝不删除磁盘文件）。' : 'Hide temporary and cache files in folder views without deleting anything.'}
-              </p>
+            <div className="hub-settings-section-head">
+              <div>
+                <h2 style={{ margin: '0 0 4px', fontSize: 18 }}>{zh ? '文件显示' : 'File Display'}</h2>
+                <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>
+                  {zh ? '忽略规则只影响目录浏览，磁盘文件会保留。' : 'Ignore rules hide files from folder views and keep them on disk.'}
+                </p>
+              </div>
+              {!readOnly && <button type="button" className="hub-btn" onClick={() => void patchPrefs(p => ({
+                ...p, fileDisplay: { ...DEFAULT_PREFS.fileDisplay, dropPolicy: p.fileDisplay.dropPolicy },
+              }))}>
+                <RotateCcw size={13} /> {zh ? '恢复默认忽略规则' : 'Restore default ignore rules'}
+              </button>}
             </div>
             <div className="hub-card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ fontWeight: 600, fontSize: 13 }}>{zh ? '预设忽略规则' : 'Preset Ignore Filters'}</div>
               {(
                 [
-                  ['hideCadBackup', zh ? 'CAD 备份与临时文件（.bak / .sv$ / .dwl）' : 'CAD backups & temp files'],
+                  ['hideCadBackup', zh ? 'CAD 备份与临时文件（.bak / .sv$ / .ac$）' : 'CAD backups & temp files'],
                   ['hideCadPlugins', zh ? 'CAD 程序与插件文件（.arx / .lsp / .fas）' : 'CAD plugins & scripts'],
                   ['hideOfficeTemp', zh ? 'Office 临时与备份文件（~$* / .tmp）' : 'Office temp & lock files'],
-                  ['hideLogsCache', zh ? '日志与缓存（.log / .DS_Store / Thumbs.db）' : 'Logs & OS caches'],
+                  ['hideLogsCache', zh ? '日志与缓存（.log / temp / cache）' : 'Logs & OS caches'],
                 ] as const
               ).map(([key, label]) => (
                 <label
@@ -1241,12 +1310,13 @@ export function SettingsView({
                     type="checkbox"
                     disabled={readOnly}
                     checked={prefs.fileDisplay[key]}
-                    onChange={e =>
+                    onChange={e => {
+                      const checked = e.currentTarget.checked
                       void patchPrefs(p => ({
                         ...p,
-                        fileDisplay: { ...p.fileDisplay, [key]: e.target.checked },
+                        fileDisplay: { ...p.fileDisplay, [key]: checked },
                       }))
-                    }
+                    }}
                   />
                 </label>
               ))}
@@ -1263,6 +1333,7 @@ export function SettingsView({
                       {!readOnly && (
                         <button
                           type="button"
+                          aria-label={zh ? `移除规则 ${rule}` : `Remove rule ${rule}`}
                           onClick={() =>
                             void patchPrefs(p => ({
                               ...p,
@@ -1285,6 +1356,7 @@ export function SettingsView({
                 <div style={{ display: 'flex', gap: 8 }}>
                   <input
                     className="hub-input"
+                    aria-label={zh ? '自定义忽略规则' : 'Custom ignore rule'}
                     value={newCustomIgnore}
                     onChange={e => setNewCustomIgnore(e.target.value)}
                     onKeyDown={e => {
@@ -1430,14 +1502,15 @@ export function SettingsView({
                 <div>
                   <div style={{ fontWeight: 600 }}>{zh ? '自动备份' : 'Auto Backup'}</div>
                   <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                    {zh ? '默认关闭，开启后每日备份一次、留最近 7 份' : 'Off by default. When enabled, backs up daily and keeps the latest 7 copies.'}
+                    {zh ? '默认关闭。开启后每天（UTC）首次打开可写工作台时备份，保留最近 7 份。' : 'Off by default. Keeps 7 daily backups, made on the first writable workspace visit each UTC day.'}
                   </div>
                 </div>
                 <input
                   type="checkbox"
                   disabled={readOnly}
+                  aria-label={zh ? '自动备份' : 'Auto Backup'}
                   checked={prefs.autoBackupEnabled}
-                  onChange={e => void patchPrefs(p => ({ ...p, autoBackupEnabled: e.target.checked }))}
+                  onChange={e => void updatePrefs({ autoBackupEnabled: e.currentTarget.checked })}
                 />
               </div>
 
@@ -1581,7 +1654,8 @@ export function SettingsView({
                     checked={expLibraryFiles}
                     onChange={e => setExpLibraryFiles(e.target.checked)}
                   />
-                  <span>{zh ? '资料库的文件' : 'Resource library files'}</span>
+                  <span>{zh ? '资料库的文件（仅旧附件，不含目录导入的来源文件或自选托管副本）'
+                    : 'Library files (legacy attachments only, excluding folder import sources and managed copies)'}</span>
                 </label>
 
                 <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
@@ -1985,6 +2059,7 @@ export function SettingsView({
                 <button
                   key={item.id}
                   type="button"
+                  aria-current={active ? 'page' : undefined}
                   className={`hub-settings-nav-item${active ? ' hub-settings-nav-item--active' : ''}`}
                   onClick={() => selectSection(item.id)}
                 >
@@ -2002,7 +2077,7 @@ export function SettingsView({
       </nav>
 
       {/* Right Settings Content */}
-      <main className="hub-settings-content">
+      <main className="hub-settings-content" ref={sectionContent}>
         {renderSection()}
       </main>
     </div>

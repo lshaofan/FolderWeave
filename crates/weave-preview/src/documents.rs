@@ -776,6 +776,11 @@ fn parse_pdf_string_value(dict: &[u8], key: &[u8]) -> Option<String> {
     }
 }
 
+mod pdf_public;
+mod xml_public;
+pub use pdf_public::pdf_export_text;
+pub use xml_public::xml_export_text;
+
 fn extract_pdf_stream_text(stream: &[u8]) -> String {
     let mut fragments = Vec::new();
     let mut i = 0usize;
@@ -2181,6 +2186,35 @@ fn strip_xml_elements_by_local(xml: &str, local_name: &str) -> String {
     out
 }
 
+// 旧版表格和工作台共用的取值器不能将注释、处理指令或 CDATA 内容当成单元格。
+fn worksheet_markup(xml: &str) -> Option<std::borrow::Cow<'_, str>> {
+    use quick_xml::{events::Event, Reader};
+    if !xml.contains("<!") && !xml.contains("<?") {
+        return Some(xml.into());
+    }
+    let mut reader = Reader::from_str(xml);
+    let mut output = String::with_capacity(xml.len());
+    let mut copied = 0;
+    loop {
+        let start = reader.buffer_position() as usize;
+        let event = reader.read_event().ok()?;
+        match event {
+            Event::DocType(_) => return None,
+            Event::Eof => break,
+            Event::Comment(_) | Event::PI(_) | Event::CData(_) => {
+                output.push_str(xml.get(copied..start)?);
+                if let Event::CData(data) = event {
+                    output.push_str(&quick_xml::escape::escape(data.as_ref()));
+                }
+                copied = reader.buffer_position() as usize;
+            }
+            _ => {}
+        }
+    }
+    output.push_str(xml.get(copied..)?);
+    Some(output.into())
+}
+
 fn extract_xlsx_text_runs(xml: &str) -> String {
     let cleaned = strip_xml_elements_by_local(xml, "rPh");
     let mut text = String::new();
@@ -2190,8 +2224,11 @@ fn extract_xlsx_text_runs(xml: &str) -> String {
     text
 }
 
-fn parse_xlsx_shared_strings(xml: &str) -> Vec<String> {
-    iter_xml_elements_by_local(xml, "si")
+pub(crate) fn parse_xlsx_shared_strings(xml: &str) -> Vec<String> {
+    let Some(xml) = worksheet_markup(xml) else {
+        return vec![];
+    };
+    iter_xml_elements_by_local(&xml, "si")
         .into_iter()
         .map(|(_, body)| extract_xlsx_text_runs(body))
         .collect()
@@ -2238,7 +2275,11 @@ fn is_excel_date_format_code(code: &str) -> bool {
     has_date_token || has_time_token
 }
 
-fn parse_xlsx_date_style_flags(styles_xml: &str) -> Vec<bool> {
+pub(crate) fn parse_xlsx_date_style_flags(styles_xml: &str) -> Vec<bool> {
+    let Some(clean) = worksheet_markup(styles_xml) else {
+        return vec![];
+    };
+    let styles_xml = clean.as_ref();
     let mut custom_date_ids = std::collections::HashSet::<u32>::new();
     for (head, _) in iter_xml_elements_by_local(styles_xml, "numFmt") {
         if let (Some(id_str), Some(code)) = (
@@ -2282,8 +2323,11 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
     (year, m as u32, d as u32)
 }
 
-fn format_excel_serial_date(raw: &str) -> Option<String> {
-    let serial: f64 = raw.trim().parse().ok()?;
+fn format_excel_serial_date(raw: &str, date1904: bool) -> Option<String> {
+    let mut serial: f64 = raw.trim().parse().ok()?;
+    if date1904 {
+        serial += 1462.;
+    }
     if !serial.is_finite() || serial < 1.0 || serial > 2_958_465.0 {
         return None;
     }
@@ -2341,6 +2385,45 @@ fn normalize_xlsx_sheet_target(target: &str) -> String {
     } else {
         format!("xl/{cleaned}")
     }
+}
+
+// 幻灯片编号只由演示文稿的关系列表决定。缺失或外部关系不能用文件名猜测。
+pub(crate) fn presentation_order(
+    archive: &mut zip::ZipArchive<std::io::Cursor<&[u8]>>,
+    max: u64,
+) -> Option<Vec<String>> {
+    let doc = read_zip_entry_ci(archive, "ppt/presentation.xml", max)?;
+    let rels = read_zip_entry_ci(archive, "ppt/_rels/presentation.xml.rels", max)?;
+    let mut entries = std::collections::HashMap::new();
+    for (head, _) in iter_xml_elements_by_local(&rels, "Relationship") {
+        if !xml_attr_value(head, "Type").is_some_and(|t| t.ends_with("/slide"))
+            || xml_attr_value(head, "TargetMode").is_some_and(|m| m != "Internal")
+        {
+            continue;
+        }
+        let id = xml_attr_value(head, "Id")?;
+        let target = xml_attr_value(head, "Target")?;
+        let name = target
+            .strip_prefix("/ppt/")
+            .or_else(|| target.strip_prefix("./"))
+            .unwrap_or(&target)
+            .strip_prefix("slides/")?;
+        if !name.ends_with(".xml")
+            || name.contains(['/', '\\', ':'])
+            || entries.insert(id, format!("ppt/slides/{name}")).is_some()
+        {
+            return None;
+        }
+    }
+    let list = iter_xml_elements_by_local(&doc, "sldIdLst");
+    let [(_, body)] = list.as_slice() else {
+        return None;
+    };
+    iter_xml_elements_by_local(body, "sldId")
+        .into_iter()
+        .take(40)
+        .map(|(head, _)| entries.remove(&xml_attr_value(head, "r:id")?))
+        .collect()
 }
 
 fn resolve_xlsx_sheet_entries(
@@ -2406,26 +2489,51 @@ fn resolve_xlsx_sheet_entries(
         .collect()
 }
 
-fn parse_xlsx_sheet_rows(
+pub(crate) const XLSX_PREVIEW_COLUMNS: usize = 60;
+pub(crate) fn parse_xlsx_sheet_rows(
     sheet_xml: &str,
     shared: &[String],
     date_styles: &[bool],
-) -> (Vec<Vec<String>>, usize) {
+    date1904: bool,
+) -> Option<(Vec<Vec<String>>, usize, bool)> {
+    let mut truncated = false;
     const MAX_PREVIEW_ROWS: usize = 300;
-    const MAX_PREVIEW_COLS: usize = 60;
+    let mut seen_rows = std::collections::HashSet::new();
     let mut rows: Vec<Vec<String>> = Vec::new();
     let mut total_rows = 0usize;
 
-    for (_, row_body) in iter_xml_elements_by_local(sheet_xml, "row") {
-        let mut cells: Vec<String> = Vec::new();
+    let mut next_row = 1usize;
+    let sheet_xml = worksheet_markup(sheet_xml)?;
+    for (head, row_body) in iter_xml_elements_by_local(&sheet_xml, "row") {
+        // 只投影预览窗口内的原始坐标。稀疏行的最大序号只参与总数，不按最大值分配。
+        let mut row_no = xml_attr_value(head, "r")
+            .map(|s| s.parse::<usize>())
+            .transpose()
+            .ok()?;
+        let mut seen_cells = std::collections::HashSet::new();
+        let mut cells = Vec::<String>::new();
         let mut next_col = 0usize;
-
+        let mut beyond = false;
         for (cell_head, cell_body) in iter_xml_elements_by_local(row_body, "c") {
-            let col_idx = xml_attr_value(cell_head, "r")
-                .and_then(|r| parse_xlsx_col_index(&r))
-                .unwrap_or(next_col);
+            let col_idx = if let Some(address) = xml_attr_value(cell_head, "r") {
+                let row = address
+                    .trim_start_matches(|c: char| c.is_ascii_alphabetic())
+                    .parse::<usize>()
+                    .ok()?;
+                if row_no.is_some_and(|declared| declared != row) {
+                    return None;
+                }
+                row_no = Some(row);
+                parse_xlsx_col_index(&address)?
+            } else {
+                next_col
+            };
+            if col_idx >= 16384 || !seen_cells.insert(col_idx) {
+                return None;
+            }
             next_col = col_idx.saturating_add(1);
-            if col_idx >= MAX_PREVIEW_COLS {
+            if col_idx >= XLSX_PREVIEW_COLUMNS {
+                beyond |= !cell_body.trim().is_empty();
                 continue;
             }
 
@@ -2449,9 +2557,8 @@ fn parse_xlsx_sheet_rows(
                     raw.trim()
                         .parse::<usize>()
                         .ok()
-                        .and_then(|idx| shared.get(idx))
-                        .cloned()
-                        .unwrap_or(raw)
+                        .and_then(|idx| shared.get(idx))?
+                        .clone()
                 }
                 Some("b") => {
                     let raw = iter_xml_elements_by_local(cell_body, "v")
@@ -2478,7 +2585,7 @@ fn parse_xlsx_sheet_rows(
                         .copied()
                         .unwrap_or(false);
                     if is_date {
-                        format_excel_serial_date(&raw).unwrap_or(raw)
+                        format_excel_serial_date(&raw, date1904).unwrap_or(raw)
                     } else {
                         raw
                     }
@@ -2494,15 +2601,27 @@ fn parse_xlsx_sheet_rows(
         while cells.last().is_some_and(|c| c.is_empty()) {
             cells.pop();
         }
-        if cells.iter().any(|c| !c.trim().is_empty()) {
-            total_rows += 1;
-            if rows.len() < MAX_PREVIEW_ROWS {
-                rows.push(cells);
+        let number = row_no.unwrap_or(next_row);
+        if !(1..=1_048_576).contains(&number) || !seen_rows.insert(number) {
+            return None;
+        }
+        next_row = number.saturating_add(1);
+        if beyond {
+            truncated = true;
+            total_rows = total_rows.max(number.min(1_048_576));
+        }
+        if (1..=1_048_576).contains(&number) && cells.iter().any(|c| !c.trim().is_empty()) {
+            total_rows = total_rows.max(number);
+            if number <= MAX_PREVIEW_ROWS {
+                if rows.len() < number {
+                    rows.resize_with(number, Vec::new);
+                }
+                rows[number - 1] = cells;
             }
         }
     }
 
-    (rows, total_rows)
+    Some((rows, total_rows, truncated || total_rows > MAX_PREVIEW_ROWS))
 }
 
 fn extract_xml_tag_texts(xml: &str, open_tag: &str, close_tag: &str) -> Vec<String> {
@@ -2588,11 +2707,19 @@ pub fn extract_office_zip_preview(ext: &str, bytes: &[u8]) -> Option<OfficeQuick
                 read_zip_entry_ci(&mut archive, "xl/styles.xml", MAX_XML_BYTES)
                     .map(|xml| parse_xlsx_date_style_flags(&xml))
                     .unwrap_or_default();
+            let date1904 = read_zip_entry_ci(&mut archive, "xl/workbook.xml", MAX_XML_BYTES)
+                .is_some_and(|xml| {
+                    iter_xml_elements_by_local(&xml, "workbookPr")
+                        .first()
+                        .and_then(|(head, _)| xml_attr_value(head, "date1904"))
+                        .is_some_and(|v| matches!(v.as_str(), "1" | "true"))
+                });
             let sheet_entries = resolve_xlsx_sheet_entries(&mut archive, MAX_XML_BYTES);
             let mut sheets = Vec::new();
             for (name, path) in sheet_entries.into_iter().take(32) {
                 if let Some(xml) = read_zip_entry_ci(&mut archive, &path, MAX_XML_BYTES) {
-                    let (rows, total_rows) = parse_xlsx_sheet_rows(&xml, &shared, &date_styles);
+                    let (rows, total_rows, _) =
+                        parse_xlsx_sheet_rows(&xml, &shared, &date_styles, date1904)?;
                     sheets.push(OfficeSheetPreview {
                         name,
                         rows,
@@ -2621,27 +2748,22 @@ pub fn extract_office_zip_preview(ext: &str, bytes: &[u8]) -> Option<OfficeQuick
             })
         }
         "pptx" => {
-            let mut slide_names: Vec<String> = (0..archive.len())
-                .filter_map(|i| archive.by_index(i).ok().map(|f| f.name().to_owned()))
-                .filter(|n| n.starts_with("ppt/slides/slide") && n.ends_with(".xml"))
-                .collect();
-            slide_names.sort();
+            let slide_names = presentation_order(&mut archive, MAX_XML_BYTES)?;
             let mut pages = Vec::new();
             for (idx, sname) in slide_names.iter().take(40).enumerate() {
-                if let Some(xml) = read_zip_entry_capped(&mut archive, sname, MAX_XML_BYTES) {
-                    let texts = extract_xml_tag_texts(&xml, "<a:t", "</a:t>");
-                    let body = texts.join("\n");
-                    pages.push(DocumentPage {
-                        page: idx + 1,
-                        text: if body.trim().is_empty() {
-                            "(空白幻灯片或纯图像内容)".to_owned()
-                        } else {
-                            body
-                        },
-                        width: 960,
-                        height: 540,
-                    });
-                }
+                let xml = read_zip_entry_capped(&mut archive, sname, MAX_XML_BYTES)?;
+                let texts = extract_xml_tag_texts(&xml, "<a:t", "</a:t>");
+                let body = texts.join("\n");
+                pages.push(DocumentPage {
+                    page: idx + 1,
+                    text: if body.trim().is_empty() {
+                        "(空白幻灯片或纯图像内容)".to_owned()
+                    } else {
+                        body
+                    },
+                    width: 960,
+                    height: 540,
+                });
             }
             if pages.is_empty() {
                 return None;
@@ -2691,7 +2813,78 @@ pub fn extract_office_zip_preview(ext: &str, bytes: &[u8]) -> Option<OfficeQuick
     }
 }
 
-fn extract_rtf_plain_text(raw: &str) -> String {
+fn rtf_bytes(bytes: &[u8], code_page: i32) -> Option<String> {
+    if bytes.is_ascii() || code_page == 65001 {
+        return String::from_utf8(bytes.to_vec()).ok();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use std::ffi::{c_char, c_void};
+        #[link(name = "CoreFoundation", kind = "framework")]
+        unsafe extern "C" {
+            fn CFStringCreateWithBytes(
+                allocator: *const c_void,
+                bytes: *const u8,
+                length: isize,
+                encoding: u32,
+                external: u8,
+            ) -> *const c_void;
+            fn CFStringGetCString(
+                value: *const c_void,
+                buffer: *mut c_char,
+                size: isize,
+                encoding: u32,
+            ) -> u8;
+            fn CFRelease(value: *const c_void);
+        }
+        let encoding = match code_page {
+            936 => 0x0632,
+            1252 => 0x0500,
+            _ => return None,
+        };
+        if bytes.contains(&0) {
+            return None;
+        }
+        let mut out = vec![0u8; bytes.len().checked_mul(4)?.checked_add(1)?];
+        // SAFETY: 系统仅转换给定字节。使用明确大小的输出缓冲，释放创建成功的字符串。
+        let ok = unsafe {
+            let text = CFStringCreateWithBytes(
+                std::ptr::null(),
+                bytes.as_ptr(),
+                bytes.len() as isize,
+                encoding,
+                0,
+            );
+            if text.is_null() {
+                return None;
+            }
+            let ok = CFStringGetCString(
+                text,
+                out.as_mut_ptr().cast(),
+                out.len() as isize,
+                0x08000100,
+            );
+            CFRelease(text);
+            ok
+        };
+        if ok == 0 {
+            return None;
+        }
+        out.truncate(out.iter().position(|&v| v == 0)?);
+        String::from_utf8(out).ok()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+}
+
+fn extract_rtf_plain_text(raw: &str) -> Option<String> {
+    let mut code_page = 1252;
+    // ANSI 后备字符数按组继承，一次十六进制转义仅代表一个后备字节。
+    let mut uc = 1usize;
+    let mut fallback = 0usize;
+    let mut groups = Vec::new();
     let bytes = raw.as_bytes();
     let mut out = String::new();
     let mut i = 0usize;
@@ -2700,14 +2893,21 @@ fn extract_rtf_plain_text(raw: &str) -> String {
     while i < bytes.len() {
         match bytes[i] {
             b'{' => {
+                if depth >= 1024 {
+                    return None;
+                }
+                groups.push((uc, code_page));
+                fallback = 0;
                 depth += 1;
-                let ahead = &raw[i + 1..raw.len().min(i + 24)];
+                let ahead = raw.get(i + 1..)?;
                 if skip_depth == 0
                     && (ahead.starts_with("\\*")
                         || ahead.starts_with("\\fonttbl")
                         || ahead.starts_with("\\colortbl")
                         || ahead.starts_with("\\stylesheet")
                         || ahead.starts_with("\\info")
+                        || ahead.starts_with("\\object")
+                        || ahead.starts_with("\\fldinst")
                         || ahead.starts_with("\\pict"))
                 {
                     skip_depth = depth;
@@ -2718,7 +2918,9 @@ fn extract_rtf_plain_text(raw: &str) -> String {
                 if skip_depth == depth {
                     skip_depth = 0;
                 }
-                depth = depth.saturating_sub(1);
+                (uc, code_page) = groups.pop()?;
+                fallback = 0;
+                depth -= 1;
                 i += 1;
             }
             b'\\' => {
@@ -2732,15 +2934,30 @@ fn extract_rtf_plain_text(raw: &str) -> String {
                 }
                 let next = bytes[i];
                 if matches!(next, b'\\' | b'{' | b'}') {
-                    out.push(next as char);
-                    i += 1;
-                } else if next == b'\'' && i + 2 < bytes.len() {
-                    if let Ok(code) = u8::from_str_radix(&raw[i + 1..i + 3], 16) {
-                        if (0x20..=0x7e).contains(&code) {
-                            out.push(code as char);
-                        }
+                    if fallback > 0 {
+                        fallback -= 1;
+                    } else {
+                        out.push(next as char);
                     }
-                    i += 3;
+                    i += 1;
+                } else if next == b'\'' {
+                    let mut group = Vec::new();
+                    loop {
+                        let byte = u8::from_str_radix(raw.get(i + 1..i + 3)?, 16).ok()?;
+                        if fallback > 0 {
+                            fallback -= 1;
+                        } else {
+                            group.push(byte);
+                        }
+                        i += 3;
+                        if !bytes.get(i..)?.starts_with(br"\'") {
+                            break;
+                        }
+                        i += 1;
+                    }
+                    if !group.is_empty() {
+                        out.push_str(&rtf_bytes(&group, code_page)?);
+                    }
                 } else if next.is_ascii_alphabetic() {
                     let word_start = i;
                     while i < bytes.len() && bytes[i].is_ascii_alphabetic() {
@@ -2763,7 +2980,14 @@ fn extract_rtf_plain_text(raw: &str) -> String {
                     if i < bytes.len() && bytes[i] == b' ' {
                         i += 1;
                     }
+                    if fallback > 0 && word != "bin" {
+                        fallback -= 1;
+                        continue;
+                    }
                     match word {
+                        "uc" => uc = usize::try_from(param?).ok().filter(|n| *n <= 255)?,
+                        "ansicpg" => code_page = param?,
+                        "bin" => return None,
                         "par" | "line" => out.push('\n'),
                         "tab" => out.push('\t'),
                         "u" => {
@@ -2772,27 +2996,25 @@ fn extract_rtf_plain_text(raw: &str) -> String {
                                 if let Some(ch) = char::from_u32(code) {
                                     out.push(ch);
                                 }
-                                // 跳过 RTF \uN 后的 1 个占位替代字符（如 ?）
-                                if i < bytes.len()
-                                    && bytes[i] != b'\\'
-                                    && bytes[i] != b'{'
-                                    && bytes[i] != b'}'
-                                {
-                                    i += 1;
-                                }
+                                fallback = uc;
                             }
                         }
                         _ => {}
                     }
                 } else {
+                    fallback = fallback.saturating_sub(1);
                     i += 1;
                 }
             }
             b'\r' | b'\n' => i += 1,
             _ => {
                 if skip_depth == 0 {
-                    if let Some(ch) = raw[i..].chars().next() {
-                        out.push(ch);
+                    if let Some(ch) = raw.get(i..)?.chars().next() {
+                        if fallback > 0 {
+                            fallback -= 1;
+                        } else {
+                            out.push(ch);
+                        }
                         i += ch.len_utf8();
                         continue;
                     }
@@ -2801,11 +3023,13 @@ fn extract_rtf_plain_text(raw: &str) -> String {
             }
         }
     }
-    out.lines()
-        .map(str::trim_end)
-        .filter(|l| !l.trim().is_empty())
-        .collect::<Vec<_>>()
-        .join("\n")
+    Some(
+        out.lines()
+            .map(str::trim_end)
+            .filter(|l| !l.trim().is_empty())
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
 }
 
 fn extract_html_like_text(raw: &str) -> String {
@@ -2933,7 +3157,7 @@ pub fn extract_legacy_doc_preview(bytes: &[u8]) -> Option<OfficeQuickPreview> {
     let head_trimmed = head.trim_start();
     let text = if head_trimmed.starts_with("{\\rtf") {
         let raw = String::from_utf8_lossy(bytes);
-        extract_rtf_plain_text(&raw)
+        extract_rtf_plain_text(&raw)?
     } else if head_trimmed.starts_with('<')
         || head_trimmed
             .to_ascii_lowercase()
@@ -2973,6 +3197,11 @@ pub type ZipEntryListing = (Vec<(String, u64, bool)>, usize);
 /// 仅读取 ZIP 中央目录（不解压任何字节），安全返回前 200 条内部文件与目录清单。
 pub fn list_zip_entries_from_path(path: &std::path::Path) -> Option<ZipEntryListing> {
     let file = std::fs::File::open(path).ok()?;
+    list_zip_entries_from_file(&file)
+}
+
+/// 使用已核验的同一文件句柄读取清单，避免另按路径打开替换件。
+pub fn list_zip_entries_from_file(file: &std::fs::File) -> Option<ZipEntryListing> {
     let mut archive = zip::ZipArchive::new(file).ok()?;
     let total = archive.len();
     let mut entries = Vec::with_capacity(total.min(200));
@@ -2988,6 +3217,27 @@ pub fn list_zip_entries_from_path(path: &std::path::Path) -> Option<ZipEntryList
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn zip_preview_does_not_reopen_a_replaced_path() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("资料.zip");
+        let write = |name: &str| {
+            let mut writer = zip::ZipWriter::new(std::fs::File::create_new(&path).unwrap());
+            writer
+                .start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            writer.finish().unwrap();
+        };
+        write("原件.txt");
+        let pinned = std::fs::File::open(&path).unwrap();
+        std::fs::rename(&path, home.path().join("已移走.zip")).unwrap();
+        write("替换件.txt");
+        let (original, _) = list_zip_entries_from_file(&pinned).unwrap();
+        assert_eq!(original[0].0, "原件.txt");
+        let (replaced, _) = list_zip_entries_from_path(&path).unwrap();
+        assert_eq!(replaced[0].0, "替换件.txt");
+    }
 
     fn build_sample_pdf(encrypted: bool, with_seal: bool) -> Vec<u8> {
         let mut pdf = String::from("%PDF-1.7\n");
@@ -3290,6 +3540,57 @@ mod tests {
             format_xml("<root><child></root>").unwrap_err(),
             PreviewFormatError::InvalidSyntax { .. }
         ));
+    }
+
+    #[test]
+    fn pptx_real_presentation_order_follows_slide_ids_and_skips_orphans() {
+        use std::io::Write;
+        let mut cursor = std::io::Cursor::new(Vec::<u8>::new());
+        let mut writer = zip::ZipWriter::new(&mut cursor);
+        let options = zip::write::SimpleFileOptions::default();
+        let order = [2, 10, 5, 1, 4, 3, 6, 7, 8, 9];
+        let mut ids = String::new();
+        let mut rels = String::new();
+        for i in order {
+            ids += &format!(r#"<p:sldId id="{}" r:id="item{i}"/>"#, i + 256);
+        }
+        for i in 1..=11 {
+            rels += &format!(
+                r#"<Relationship Id="item{i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide{i}.xml"/>"#
+            );
+            writer
+                .start_file(format!("ppt/slides/slide{i}.xml"), options)
+                .unwrap();
+            write!(writer, "<p:sld><a:t>第{i}张</a:t></p:sld>").unwrap();
+        }
+        writer.start_file("ppt/presentation.xml", options).unwrap();
+        write!(
+            writer,
+            "<p:presentation><p:sldIdLst>{ids}</p:sldIdLst></p:presentation>"
+        )
+        .unwrap();
+        writer
+            .start_file("ppt/_rels/presentation.xml.rels", options)
+            .unwrap();
+        write!(writer, "<Relationships>{rels}</Relationships>").unwrap();
+        writer.finish().unwrap();
+        let parsed = extract_office_zip_preview("pptx", cursor.get_ref()).unwrap();
+        assert_eq!(parsed.pages.len(), 10);
+        for (i, p) in parsed.pages.iter().enumerate() {
+            assert_eq!(p.page, i + 1);
+            assert_eq!(p.text, format!("第{}张", order[i]));
+        }
+    }
+
+    #[test]
+    fn xlsx_anchors_keep_sparse_real_rows_without_expanding_large_holes() {
+        let xml = r#"<row r="5"><c r="C5"><v>52</v></c></row><row><c r="B9"><v>4</v></c></row><row r="1048576"><c r="A1048576"><v>7</v></c></row>"#;
+        let (rows, total, truncated) = parse_xlsx_sheet_rows(xml, &[], &[], false).unwrap();
+        assert!(truncated);
+        assert_eq!(total, 1048576);
+        assert_eq!(rows.len(), 9);
+        assert_eq!(rows[4], ["", "", "52"]);
+        assert_eq!(rows[8], ["", "4"]);
     }
 
     #[test]

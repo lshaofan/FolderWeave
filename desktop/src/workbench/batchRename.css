@@ -1,0 +1,13 @@
+.hub-batch-rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 8px; }
+.hub-batch-rules label { display: grid; align-content: end; min-width: 0; gap: 4px; }
+.hub-batch-rules :is(.hub-input, .hub-select), .hub-batch-table .hub-input { min-width: 0; width: 100%; box-sizing: border-box; }
+.hub-batch-table { overflow: auto; max-height: max(200px, 42vh); }
+.hub-batch-table table { width: 100%; border-spacing: 0; table-layout: fixed; }
+.hub-batch-table th, .hub-batch-table td { text-align: start; padding: 6px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.hub-batch-table th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+.hub-batch-table td label { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.hub-batch-table td label bdi { min-width: 0; }
+.hub-batch-table tr:hover td { background: var(--hover); }
+.hub-batch-table [aria-invalid=true] { border-color: var(--danger); }
+.hub-batch-regex { display: flex; align-items: center; gap: 6px; min-height: 32px; }
+.hub-batch-regex + small { display: block; }

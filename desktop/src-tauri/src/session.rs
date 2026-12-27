@@ -87,16 +87,40 @@ pub struct Desktop {
 
 #[derive(Default)]
 struct Inner {
+    external_ids: std::collections::HashSet<Uuid>,
     tasks: tasks::Scheduler,
     workspace_paused: bool,
     store: Option<WorkspaceStore>,
     windows: HashMap<String, Window>,
-    parent_picks: HashMap<String, PathBuf>,
-    preview_tokens: Vec<(String, PathBuf, String)>,
+    parent_picks: HashMap<String, (PathBuf, String)>,
+    preview_tokens: Vec<workbench_hub::PreviewToken>,
 }
 
 #[derive(Default)]
 struct Window {
+    markdown_directory: Option<workbench_hub::knowledge::external::Directory>,
+    project_template: workbench_hub::project_template::Cache,
+    word_template: workbench_hub::word_template::Cache,
+    activity_report: workbench_hub::activity::Cache,
+    handoff: Option<Arc<workbench_hub::handoff::Ticket>>,
+    annual_ledger: workbench_hub::reports::ledger::Cache,
+    process_report: workbench_hub::targets::delivery::process::Cache,
+    canvas_share: workbench_hub::canvas_share::Cache,
+    library_picks: workbench_hub::library_import::Picks,
+    standards: Option<Arc<workbench_hub::standards::Preview>>,
+    delivery_preview: Option<workbench_hub::targets::delivery::Issued>,
+    transfer_preview: Option<workbench_hub::targets::transfer::Issued>,
+    canvas_history: workbench_hub::CanvasHistory,
+    unified: workbench_hub::targets::unified::Searches,
+    folder_epoch: workbench_hub::targets::pages::Epoch,
+    folder_pages: std::collections::VecDeque<workbench_hub::targets::pages::Snapshot>,
+    collection_watches: HashMap<Uuid, workbench_hub::targets::collection::Watch>,
+    folder_reads: HashMap<String, Arc<()>>,
+    version_recent: std::collections::VecDeque<Uuid>,
+    version_run: Option<workbench_hub::targets::versions::Run>,
+    version_previews: std::collections::BTreeMap<String, workbench_hub::targets::versions::Preview>,
+    contact_import_nonce: Option<Uuid>,
+    schedule_nonce: Option<Uuid>,
     graph_searches: HashMap<Uuid, graph_search::Observation>,
     graph_active: Option<graph::Subscription>,
     search: search::State,
@@ -199,10 +223,26 @@ impl Inner {
             .find(|tab| tab.page.cursor == cursor)
             .ok_or(BrowseError::StalePage.into())
     }
+    fn clear_folder_pages(&mut self) {
+        for w in self.windows.values_mut() {
+            w.transfer_preview = None;
+            w.delivery_preview = None;
+            w.unified.clear();
+            w.folder_epoch = Default::default();
+            w.folder_pages.clear();
+        }
+    }
     fn invalidate(&mut self, change: &Change) {
         self.invalidate_search();
         for window in self.windows.values_mut() {
             window.invalidate_graph_searches();
+            if change.kind == "rules" {
+                window.clear_versions();
+                window.collection_watches.clear();
+                window.folder_reads.clear();
+                window.folder_epoch = Default::default();
+                window.folder_pages.clear();
+            }
         }
         for tab in self.windows.values_mut().flat_map(|w| &mut w.tabs) {
             if change.layout_key.is_empty() || tab.page.layout_key == change.layout_key {
@@ -282,35 +322,6 @@ fn format_preview_protocol_url(token: &str) -> String {
 }
 
 impl Desktop {
-    pub fn mint_preview_url(&self, path: PathBuf, mime: &str) -> String {
-        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((existing, _, _)) = inner
-            .preview_tokens
-            .iter()
-            .find(|(_, p, m)| p == &path && m == mime)
-        {
-            return format_preview_protocol_url(existing);
-        }
-        let token = Uuid::new_v4().to_string();
-        inner
-            .preview_tokens
-            .push((token.clone(), path, mime.to_owned()));
-        if inner.preview_tokens.len() > 256 {
-            let excess = inner.preview_tokens.len() - 256;
-            inner.preview_tokens.drain(0..excess);
-        }
-        format_preview_protocol_url(&token)
-    }
-
-    pub fn resolve_preview_token(&self, token: &str) -> Option<(PathBuf, String)> {
-        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        inner
-            .preview_tokens
-            .iter()
-            .find(|(t, _, _)| t == token)
-            .map(|(_, p, m)| (p.clone(), m.clone()))
-    }
-
     pub fn new(root: PathBuf) -> Self {
         let label = "main".to_owned();
         let mut inner = Inner::default();
@@ -385,6 +396,16 @@ impl Desktop {
         ticket: Arc<()>,
         path: Option<&Path>,
     ) -> Result<Option<Page>> {
+        self.selected_with_root(session, ticket, path, None)
+    }
+
+    fn selected_with_root(
+        &self,
+        session: &str,
+        ticket: Arc<()>,
+        path: Option<&Path>,
+        expected: Option<&str>,
+    ) -> Result<Option<Page>> {
         if !self
             .active(session)?
             .window(&self.label)?
@@ -395,7 +416,12 @@ impl Desktop {
             return Err(WorkspaceError::StaleSession.into());
         }
         // 保留选择凭据直到慢盘返回。等待期间关闭或切换必须使旧选择失效。
-        let opened = path.map(Browser::open).transpose();
+        let opened = path
+            .map(|path| match expected {
+                Some(key) => Browser::open_verified(path, key),
+                None => Browser::open(path),
+            })
+            .transpose();
         let mut inner = self.active(session)?;
         inner.window(&self.label)?.take_ticket(&ticket)?;
         let Some((mut browser, page)) = opened? else {
@@ -551,6 +577,9 @@ impl Desktop {
                 .position(|t| t.page.cursor == cursor)
                 .ok_or(BrowseError::StalePage)?;
             w.search.reset();
+            w.transfer_preview = None;
+            w.delivery_preview = None;
+            w.unified.clear();
             w.invalidate_graph_searches();
             let tab = w.tabs.remove(i);
             if w.graph_active
@@ -566,6 +595,9 @@ impl Desktop {
             w.overrides.remove(&tab.page.tab_id);
         } else if w.tabs.len() <= 1 {
             w.search.reset();
+            w.transfer_preview = None;
+            w.delivery_preview = None;
+            w.unified.clear();
             w.invalidate_graph_searches();
             w.tabs.clear();
             w.graph_active = None;

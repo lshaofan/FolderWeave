@@ -1,0 +1,43 @@
+.project-activity > * { min-width: 0; flex: 0 0 auto; }
+.project-activity .hub-topbar { justify-content: flex-start; }
+.activity-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+.activity-actions button[aria-pressed='true'] { border-color: var(--accent); }
+.activity-panel, .activity-timeline > li {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.activity-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 10px 16px; }
+.activity-manual-fields { grid-template-columns: minmax(0, 1fr) minmax(150px, 12rem); }
+.activity-fields:not(.activity-panel), .activity-attachments { border: 0; padding: 0; }
+.activity-fields, .activity-attachments { min-width: 0; margin: 0; }
+.activity-attachments { display: grid; gap: 8px; }
+.activity-fields label, .activity-attachments label { display: grid; gap: 5px; min-width: 0; font-size: 13px; }
+.activity-attachments legend { margin-bottom: 8px; padding: 0; }
+.activity-fields :is(input, select, textarea) { width: 100%; min-width: 0; }
+.activity-full { grid-column: 1 / -1; }
+.activity-full textarea { min-height: 92px; }
+.activity-timeline { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.project-activity :is(h1, h2, p, dd) { margin: 0; overflow-wrap: anywhere; }
+.project-activity h2 { font-size: 16px; }
+.project-activity :is(p, time, dt, dd, .activity-actions > span) { font-size: 13px; }
+.activity-timeline :is(time, .activity-actions > span) { color: var(--muted); }
+.activity-timeline p, .activity-report-lines { white-space: pre-wrap; }
+.activity-object { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; }
+.activity-object dt { color: var(--muted); }
+.activity-report-lines p + p { margin-top: 4px; }
+.activity-actions :is(button, span) { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.project-activity [tabindex='-1'] { scroll-margin-block: 14px; }
+.activity-alert {
+  border: 1px solid color-mix(in srgb, var(--danger), var(--line) 50%);
+  border-radius: var(--hub-radius-sm);
+  padding: 8px 12px;
+}
+@media (max-width: 860px) {
+  .activity-manual-fields { grid-template-columns: minmax(0, 1fr); }
+  .project-activity.hub-page, .activity-panel, .activity-timeline > li { padding: 12px; gap: 10px; }
+}

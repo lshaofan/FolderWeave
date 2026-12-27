@@ -11,6 +11,7 @@ use weave_app::{
 };
 
 pub(super) struct State {
+    pub(super) budget: weave_app::search::IndexBudget,
     revision: Uuid,
     paused: bool,
     cleared: bool,
@@ -20,6 +21,7 @@ pub(super) struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
+            budget: Default::default(),
             revision: Uuid::new_v4(),
             active: None,
             paused: false,
@@ -35,6 +37,9 @@ impl Drop for State {
 }
 
 impl State {
+    pub(super) fn unavailable(&self) -> bool {
+        self.paused || self.cleared
+    }
     fn cancel(&mut self) {
         if let Some((_, token)) = self.active.take() {
             token.store(true, Ordering::Release);
@@ -71,10 +76,28 @@ impl Tab {
     }
 }
 
-struct Ready {
-    index: Index,
+impl Window {
+    pub(super) fn unified_index(&self, b: &Browser, revision: &str) -> Option<Arc<Ready>> {
+        self.tabs
+            .iter()
+            .filter(|t| {
+                t.searchable()
+                    && !t.search.catalog.dirty()
+                    && t.search
+                        .grant
+                        .as_ref()
+                        .is_some_and(|g| g.live(b).unwrap_or(false))
+            })
+            .filter_map(|t| t.search.index.as_ref())
+            .find(|i| i.index.revision == revision)
+            .cloned()
+    }
+}
+
+pub(super) struct Ready {
+    pub(super) index: Index,
     revisions: Vec<String>,
-    proof: [u8; 32],
+    pub(super) proof: [u8; 32],
 }
 type Signal = Arc<dyn Fn() + Send + Sync>;
 
@@ -110,6 +133,7 @@ impl Desktop {
             if let Some(tab) = window.tabs.iter_mut().find(|tab| tab.page.cursor == cursor) {
                 tab.search = Root::default();
                 window.search.reset();
+                window.unified.clear();
             } else {
                 return Err(WorkspaceError::StaleRevision.into());
             }
@@ -330,7 +354,7 @@ impl SearchTask {
             scan.on_change(move || wake());
         }
         let scanned = scan.run()?;
-        let (catalog, reader, (root, revisions, metadata)) =
+        let (catalog, reader, (root, revisions, metadata), budget) =
             self.with_root(cursor, epoch, |inner, browser, _| {
                 let (tab, store) = inner.catalog_parts(&host.label, cursor)?;
                 let catalog = tab.search.catalog.commit(scanned, browser, store, s)?;
@@ -344,14 +368,16 @@ impl SearchTask {
                             .map(|r| (grant, r))
                     })
                     .transpose()?;
-                Ok((catalog, reader, snapshot(browser, store, s)?))
+                let state = snapshot(browser, store, s)?;
+                let budget = inner.window(&host.label)?.search.budget.clone();
+                Ok((catalog, reader, state, budget))
             })?;
         let text = match &reader {
             Some((grant, reader)) if grant.valid(reader)? => Some((grant, reader)),
             _ => None,
         };
         let expired = reader.is_some() && text.is_none();
-        let index = Index::build(tab_id, label, catalog, metadata, text, token)?;
+        let index = budget.build(tab_id, label, catalog, metadata, text, token)?;
         let proof = index.proof(&root, token)?;
         Ok((
             Arc::new(Ready {
@@ -457,6 +483,7 @@ impl Desktop {
             }
         }
         window.search.reset();
+        window.unified.clear();
         for tab in &mut window.tabs {
             tab.search.catalog.cancel();
             tab.search.index = None;
@@ -533,6 +560,7 @@ impl Inner {
     pub(super) fn invalidate_search(&mut self) {
         for window in self.windows.values_mut() {
             window.search.reset();
+            window.unified.clear();
             for tab in &mut window.tabs {
                 tab.search.catalog.cancel();
                 tab.search.index = None;

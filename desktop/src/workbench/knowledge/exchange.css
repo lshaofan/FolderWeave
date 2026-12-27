@@ -1,0 +1,8 @@
+.kb-exchange { flex: 1; min-height: 0; overflow: auto; padding: 20px; color: var(--text); }
+.kb-exchange header { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.kb-exchange h2 { margin: 24px 0 8px; font-size: 15px; }
+.kb-exchange p { margin: 6px 0; color: var(--muted); line-height: 1.6; }
+.kb-exchange :is(button,select) { max-width: 100%; margin: 6px 8px 0 0; }
+.kb-exchange textarea.hub-input { width: 100%; min-height: 40vh; margin-top: 12px; resize: vertical; }
+.kb-copy-scope { border: 1px solid var(--border); max-height: 180px; min-width: 0; overflow: auto; }
+.kb-copy-scope label { display: block; padding: 4px; overflow-wrap: anywhere; }

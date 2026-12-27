@@ -1,4 +1,6 @@
+import type { ProjectTemplatePlan } from './hubProjectTemplate'
 import { invoke } from '@tauri-apps/api/core'
+import type { ContactSummary, ContactAssignment } from './contacts'
 import type { FolderPage } from './folder'
 import { formatIsoDate, parseIsoDate } from '../workbench/lunarCalendar'
 
@@ -30,7 +32,22 @@ export type HubInboxItem = {
   note: string
 }
 
-export type HubProject = {
+export type ProjectStatus = 'notStarted' | 'inProgress' | 'paused' | 'completed' | 'cancelled' | 'archived'
+export type ProgressMode = 'manual' | 'byTaskCount' | 'byWeight' | 'byStage' | 'bySubprojects'
+type ProjectSettings = {
+  progressMode?: ProgressMode
+  lifecycleStatus?: ProjectStatus
+  color?: string | null
+  ownerContactId?: string | null
+}
+
+export type HubProject = ProjectSettings & {
+  templatePlan?: ProjectTemplatePlan
+  parentId?: string
+  location?: string
+  previousLifecycleStatus?: ProjectStatus | null
+  progressBasis?: string
+  manualPercent?: number
   id: string
   name: string
   notes: string
@@ -53,6 +70,8 @@ export type HubProject = {
 }
 
 export type HubCanvasNodeMeta = {
+  visibility?: 'public' | 'internal' | 'private'
+  target?: CanvasEndpoint
   pinned: boolean
   note: string
   color: string | null
@@ -70,7 +89,12 @@ export type HubCanvasTopic = {
 
 export type HubCanvasFreeCard = {
   id: string
-  kind: 'note' | 'image' | 'video' | 'knowledge' | 'pulled'
+  kind: 'note' | 'image' | 'video' | 'knowledge' | 'pulled' | 'topic' | 'text' | 'url' | 'reference' | 'excerpt'
+  topicKey?: string
+  reference?: CanvasEndpoint
+  reconnectFrom?: HubTodoTarget
+  imageDataUrl?: string
+  attachmentId?: string
   title: string
   content: string
   color: string
@@ -82,14 +106,37 @@ export type HubCanvasFreeCard = {
   createdAt: number
 }
 
+export type CanvasPort = 'auto' | 'top' | 'right' | 'bottom' | 'left'
+export type CanvasEndpoint = HubTodoTarget & { catalogRevision?: string }
+
 export type HubCanvasLink = {
+  fromTarget?: CanvasEndpoint
+  toTarget?: CanvasEndpoint
+  direction?: 'none' | 'forward' | 'both'
+  shape?: 'straight' | 'curve' | 'elbow'
+  dashed?: boolean
+  color?: string
+  width?: number
+  fromPort?: CanvasPort
+  toPort?: CanvasPort
+  hidden?: boolean
   id: string
   fromKey: string
   toKey: string
   label: string
 }
 
+export type BranchOrder = {
+  root: CanvasEndpoint
+  mode: 'manual' | 'timeline' | 'name'
+  members: CanvasEndpoint[]
+  numbered: boolean
+  reasons: { from: string; to: string; reason: string }[]
+}
+
 export type HubProjectCanvasMeta = {
+  orders?: BranchOrder[]
+  omittedOrderFolders?: string[]
   nodeStyles: Record<string, HubCanvasNodeMeta>
   hiddenExts: string[]
   topics: HubCanvasTopic[]
@@ -106,7 +153,15 @@ export type HubSubtask = {
 export type HubTodoPriority = 'low' | 'medium' | 'high' | 'urgent'
 
 export type HubTodo = {
+  dependencies?: string[]
+  milestone?: boolean
+  weightExcluded?: boolean
+  startDate?: string | null
+  assigneeContactId?: string | null
+  weight?: number
+  attachments?: HubTodoTarget[]
   id: string
+  target?: HubTodoTarget
   title: string
   completed: boolean
   dueDate: string | null
@@ -122,6 +177,11 @@ export type HubTodo = {
   updatedAt: number
 }
 
+// 旧待办可能在勾完子项后仍为未完成。展示沿用宿主的升级规则，不回写旧档。
+export function taskProgress(todo: Pick<HubTodo, 'completed' | 'progress'>): number {
+  return todo.completed ? 100 : todo.progress === 100 ? 0 : todo.progress
+}
+
 export type HubNoteColor = 'yellow' | 'blue' | 'mint' | 'pink'
 
 export type HubStickyNote = {
@@ -134,14 +194,43 @@ export type HubStickyNote = {
   updatedAt: number
 }
 
-export type HubKnowledgeVersion = {
+export type KnowledgeBlock = {
+  id: string
+  type: 'heading' | 'paragraph' | 'quote' | 'checklist' | 'table' | 'code' | 'formula' | 'callout' |
+    'toggle' | 'attachment' | 'divider' | 'image' | 'audio' | 'video' | 'bulletList' | 'orderedList'
+  text: string
+  level?: number
+  checked?: boolean
+  collapsed?: boolean
+  language?: string
+  calloutKind?: string
+  rows?: string[][]
+  children?: KnowledgeBlock[]
+  attachmentPath?: string
+  attachmentName?: string
+  attachmentMime?: string
+  metadata?: Record<string, string>
+}
+export type KnowledgeReference = {
+  blockId: string
+  kind: 'page' | 'library' | 'contact' | 'project'
+  targetId: string
+  available?: boolean
+}
+type KnowledgeBody = {
+  blocks?: KnowledgeBlock[]
+  references?: KnowledgeReference[]
+}
+export type HubKnowledgeVersion = KnowledgeBody & {
+  title?: string | null
   id: string
   label: string
   content: string
   savedAt: number
 }
 
-export type HubKnowledgePage = {
+export type HubKnowledgePage = KnowledgeBody & {
+  backlinkIds?: string[]
   id: string
   parentId: string | null
   title: string
@@ -162,7 +251,7 @@ export type HubLibraryType = {
   subcategories: string[]
 }
 
-export type HubLibraryValidity = 'unverified' | 'effective' | 'superseded' | 'obsolete'
+export type HubLibraryValidity = 'upcoming' | 'unverified' | 'effective' | 'superseded' | 'obsolete'
 
 export type HubLibraryItem = {
   id: string
@@ -174,6 +263,9 @@ export type HubLibraryItem = {
   region: string
   code: string
   validity: HubLibraryValidity
+  effectiveDate?: string
+  expiryDate?: string
+  supersededById?: string
   tags: string[]
   notes: string
   storageMode: 'reference' | 'managed_copy'
@@ -255,12 +347,68 @@ export type HubStorageStats = {
   dataDirDisplay: string
 }
 
+type HubTargetScope = {
+  spaceId: string
+  projectId: string
+  folderId: string
+  kind: 'file' | 'folder'
+}
+
+export type HubTargetQuery = HubTargetScope & {
+  expectedRevision: number
+  selector: { by: 'entry'; relPath: string[] } | { by: 'record'; stableId: string }
+}
+
+export type HubResolvedTarget = HubTargetScope & {
+  currentStableId?: string
+  revision: number
+  catalogRevision: string
+  stableId: string
+  relPath: string[]
+}
+
+export type HubTodoTarget = HubTargetScope & { stableId: string }
+export type HubTargetsQuery = Omit<HubTargetScope, 'kind'> & { expectedRevision: number }
+type TodoGroup = Pick<HubTodoTarget, 'kind' | 'stableId'> & { todoIds: string[] }
+export type HubTodoTargets = Omit<HubTargetScope, 'kind'> & {
+  revision: number
+  catalogRevision: string
+  entries: Array<TodoGroup & { aliasIds?: string[]; relPath: string[]; openCount: number }>
+  unresolved: Array<TodoGroup & { code: 'NOT_FOUND' | 'AMBIGUOUS' }>
+}
+
+export type HubCanvasTargets = Omit<HubTodoTargets, 'entries' | 'unresolved'> & {
+  entries: Array<Omit<HubTodoTargets['entries'][number], 'todoIds' | 'openCount' | 'aliasIds'>>
+  unresolved: Array<Omit<HubTodoTargets['unresolved'][number], 'todoIds'>>
+}
+
+export type HubWriteGuard = {
+  spaceId: string
+  expectedRevision: number
+  operationId: string
+}
+
+export type HubRemovedProject = {
+  id: string
+  name: string
+  removedAt: number
+  scheduleConflicts?: import('./hubSchedule').ScheduleConflict[]
+  missingMilestoneTodoIds?: string[]
+}
+
 export type HubState = {
+  scheduleConflicts?: import('./hubSchedule').ScheduleConflict[]
+  relatedProjectId?: string
+  removedProjects?: HubRemovedProject[]
+  contacts: ContactSummary[]
+  contactAssignments: ContactAssignment[]
+  revision: number
   version: 1
   spaceId: string
   projects: HubProject[]
   todos: HubTodo[]
   notes: HubStickyNote[]
+  knowledgePageId?: string
   knowledgePages: HubKnowledgePage[]
   libraryTypes: HubLibraryType[]
   libraryItems: HubLibraryItem[]
@@ -275,9 +423,11 @@ export type HubParentPick = {
 }
 
 export type HubProjectCreateInput = {
+  progressMode?: ProgressMode
   name: string
   notes?: string
   department?: string
+  location?: string
   code?: string
   projectType?: string
   stageId?: string
@@ -290,11 +440,12 @@ export type HubProjectCreateInput = {
   participants?: string[]
 }
 
-export type HubProjectUpdateInput = {
+export type HubProjectUpdateInput = ProjectSettings & {
   id?: string
   name?: string
   notes?: string
   department?: string
+  location?: string
   code?: string
   projectType?: string
   stageId?: string
@@ -310,7 +461,13 @@ export type HubProjectUpdateInput = {
 }
 
 export type HubTodoInput = {
+  startDate?: string | null
+  assigneeContactId?: string | null
+  weight?: number
+  attachments?: CanvasEndpoint[]
   id?: string
+  target?: HubTodoTarget & { catalogRevision: string }
+  reconnectFrom?: HubTodoTarget
   title?: string
   completed?: boolean
   dueDate?: string | null
@@ -332,7 +489,8 @@ export type HubNoteInput = {
   pinned?: boolean
 }
 
-export type HubKnowledgeInput = {
+export type HubKnowledgeInput = KnowledgeBody & {
+  uploads?: {blockId:string; dataBase64:string}[]
   id?: string
   parentId?: string | null
   clearParentId?: boolean
@@ -364,6 +522,9 @@ export type HubLibraryItemInput = {
   region?: string
   code?: string
   validity?: HubLibraryValidity
+  effectiveDate?: string
+  expiryDate?: string
+  supersededById?: string
   tags?: string[]
   notes?: string
   storageMode?: 'reference' | 'managed_copy'
@@ -470,7 +631,11 @@ export function createDefaultHubState(spaceId = 'default'): HubState {
   return {
     version: 1,
     spaceId,
+    revision: 0,
+    contacts: [],
+    contactAssignments: [],
     projects: [],
+    removedProjects: [],
     todos: [],
     notes: [],
     knowledgePages: [],
@@ -566,13 +731,18 @@ function getTodoCompletedIso(todo: HubTodo): string | null {
   return isIsoDate(todo.dueDate) ? todo.dueDate : null
 }
 
-/** 判断项目是否已完成：处于末阶段、阶段标记 isDone，或进度 >= 100 */
+/** 新项目按生命周期判断是否结束，旧快照兼容阶段与进度推断。 */
 export function isProjectDone(project: HubProject, stages: HubStage[]): boolean {
+  if (project.lifecycleStatus) return ['completed', 'cancelled', 'archived'].includes(project.lifecycleStatus)
   if (project.progress >= 100) return true
   const matched = stages.find(stage => stage.id === project.stageId)
   if (matched?.isDone) return true
   const lastStage = stages.length > 0 ? stages[stages.length - 1] : undefined
   return lastStage !== undefined && project.stageId === lastStage.id
+}
+
+export function isProjectActive(project: HubProject, stages: HubStage[]): boolean {
+  return project.lifecycleStatus ? project.lifecycleStatus === 'inProgress' : !isProjectDone(project, stages)
 }
 
 /**
@@ -620,8 +790,8 @@ export function computeWorkbenchMetrics(state: HubState, todayIso: string): Work
   for (const project of projects) {
     stageCounts.set(project.stageId, (stageCounts.get(project.stageId) ?? 0) + 1)
     const done = isProjectDone(project, stages)
+    if (isProjectActive(project, stages)) activeProjectsCount += 1
     if (!done) {
-      activeProjectsCount += 1
       if (isIsoDate(project.dueDate)) {
         const diff = diffIsoDays(todayIso, project.dueDate)
         if (diff >= 0 && diff <= 14) {
@@ -796,7 +966,7 @@ export function withUtf8Bom(csv: string): string {
 }
 
 /** 将项目清单序列化为 RFC-4180 CSV（不含 BOM） */
-export function serializeProjectsCsv(projects: HubProject[], stages: HubStage[]): string {
+export function serializeProjectsCsv(projects: HubProject[], stages: HubStage[], contacts: ContactSummary[] = []): string {
   const stageMap = new Map(stages.map(stage => [stage.id, stage.name]))
   const header = [
     '项目名称',
@@ -812,7 +982,9 @@ export function serializeProjectsCsv(projects: HubProject[], stages: HubStage[])
     '备注',
   ]
   const rows = projects.map(project => {
-    const owners = project.members
+    const owners = project.ownerContactId != null
+      ? contacts.find(c => c.id === project.ownerContactId)?.name ?? ''
+      : project.ownerContactId === null ? '' : project.members
       .filter(member => member.role === 'owner')
       .map(member => member.name)
       .join(' / ')
@@ -862,14 +1034,18 @@ export function serializeCompletedTodosCsv(todos: HubTodo[], projects: HubProjec
 }
 
 function assertHubStateVersion(state: HubState): HubState {
-  if (state?.version !== version) {
+  if (state?.version !== version || !Number.isSafeInteger(state.revision) || state.revision < 0) {
     throw { code: 'UNSUPPORTED_VERSION' }
   }
-  return state
+  return state.contacts && state.contactAssignments ? state : {
+    ...state, contacts: state.contacts ?? [], contactAssignments: state.contactAssignments ?? [],
+  }
 }
 
-async function checkState(promise: Promise<HubState>): Promise<HubState> {
-  return assertHubStateVersion(await promise)
+export async function checkState(promise: Promise<HubState>, spaceId?: string): Promise<HubState> {
+  const state = assertHubStateVersion(await promise)
+  if (spaceId !== undefined && state.spaceId !== spaceId) throw { code: 'STALE_SESSION' }
+  return state
 }
 
 async function checkNullableState(promise: Promise<HubState | null>): Promise<HubState | null> {
@@ -914,7 +1090,7 @@ function buildTodoPayload(input: HubTodoInput): Record<string, unknown> {
   return payload
 }
 
-function buildKnowledgePayload(input: HubKnowledgeInput): Record<string, unknown> {
+export function buildKnowledgePayload(input: HubKnowledgeInput): Record<string, unknown> {
   const { clearParentId, clearCover, saveVersionLabel, ...rest } = input
   const payload: Record<string, unknown> = { ...rest }
   if (clearParentId) payload.parentId = null
@@ -930,8 +1106,135 @@ function buildKnowledgePayload(input: HubKnowledgeInput): Record<string, unknown
 // 31 个 Tauri IPC 命令封装（与 desktop/src-tauri/src/hub_commands.rs 1-to-1 对齐）
 // ============================================================================
 
-export function hubStateRead(session: string): Promise<HubState> {
-  return checkState(invoke<HubState>('hub_state_read', { version, session }))
+function validTargetPath(parts: string[], kind: 'file' | 'folder') {
+  return Array.isArray(parts) && (kind === 'folder' || parts.length > 0) &&
+    parts.every(part => typeof part === 'string' && part && part !== '.' && part !== '..' && !part.includes('/'))
+}
+
+function validateBatch(result: HubCanvasTargets, query: HubTargetsQuery) {
+  if (result?.spaceId !== query.spaceId) throw { code: 'STALE_SESSION' }
+  if (result.projectId !== query.projectId || result.folderId !== query.folderId) throw { code: 'IDENTITY_CHANGED' }
+  if (result.revision !== query.expectedRevision) throw { code: 'STALE_REVISION' }
+  const valid = (entry: { kind: string; stableId: string }) => entry && (entry.kind === 'file' || entry.kind === 'folder') &&
+    typeof entry.stableId === 'string' && entry.stableId
+  if (typeof result.catalogRevision !== 'string' || !result.catalogRevision ||
+      !Array.isArray(result.entries) || !result.entries.every(row => valid(row) && validTargetPath(row.relPath, row.kind)) ||
+      !Array.isArray(result.unresolved) || !result.unresolved.every(row => valid(row) &&
+        (row.code === 'NOT_FOUND' || row.code === 'AMBIGUOUS'))) throw { code: 'UNSUPPORTED_VERSION' }
+}
+
+export async function hubCanvasTargets(session: string, query: HubTargetsQuery): Promise<HubCanvasTargets> {
+  const result = await invoke<HubCanvasTargets>('hub_canvas_targets', { version, session, query })
+  validateBatch(result, query)
+  return result
+}
+
+type ReferenceQuery = Omit<HubTargetsQuery, 'folderId'> & { cardId: string }
+export const REFERENCE_PAGE_SIZE = 100
+export type HubReferenceCandidates = Omit<HubCanvasTargets, 'entries' | 'unresolved'> & {
+  cardId: string
+  offset: number
+  kind: 'file' | 'folder'
+  truncated: boolean
+  items: Array<{ stableId: string; relPath: string[]; size: number | null; modifiedMs: number | null; review: boolean }>
+}
+export type HubReferenceEntries = HubFolderEntriesReply & { cardId: string; revision: number; catalogRevision: string; hasUnverified: boolean }
+
+function validateReferenceRead(result: HubReferenceEntries | HubReferenceCandidates, query: ReferenceQuery) {
+  if (result?.cardId !== query.cardId) throw { code: 'IDENTITY_CHANGED' }
+  if (result.revision !== query.expectedRevision) throw { code: 'STALE_REVISION' }
+  if (typeof result.catalogRevision !== 'string' || !result.catalogRevision || typeof result.truncated !== 'boolean') {
+    throw { code: 'UNSUPPORTED_VERSION' }
+  }
+}
+
+export async function hubReferenceCandidates(
+  session: string, query: ReferenceQuery & { folderId: string; name?: string; offset?: number; expectedCatalogRevision?: string },
+) {
+  const offset = query.offset ?? 0
+  if (!Number.isSafeInteger(offset) || offset < 0 || (offset > 0 && !query.expectedCatalogRevision?.trim())) {
+    throw { code: 'INVALID_INPUT' }
+  }
+  const result = await invoke<HubReferenceCandidates>('hub_reference_candidates', { version, session, query })
+  validateReferenceRead(result, query)
+  if (result.spaceId !== query.spaceId) throw { code: 'STALE_SESSION' }
+  if (result.projectId !== query.projectId || result.folderId !== query.folderId) throw { code: 'IDENTITY_CHANGED' }
+  if (query.expectedCatalogRevision && query.expectedCatalogRevision !== result.catalogRevision) throw { code: 'STALE_REVISION' }
+  if (result.offset !== offset || !['file', 'folder'].includes(result.kind) || !Array.isArray(result.items) ||
+    result.items.length > REFERENCE_PAGE_SIZE ||
+    !result.items.every(row => row && typeof row.stableId === 'string' && row.stableId && validTargetPath(row.relPath, result.kind) &&
+      typeof row.review === 'boolean' && (row.size === null || Number.isFinite(row.size)) &&
+      (row.modifiedMs === null || Number.isFinite(row.modifiedMs)))) throw { code: 'UNSUPPORTED_VERSION' }
+  return result
+}
+
+export async function hubReferenceEntries(
+  session: string, query: ReferenceQuery & { relPath: string[]; showHidden?: boolean },
+) {
+  const result = await invoke<HubReferenceEntries>('hub_reference_entries', { version, session, query })
+  validateReferenceRead(result, query)
+  if (typeof result.hasUnverified !== 'boolean') throw { code: 'UNSUPPORTED_VERSION' }
+  if (!validTargetPath(result.relPath, 'folder') || !Array.isArray(result.entries) ||
+    !result.entries.every(e => e && (e.kind === 'file' || e.kind === 'folder') && validTargetPath(e.relPath, e.kind) &&
+      e.relPath.length === result.relPath.length + 1 && e.name === e.relPath.at(-1) &&
+      result.relPath.every((p, i) => e.relPath[i] === p))) throw { code: 'IDENTITY_CHANGED' }
+  return result
+}
+
+export async function hubCanvasImageRead(session: string, projectId: string, cardId: string, attachmentId: string): Promise<string> {
+  const url = await invoke<string>('hub_canvas_image_read', { version, session, projectId, cardId, attachmentId })
+  if (typeof url !== 'string' || !/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(url)) {
+    throw { code: 'UNSUPPORTED_VERSION' }
+  }
+  return url
+}
+
+export async function hubTodoTargets(session: string, query: HubTargetsQuery): Promise<HubTodoTargets> {
+  const result = await invoke<HubTodoTargets>('hub_todo_targets', { version, session, query })
+  validateBatch(result, query)
+  const validGroup = (row: TodoGroup) => Array.isArray(row.todoIds) && row.todoIds.every(id => typeof id === 'string' && id)
+  const identities = new Set<string>()
+  const unique = (value: string) => {
+    if (typeof value !== 'string' || !value || identities.has(value)) return false
+    identities.add(value)
+    return true
+  }
+  if (!result.entries.every(row => validGroup(row) && unique(row.stableId) &&
+      (row.aliasIds === undefined || (Array.isArray(row.aliasIds) && row.aliasIds.every(unique))) &&
+      Number.isSafeInteger(row.openCount) &&
+      row.openCount >= 0 && row.openCount <= row.todoIds.length) ||
+      !result.unresolved.every(validGroup)) throw { code: 'UNSUPPORTED_VERSION' }
+  return result
+}
+
+export async function hubTargetResolve(session: string, query: HubTargetQuery): Promise<HubResolvedTarget> {
+  const target = await invoke<HubResolvedTarget>('hub_target_resolve', { version, session, query })
+  return validateHubTarget(query, target)
+}
+
+export function validateHubTarget(query: HubTargetQuery, target: HubResolvedTarget): HubResolvedTarget {
+  if (target?.spaceId !== query.spaceId) throw { code: 'STALE_SESSION' }
+  if (!Number.isSafeInteger(target.revision) || target.revision < 0 || target.revision !== query.expectedRevision) {
+    throw { code: 'STALE_REVISION' }
+  }
+  if (target.projectId !== query.projectId || target.folderId !== query.folderId || target.kind !== query.kind ||
+      typeof target.stableId !== 'string' || !target.stableId ||
+      (target.currentStableId !== undefined && (typeof target.currentStableId !== 'string' || !target.currentStableId)) ||
+      (query.selector.by === 'record' && target.stableId !== query.selector.stableId)) {
+    throw { code: 'IDENTITY_CHANGED' }
+  }
+  if (typeof target.catalogRevision !== 'string' || !target.catalogRevision ||
+      !validTargetPath(target.relPath, target.kind)) {
+    throw { code: 'UNSUPPORTED_VERSION' }
+  }
+  if (query.selector.by === 'entry' && JSON.stringify(target.relPath) !== JSON.stringify(query.selector.relPath)) {
+    throw { code: 'IDENTITY_CHANGED' }
+  }
+  return target
+}
+
+export function hubStateRead(session: string, spaceId?: string): Promise<HubState> {
+  return checkState(invoke<HubState>('hub_state_read', { version, session }), spaceId)
 }
 
 export function hubProjectCreate(
@@ -949,34 +1252,20 @@ export function hubProjectCreate(
 
 export function hubProjectUpdate(
   session: string,
-  projectId: string,
-  input: Omit<HubProjectUpdateInput, 'id'>,
-): Promise<HubState>
-export function hubProjectUpdate(
-  session: string,
-  input: HubProjectUpdateInput & { id: string },
-): Promise<HubState>
-export function hubProjectUpdate(
-  session: string,
-  projectIdOrInput: string | (HubProjectUpdateInput & { id: string }),
-  maybeInput?: Omit<HubProjectUpdateInput, 'id'>,
+  ...args: [projectId: string, patch: Omit<HubProjectUpdateInput, 'id'>, guard: HubWriteGuard]
+    | [project: HubProjectUpdateInput & { id: string }, guard: HubWriteGuard]
 ): Promise<HubState> {
-  const projectId =
-    typeof projectIdOrInput === 'string' ? projectIdOrInput : projectIdOrInput.id
-  const rawInput =
-    typeof projectIdOrInput === 'string' ? (maybeInput ?? {}) : projectIdOrInput
-  return checkState(
-    invoke<HubState>('hub_project_update', {
-      version,
-      session,
-      projectId,
-      input: buildUpdateProjectPayload(rawInput),
-    }),
-  )
+  const [projectId, patch, guard] = args.length === 3 ? args : [args[0].id, args[0], args[1]] as const
+  const input = buildUpdateProjectPayload(patch)
+  return checkState(invoke<HubState>('hub_project_update', { version, session, projectId, input, guard }), guard.spaceId)
 }
 
-export function hubProjectDelete(session: string, projectId: string): Promise<HubState> {
-  return checkState(invoke<HubState>('hub_project_delete', { version, session, projectId }))
+export function hubProjectDelete(session: string, projectId: string, guard: HubWriteGuard): Promise<HubState> {
+  return checkState(invoke<HubState>('hub_project_delete', { version, session, projectId, guard }), guard.spaceId)
+}
+
+export function hubProjectRestore(session: string, projectId: string, guard: HubWriteGuard): Promise<HubState> {
+  return checkState(invoke<HubState>('hub_project_restore', { version, session, projectId, guard }), guard.spaceId)
 }
 
 export function hubProjectTouch(session: string, projectId: string): Promise<HubState> {
@@ -1044,82 +1333,70 @@ export function hubProjectOpenFolder(
   })
 }
 
-export function hubTodoUpsert(session: string, input: HubTodoInput): Promise<HubState> {
+export function hubTodoUpsert(session: string, input: HubTodoInput, guard: HubWriteGuard): Promise<HubState> {
   return checkState(
     invoke<HubState>('hub_todo_upsert', {
       version,
       session,
       input: buildTodoPayload(input),
+      guard,
     }),
+    guard.spaceId,
   )
 }
 
-export function hubTodoDelete(session: string, todoId: string): Promise<HubState> {
-  return checkState(invoke<HubState>('hub_todo_delete', { version, session, todoId }))
+export function hubTodoDelete(session: string, todoId: string, guard: HubWriteGuard): Promise<HubState> {
+  return checkState(invoke<HubState>('hub_todo_delete', { version, session, todoId, guard }), guard.spaceId)
 }
 
-export function hubNoteUpsert(session: string, input: HubNoteInput): Promise<HubState> {
-  return checkState(invoke<HubState>('hub_note_upsert', { version, session, input }))
+export function hubNoteUpsert(session: string, input: HubNoteInput, guard: HubWriteGuard): Promise<HubState> {
+  return checkState(invoke<HubState>('hub_note_upsert', { version, session, input, guard }), guard.spaceId)
 }
 
-export function hubNoteDelete(session: string, noteId: string): Promise<HubState> {
-  return checkState(invoke<HubState>('hub_note_delete', { version, session, noteId }))
+export function hubNoteDelete(session: string, noteId: string, guard: HubWriteGuard): Promise<HubState> {
+  return checkState(invoke<HubState>('hub_note_delete', { version, session, noteId, guard }), guard.spaceId)
 }
 
-export function hubNoteToTodo(
+export async function hubNoteToTodo(
   session: string,
   noteId: string,
-  projectId?: string | null,
-  dueDate?: string | null,
-  priority?: HubTodoPriority | null,
+  projectId: string | null | undefined,
+  dueDate: string | null | undefined,
+  priority: HubTodoPriority | null | undefined,
+  guard: HubWriteGuard,
 ): Promise<HubState> {
+  if (!guard) throw { code: 'INVALID_INPUT' }
   return checkState(
     invoke<HubState>('hub_note_to_todo', {
       version,
       session,
       noteId,
+      guard,
       projectId: projectId ?? null,
       ...(dueDate !== undefined ? { dueDate } : {}),
       ...(priority !== undefined ? { priority } : {}),
-    }),
+    }), guard.spaceId,
   )
 }
 
-export function hubKnowledgeUpsert(
-  session: string,
-  input: HubKnowledgeInput,
-): Promise<HubState> {
-  return checkState(
-    invoke<HubState>('hub_knowledge_upsert', {
-      version,
-      session,
-      input: buildKnowledgePayload(input),
-    }),
-  )
+export function hubKnowledgeUpsert(session: string, input: HubKnowledgeInput, guard: HubWriteGuard): Promise<HubState> {
+  return checkState(invoke<HubState>('hub_knowledge_upsert', {
+    version, session, input: buildKnowledgePayload(input), guard,
+  }), guard.spaceId)
 }
 
-export function hubKnowledgeTrash(
-  session: string,
-  pageId: string,
-  restore = false,
-): Promise<HubState> {
-  return checkState(
-    invoke<HubState>('hub_knowledge_trash', { version, session, pageId, restore }),
-  )
+export function hubKnowledgeTrash(session: string, pageId: string, restore: boolean, guard: HubWriteGuard): Promise<HubState> {
+  return checkState(invoke<HubState>('hub_knowledge_trash', { version, session, pageId, restore, guard }), guard.spaceId)
 }
 
-export function hubKnowledgeDelete(session: string, pageId: string): Promise<HubState> {
-  return checkState(invoke<HubState>('hub_knowledge_delete', { version, session, pageId }))
+export function hubKnowledgeDelete(session: string, pageId: string, guard: HubWriteGuard): Promise<HubState> {
+  return checkState(invoke<HubState>('hub_knowledge_delete', { version, session, pageId, guard }), guard.spaceId)
 }
 
-export function hubKnowledgeRestoreVersion(
-  session: string,
-  pageId: string,
-  versionId: string,
-): Promise<HubState> {
-  return checkState(
-    invoke<HubState>('hub_knowledge_restore_version', { version, session, pageId, versionId }),
-  )
+export function hubKnowledgeRestoreVersion(session: string, pageId: string, versionId: string, guard: HubWriteGuard): Promise<HubState> {
+  return checkState(invoke<HubState>('hub_knowledge_restore_version', {
+    version, session, pageId, versionId, guard,
+  }), guard.spaceId)
 }
 
 export function hubLibraryTypeUpsert(
@@ -1132,12 +1409,13 @@ export function hubLibraryTypeUpsert(
 export function hubLibraryItemUpsert(
   session: string,
   input: HubLibraryItemInput,
+  guard: HubWriteGuard,
 ): Promise<HubState> {
-  return checkState(invoke<HubState>('hub_library_item_upsert', { version, session, input }))
+  return checkState(invoke<HubState>('hub_library_item_upsert', { version, session, input, guard }), guard.spaceId)
 }
 
-export function hubLibraryItemDelete(session: string, itemId: string): Promise<HubState> {
-  return checkState(invoke<HubState>('hub_library_item_delete', { version, session, itemId }))
+export function hubLibraryItemDelete(session: string, itemId: string, guard: HubWriteGuard): Promise<HubState> {
+  return checkState(invoke<HubState>('hub_library_item_delete', { version, session, itemId, guard }), guard.spaceId)
 }
 
 export function hubLibraryAttachFile(
@@ -1162,8 +1440,8 @@ export function hubSeedSamples(
   return checkState(invoke<HubState>('hub_seed_samples', { version, session }))
 }
 
-export function hubPrefsSave(session: string, prefs: HubPrefs): Promise<HubState> {
-  return checkState(invoke<HubState>('hub_prefs_save', { version, session, prefs }))
+export function hubPrefsSave(session: string, prefs: HubPrefs, guard: HubWriteGuard): Promise<HubState> {
+  return checkState(invoke<HubState>('hub_prefs_save', { version, session, prefs, guard }), guard.spaceId)
 }
 
 export function hubBackupCreate(
@@ -1237,6 +1515,10 @@ export function hubExportCsv(
 }
 
 export type HubDirEntry = {
+  rank?: number
+  stableId?: string
+  currentStableId?: string
+  reasonBefore?: string
   name: string
   kind: 'folder' | 'file'
   ext: string
@@ -1260,6 +1542,7 @@ export function hubProjectFolderEntries(
   folderId: string,
   relPath: string[] = [],
   showHidden = false,
+  includeName?: string,
 ): Promise<HubFolderEntriesReply> {
   return invoke<HubFolderEntriesReply>('hub_project_folder_entries', {
     version: HUB_PROTOCOL_VERSION,
@@ -1268,6 +1551,7 @@ export function hubProjectFolderEntries(
     folderId,
     relPath,
     showHidden,
+    ...(includeName ? { includeName } : {}),
   })
 }
 
@@ -1294,19 +1578,66 @@ export type HubArchiveEntry = {
   isDir: boolean
 }
 
+export type HubPageElement = {
+  kind: string
+  x: number
+  y: number
+  width: number
+  height: number
+  text?: string
+  imageDataUrl?: string
+  rows?: string[][]
+  fontSize?: number
+  bold?: boolean
+  align?: string
+  color?: string
+  fill?: string
+}
+
+export type HubSheetChart = {
+  kind: string
+  title: string
+  categories: string[]
+  series: { name: string; values: (number | null)[] }[]
+}
+
 export type HubPreviewDocPage = {
+  width?: number
+  height?: number
+  elements?: HubPageElement[]
   page: number
   text: string
 }
 
 export type HubPreviewSheet = {
+  frozenRows?: number
+  frozenColumns?: number
+  charts?: HubSheetChart[]
   name: string
   rows: string[][]
   totalRows: number
   truncated: boolean
 }
 
+export type CadPoint = { x:number; y:number }
+export type CadSpace = 'model'|'layout'
+export type CadEntity = { layer:string; space:CadSpace } & (
+  | { type:'line'; start:CadPoint; end:CadPoint }
+  | { type:'circle'; center:CadPoint; radius:number }
+  | { type:'arc'; center:CadPoint; radius:number; startAngleDeg:number; endAngleDeg:number }
+  | { type:'text'; position:CadPoint; height:number; content:string; isMtext:boolean }
+)
+export type CadDrawing = {
+  format:string
+  activeSpace:CadSpace
+  background:'dark'|'light'|'blueprint'
+  layers:Array<{name:string;visible:boolean}>
+  entities:CadEntity[]
+}
 export type HubFilePreviewReply = {
+  cad?: CadDrawing | null
+  sourceVersion?: string
+  fileKey?: string
   folderId: string
   relPath: string[]
   name: string
@@ -1333,13 +1664,19 @@ export type HubFilePreviewReply = {
   summary: string | null
 }
 
+export type HubFilePreviewProof = Pick<HubResolvedTarget, 'spaceId' | 'stableId' | 'catalogRevision'> & {
+  expectedRevision: number
+}
+
 export function hubProjectFilePreview(
   session: string,
   projectId: string,
   folderId: string,
   relPath: string[],
+  proof?: HubFilePreviewProof,
 ): Promise<HubFilePreviewReply> {
   return invoke<HubFilePreviewReply>('hub_project_file_preview', {
+    ...(proof && { proof }),
     version: HUB_PROTOCOL_VERSION,
     session,
     projectId,
@@ -1391,32 +1728,18 @@ export function hubProjectCanvasMetaSave(
   session: string,
   projectId: string,
   canvasMeta: HubProjectCanvasMeta,
+  guard: HubWriteGuard,
 ): Promise<HubState> {
-  return invoke<HubState>('hub_project_canvas_meta_save', {
-    version: HUB_PROTOCOL_VERSION,
-    session,
-    projectId,
-    canvasMeta,
-  })
-}
-
-export function hubProjectFolderCreateItem(
-  session: string,
-  projectId: string,
-  folderId: string,
-  parentRelPath: string[],
-  kind: 'folder' | 'txt' | 'md' | 'csv',
-  name: string,
-): Promise<HubDirEntry> {
-  return invoke<HubDirEntry>('hub_project_folder_create_item', {
-    version: HUB_PROTOCOL_VERSION,
-    session,
-    projectId,
-    folderId,
-    parentRelPath,
-    kind,
-    name,
-  })
+  return checkState(
+    invoke<HubState>('hub_project_canvas_meta_save', {
+      version: HUB_PROTOCOL_VERSION,
+      session,
+      projectId,
+      canvasMeta,
+      guard,
+    }),
+    guard.spaceId,
+  )
 }
 
 export function hubProjectItemCopyText(
@@ -1433,40 +1756,6 @@ export function hubProjectItemCopyText(
     folderId,
     relPath,
     mode,
-  })
-}
-
-export function hubProjectItemMove(
-  session: string,
-  projectId: string,
-  srcFolderId: string,
-  srcRelPath: string[],
-  dstFolderId: string,
-  dstRelPath: string[],
-): Promise<void> {
-  return invoke<void>('hub_project_item_move', {
-    version: HUB_PROTOCOL_VERSION,
-    session,
-    projectId,
-    srcFolderId,
-    srcRelPath,
-    dstFolderId,
-    dstRelPath,
-  })
-}
-
-export function hubProjectItemTrash(
-  session: string,
-  projectId: string,
-  folderId: string,
-  relPath: string[],
-): Promise<void> {
-  return invoke<void>('hub_project_item_trash', {
-    version: HUB_PROTOCOL_VERSION,
-    session,
-    projectId,
-    folderId,
-    relPath,
   })
 }
 

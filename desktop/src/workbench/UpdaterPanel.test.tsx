@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   UPDATE_AUTO_CHECK_STORAGE_KEY,
   UPDATE_SOURCE_STORAGE_KEY,
+  updaterCheck,
+  updaterInstall,
 } from '../bridge/updater'
 import { UpdaterPanel } from './UpdaterPanel'
 
@@ -15,6 +17,7 @@ describe('UpdaterPanel', () => {
 
   afterEach(() => {
     cleanup()
+    vi.restoreAllMocks()
   })
 
   it('挂载时不主动联网检查，手动点击后按 CNB 优先完成发现、安装与重启', async () => {
@@ -57,7 +60,7 @@ describe('UpdaterPanel', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: '立即重启应用' })).toBeTruthy()
     })
-    expect(installUpdate).toHaveBeenCalledTimes(1)
+    expect(installUpdate).toHaveBeenCalledWith('auto')
 
     fireEvent.click(screen.getByRole('button', { name: '立即重启应用' }))
     await waitFor(() => {
@@ -143,5 +146,56 @@ describe('UpdaterPanel', () => {
 
     fireEvent.change(intervalSelect, { target: { value: 'off' } })
     expect(window.localStorage.getItem(UPDATE_AUTO_CHECK_STORAGE_KEY)).toBe('off')
+  })
+
+  it('其他窗口切换纯离线后，清除旧的安装入口并禁止手动检查', () => {
+    const checkUpdate = vi.fn()
+    const installUpdate = vi.fn()
+    render(<UpdaterPanel language="zh" currentVersion="1" checkUpdate={checkUpdate} installUpdate={installUpdate}
+      detectedUpdate={{
+        status: 'update_available', currentVersion: '1', latestVersion: '2', notes: null, pubDate: null,
+        resolvedSource: 'github', fallbackUsed: false, attemptedSources: ['github'],
+      }}
+    />)
+    const install = screen.getByRole('button', { name: '下载并安装' })
+    localStorage.setItem(UPDATE_SOURCE_STORAGE_KEY, 'offline')
+    fireEvent.click(install)
+    expect(installUpdate).not.toHaveBeenCalled()
+    fireEvent(window, new StorageEvent('storage', { key: UPDATE_SOURCE_STORAGE_KEY, newValue: 'offline' }))
+    expect(screen.queryByRole('button', { name: '下载并安装' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '检查更新' }))
+    expect(checkUpdate).not.toHaveBeenCalled()
+  })
+
+  it('桥接将当前来源传给安装命令，纯离线拒绝旧窗口的检查和安装', async () => {
+    const send = vi.fn()
+    await updaterInstall('auto', send)
+    expect(send).toHaveBeenCalledWith('updater_install', { mode: 'auto' })
+    localStorage.setItem(UPDATE_SOURCE_STORAGE_KEY, 'offline')
+    await expect(updaterCheck('auto', send)).rejects.toEqual({ code: 'OFFLINE' })
+    await expect(updaterInstall('auto', send)).rejects.toEqual({ code: 'OFFLINE' })
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  it('更新偏好读取异常时关闭自动与手动联网', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied') })
+    render(<UpdaterPanel language="zh" currentVersion="1" />)
+    expect((screen.getByLabelText('更新源') as HTMLSelectElement).value).toBe('offline')
+    expect((screen.getByLabelText('自动检查频率') as HTMLSelectElement).value).toBe('off')
+    expect((screen.getByRole('button', { name: '检查更新' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('更新源写入失败明确提示且不恢复先前联网模式', async () => {
+    const fail = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('denied') })
+    render(<UpdaterPanel language="zh" currentVersion="1" />)
+    const source = screen.getByLabelText('更新源') as HTMLSelectElement
+    fireEvent.change(source, { target: { value: 'offline' } })
+    expect((await screen.findByRole('alert')).textContent).toContain('保存')
+    expect(source.value).toBe('offline')
+    fireEvent.change(source, { target: { value: 'github' } })
+    expect(source.value).toBe('offline')
+    fail.mockRestore()
+    fireEvent.change(source, { target: { value: 'auto' } })
+    await waitFor(() => expect(source.value).toBe('auto'))
   })
 })

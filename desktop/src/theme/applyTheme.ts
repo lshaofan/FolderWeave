@@ -43,26 +43,29 @@ export function normalizeThemePrefs(raw: unknown): ThemePreferencesState {
   }
 }
 
-export function readStoredThemePrefs(): ThemePreferencesState {
+function storageKey(spaceId?: string) {
+  return spaceId === undefined ? THEME_STORAGE_KEY : `${THEME_STORAGE_KEY}.${spaceId}`
+}
+
+export function readCachedThemePrefs(spaceId?: string): ThemePreferencesState | undefined {
   try {
-    if (typeof localStorage === 'undefined') {
-      return createDefaultThemePreferences()
-    }
-    const raw = localStorage.getItem(THEME_STORAGE_KEY)
-    if (!raw) {
-      return createDefaultThemePreferences()
-    }
-    return normalizeThemePrefs(JSON.parse(raw))
+    if (typeof localStorage === 'undefined') return undefined
+    const raw = localStorage.getItem(storageKey(spaceId))
+    return raw ? normalizeThemePrefs(JSON.parse(raw)) : undefined
   } catch {
-    return createDefaultThemePreferences()
+    return undefined
   }
 }
 
-export function saveThemePrefsLocal(prefs: ThemePreferencesState): void {
+export function readStoredThemePrefs(spaceId?: string): ThemePreferencesState {
+  return readCachedThemePrefs(spaceId) ?? createDefaultThemePreferences()
+}
+
+export function saveThemePrefsLocal(prefs: ThemePreferencesState, spaceId?: string): void {
   const normalized = normalizeThemePrefs(prefs)
   try {
     if (typeof localStorage === 'undefined') return
-    localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(normalized))
+    localStorage.setItem(storageKey(spaceId), JSON.stringify(normalized))
   } catch {
     // Ignore storage quota or restricted-context failures gracefully.
   }
@@ -72,51 +75,65 @@ export function applyThemeToDocument(prefs: ThemePreferencesState): void {
   if (typeof document === 'undefined' || !document.documentElement) return
   const normalized = normalizeThemePrefs(prefs)
   const root = document.documentElement
-  root.setAttribute('data-theme', normalized.activeTheme)
+  root.setAttribute('data-theme', normalized.followSystem ? 'su_bai' : normalized.activeTheme)
   root.setAttribute('data-density', normalized.density)
   root.setAttribute('data-high-contrast', normalized.highContrast ? 'true' : 'false')
   root.setAttribute('data-reduced-motion', normalized.reducedMotion ? 'true' : 'false')
   root.setAttribute('data-follow-system', normalized.followSystem ? 'true' : 'false')
 }
 
-export async function loadHostThemePrefs(session?: string): Promise<ThemePreferencesState> {
-  const local = readStoredThemePrefs()
+type Appearance = Omit<ThemePreferencesState, 'installedThemeName'>
+export type AppearancePatch = Partial<Appearance>
+type WirePlatformPrefs = Appearance & {
+  version: 1
+  globalShortcutsEnabled: boolean
+  contextMenuEnabled: boolean
+  localAiEnabled: boolean
+}
+
+function appearanceFields(prefs: ThemePreferencesState): Appearance {
+  const { activeTheme, followSystem, density, highContrast, reducedMotion } = prefs
+  return { activeTheme, followSystem, density, highContrast, reducedMotion }
+}
+
+function themeRecord(value: unknown): Record<string, unknown> | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const record = value as Record<string, unknown>
+  const candidate = record.themePreferences ?? record.theme ?? record.prefs ?? record
+  if (!candidate || typeof candidate !== 'object' || !('activeTheme' in candidate) || !isThemeId(candidate.activeTheme)) return undefined
+  return candidate as Record<string, unknown>
+}
+
+function wirePrefs(record: Record<string, unknown> | undefined): WirePlatformPrefs | undefined {
+  if (record?.version !== 1 || !isDensityMode(record.density) || typeof record.followSystem !== 'boolean' ||
+      typeof record.highContrast !== 'boolean' || typeof record.reducedMotion !== 'boolean' ||
+      typeof record.globalShortcutsEnabled !== 'boolean' || typeof record.contextMenuEnabled !== 'boolean' ||
+      typeof record.localAiEnabled !== 'boolean') return undefined
+  return { version: 1, ...appearanceFields(normalizeThemePrefs(record)), globalShortcutsEnabled: record.globalShortcutsEnabled,
+    contextMenuEnabled: record.contextMenuEnabled, localAiEnabled: record.localAiEnabled }
+}
+
+export async function loadHostThemePrefs(session: string) {
   try {
-    const reply = await invoke<unknown>('platform_prefs_read', {
-      version: 1,
-      ...(session ? { session } : {}),
-    })
-    if (reply && typeof reply === 'object') {
-      const record = reply as Record<string, unknown>
-      const candidate =
-        record.themePreferences ?? record.theme ?? record.prefs ?? record
-      if (candidate && typeof candidate === 'object' && 'activeTheme' in candidate) {
-        const normalized = normalizeThemePrefs(candidate)
-        saveThemePrefsLocal(normalized)
-        return normalized
-      }
-    }
+    const record = themeRecord(await invoke<unknown>('platform_prefs_read', { version: 1, session }))
+    return record ? { prefs: normalizeThemePrefs(record), supportsSave: !!wirePrefs(record) } : undefined
   } catch {
-    // Non-Tauri browser, Vitest, or host without platform_prefs_read: fall back to localStorage.
+    return undefined
   }
-  return local
 }
 
 export async function saveHostThemePrefs(
-  session: string | undefined,
-  prefs: ThemePreferencesState,
-): Promise<ThemePreferencesState> {
-  const normalized = normalizeThemePrefs(prefs)
-  saveThemePrefsLocal(normalized)
+  session: string,
+  patch: AppearancePatch,
+  current: () => boolean,
+): Promise<ThemePreferencesState | undefined> {
+  if (!current()) return undefined
   try {
-    await invoke<unknown>('platform_prefs_save', {
-      version: 1,
-      ...(session ? { session } : {}),
-      themePreferences: normalized,
-      prefs: normalized,
-    })
-  } catch {
-    // Non-Tauri browser, Vitest, or host without platform_prefs_save: localStorage already updated.
+    const saved = wirePrefs(themeRecord(await invoke<unknown>('platform_appearance_patch', { version: 1, session, patch })))
+    if (!saved) throw { code: 'INVALID_PREFS_REPLY' }
+    return normalizeThemePrefs(saved)
+  } catch (cause) {
+    if (cause === 'Command platform_appearance_patch not found') return undefined
+    throw cause
   }
-  return normalized
 }

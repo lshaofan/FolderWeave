@@ -5,6 +5,12 @@ use serde::Deserialize;
 mod disk;
 mod journal;
 
+pub fn valid_file_name(name: &str) -> bool {
+    disk::valid(name)
+}
+pub fn case_only(from: &str, to: &str) -> bool {
+    disk::case_only(from, to)
+}
 /// C06 方案 B：在支持的平台上于「完整管理」模式允许执行单项改名与撤销；
 /// macOS APFS 宿主在执行前强制捕获受保护的 C04 内容快照并要求用户显式确认并发替换边界。
 pub const EXECUTION_SUPPORTED: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));

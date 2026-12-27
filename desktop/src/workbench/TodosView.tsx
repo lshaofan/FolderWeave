@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { TodoEntry, todoRow } from './TodoEntry'
+import { useSearchSelection, type SearchSelection } from './SearchNavigation'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Calendar as CalendarIcon,
   Check,
@@ -16,6 +18,7 @@ import {
 } from 'lucide-react'
 import {
   serializeCompletedTodosCsv,
+  taskProgress,
   type HubProject,
   type HubState,
   type HubSubtask,
@@ -24,36 +27,52 @@ import {
   type HubTodoPriority,
 } from '../bridge/hub'
 import {
+  exportCalendar, readCalendar, saveCalendarEvent,
+  type CalendarView, type LocalCalendarEvent,
+} from '../bridge/hubCalendar'
+import {
   formatIsoDate,
   getMonthGrid,
   getWeekDays,
   parseIsoDate,
   type CalendarCell,
 } from './lunarCalendar'
+import { useCalendarDayFocus } from './useCalendarDayFocus'
+import { useLocalToday } from './useLocalToday'
+import { TodoCalendarDay, type ScheduledItem } from './TodoCalendarDay'
+import { CALENDAR_DAY_MS, newCalendarEvent, TodoCalendarEditor, utcCalendarDate } from './TodoCalendarEditor'
+import { calendarError, TodoCalendarExchange } from './TodoCalendarExchange'
+import { TodoCalendarNotificationSetting } from './TodoCalendarReminders'
 
 export type TodosViewProps = {
+  session?: string
+  selection?: SearchSelection
   state: HubState
   readOnly: boolean
   initialMode?: 'list' | 'calendar'
   language: 'zh' | 'en'
-  onUpsertTodo: (input: HubTodoInput) => Promise<void>
+  onUpsertTodo: (input: HubTodoInput, revision?: number) => Promise<boolean>
   onDeleteTodo: (todoId: string) => Promise<void>
-  onOpenProject: (projectId: string) => void
+  onOpenProject: (projectId: string, todoId?: string) => void
+  onOpenReview?: (projectId: string, reviewId: string) => void
   onExportCsv: (defaultName: string, csv: string) => Promise<void>
+  onHandoff?: () => void
 }
 
 type SortMode = 'date' | 'project' | 'priority'
 type StatusFilter = 'all' | 'open' | 'completed' | 'task'
-type CalendarScale = 'week' | 'month'
+type CalendarScale = 'day' | 'week' | 'month'
 
 type CalendarEventItem = {
   id: string
   date: string
   title: string
-  category: 'project_due' | 'review' | 'task' | 'todo' | 'project_start'
+  category: 'project_due' | 'review' | 'task' | 'todo' | 'project_start' | 'event' | 'holiday'
   completed?: boolean
   projectId?: string
   todoId?: string
+  reviewId?: string
+  scheduled?: ScheduledItem
 }
 
 const PRIORITY_WEIGHT: Record<HubTodoPriority, number> = {
@@ -79,6 +98,8 @@ const EVENT_COLORS: Record<CalendarEventItem['category'], string> = {
   task: 'var(--blue)',
   todo: 'var(--accent)',
   project_start: 'var(--success)',
+  event: 'var(--accent)',
+  holiday: 'var(--warning)',
 }
 
 function addDays(base: Date, days: number): Date {
@@ -96,6 +117,8 @@ function makeSubtaskId(): string {
 }
 
 export function TodosView({
+  session,
+  selection,
   state,
   readOnly,
   initialMode = 'list',
@@ -103,11 +126,12 @@ export function TodosView({
   onUpsertTodo,
   onDeleteTodo,
   onOpenProject,
+  onOpenReview,
   onExportCsv,
+  onHandoff,
 }: TodosViewProps) {
   const zh = language === 'zh'
-  const today = useMemo(() => new Date(), [])
-  const todayIso = useMemo(() => formatIsoDate(today), [today])
+  const { today, todayIso, refreshToday } = useLocalToday()
 
   const [mode, setMode] = useState<'list' | 'calendar'>(initialMode)
   const [filterProject, setFilterProject] = useState<string>('all')
@@ -122,25 +146,48 @@ export function TodosView({
   const [quickProject, setQuickProject] = useState('')
   const [quickPriority, setQuickPriority] = useState<HubTodoPriority>('medium')
   const [quickTag, setQuickTag] = useState('')
+  const listEdit = useRef(0)
+  const calendarEdit = useRef(0)
   const [submitting, setSubmitting] = useState(false)
 
   // List UI state
   const [completedOpen, setCompletedOpen] = useState(false)
-  const [subtaskDrafts, setSubtaskDrafts] = useState<Record<string, string>>({})
-  const [progressDrafts, setProgressDrafts] = useState<Record<string, number>>({})
+  const [subtaskDrafts, setSubtaskDrafts] = useState<Record<string, { value: string; revision: number }>>({})
+  const [progressDrafts, setProgressDrafts] = useState<Record<string, { value: number; revision: number }>>({})
   const [editingTodoId, setEditingTodoId] = useState<string | null>(null)
+  const [savingRename, setSavingRename] = useState(false)
+  const [editingRevision, setEditingRevision] = useState(state.revision)
   const [editingTitle, setEditingTitle] = useState('')
 
   // Calendar UI state
   const [calScale, setCalScale] = useState<CalendarScale>('week')
-  const [anchorDate, setAnchorDate] = useState<Date>(() => new Date())
-  const [selectedDateIso, setSelectedDateIso] = useState<string>(todayIso)
+  const [calendarDate, setCalendarDate] = useState<string | null>(null)
+  const selectedDateIso = calendarDate ?? todayIso
+  const anchorDate = useMemo(() => parseIsoDate(selectedDateIso), [selectedDateIso])
   const [drawerOpen, setDrawerOpen] = useState(true)
   const [calQuickTitle, setCalQuickTitle] = useState('')
+  const [calendarReload, setCalendarReload] = useState(0)
+  const [calendarResult, setCalendarResult] = useState<{ key: string; view?: CalendarView; error?: string }>()
+  const [calendarEditor, setCalendarEditor] = useState<{
+    event: LocalCalendarEvent; scope: { spaceId: string; revision: number }; session: string; isNew: boolean
+  }>()
+  const [importOpen, setImportOpen] = useState<'ics' | { holidayRevision: number }>()
+  const [exporting, setExporting] = useState(false)
+  const [calendarNotice, setCalendarNotice] = useState<{ message: string; error?: boolean }>()
 
   useEffect(() => {
     setMode(initialMode)
   }, [initialMode])
+  useSearchSelection(selection)
+  useEffect(() => {
+    if (!selection) return
+    setMode('list')
+    setFilterProject('all')
+    setFilterPriority('all')
+    setFilterStatus('all')
+    setFilterTag('all')
+    setCompletedOpen(true)
+  }, [selection])
 
   const projectMap = useMemo(() => {
     const map = new Map<string, HubProject>()
@@ -155,11 +202,6 @@ export function TodosView({
     }
     return Array.from(set).sort((a, b) => a.localeCompare(b))
   }, [state.prefs.todoTags, state.todos])
-
-  const reviewStageSet = useMemo(
-    () => new Set(state.prefs.reviewStages.map(s => s.trim()).filter(Boolean)),
-    [state.prefs.reviewStages],
-  )
 
   const filteredTodos = useMemo(() => {
     const list = state.todos.filter(todo => {
@@ -223,11 +265,12 @@ export function TodosView({
   )
 
   const handleQuickAdd = async () => {
+    const submitted = listEdit.current
     const title = quickTitle.trim()
     if (!title || readOnly || submitting) return
     setSubmitting(true)
     try {
-      await onUpsertTodo({
+      const saved = await onUpsertTodo({
         title,
         dueDate: quickDate || null,
         projectId: quickProject || null,
@@ -235,6 +278,7 @@ export function TodosView({
         tags: quickTag ? [quickTag] : [],
         kind: 'todo',
       })
+      if (!saved || listEdit.current !== submitted) return
       setQuickTitle('')
       setQuickTag('')
     } finally {
@@ -243,18 +287,19 @@ export function TodosView({
   }
 
   const handleCalendarQuickAdd = async () => {
+    const submitted = calendarEdit.current
     const title = calQuickTitle.trim()
     if (!title || readOnly || submitting) return
     setSubmitting(true)
     try {
-      await onUpsertTodo({
+      const saved = await onUpsertTodo({
         title,
-        dueDate: selectedDateIso,
+        dueDate: calendarDate ?? refreshToday(),
         projectId: filterProject !== 'all' && filterProject !== 'none' ? filterProject : null,
         priority: 'medium',
         kind: 'todo',
       })
-      setCalQuickTitle('')
+      if (saved && calendarEdit.current === submitted) setCalQuickTitle('')
     } finally {
       setSubmitting(false)
     }
@@ -280,7 +325,6 @@ export function TodosView({
     await onUpsertTodo({
       id: todo.id,
       completed: !todo.completed,
-      ...(todo.kind === 'task' && !todo.completed ? { progress: 100 } : {}),
     })
   }
 
@@ -289,39 +333,41 @@ export function TodosView({
     await onUpsertTodo({
       id: todo.id,
       kind: 'task',
-      progress: todo.progress,
     })
   }
 
   const handleCommitProgress = async (todo: HubTodo, nextProgress: number) => {
     if (readOnly) return
-    try {
-      await onUpsertTodo({
-        id: todo.id,
-        progress: nextProgress,
-        ...(nextProgress >= 100 ? { completed: true } : {}),
+    const draft = progressDrafts[todo.id]
+    if (!draft) return
+    if (await onUpsertTodo({ id: todo.id, progress: nextProgress }, draft.revision)) {
+      setProgressDrafts(prev => {
+        if (prev[todo.id] !== draft) return prev
+        const next = { ...prev }
+        delete next[todo.id]
+        return next
       })
-    } finally {
-      clearProgressDraft(todo.id)
     }
   }
 
   const handleAddSubtask = async (todo: HubTodo) => {
     if (readOnly) return
-    const text = (subtaskDrafts[todo.id] ?? '').trim()
-    if (!text) return
+    const draft = subtaskDrafts[todo.id]
+    const text = draft?.value.trim()
+    if (!draft || !text) return
     const nextSubtasks: HubSubtask[] = [
       ...todo.subtasks,
       { id: makeSubtaskId(), title: text, done: false },
     ]
-    const doneCount = nextSubtasks.filter(s => s.done).length
-    const progress = Math.round((doneCount / nextSubtasks.length) * 100)
-    setSubtaskDrafts(prev => ({ ...prev, [todo.id]: '' }))
-    clearProgressDraft(todo.id)
-    await onUpsertTodo({
+    const saved = await onUpsertTodo({
       id: todo.id,
       subtasks: nextSubtasks,
-      progress,
+    }, draft.revision)
+    if (saved) setSubtaskDrafts(prev => {
+      if (prev[todo.id] !== draft) return prev
+      const next = { ...prev }
+      delete next[todo.id]
+      return next
     })
   }
 
@@ -330,45 +376,71 @@ export function TodosView({
     const nextSubtasks = todo.subtasks.map(s =>
       s.id === subtaskId ? { ...s, done: !s.done } : s,
     )
-    const doneCount = nextSubtasks.filter(s => s.done).length
-    const progress = nextSubtasks.length > 0 ? Math.round((doneCount / nextSubtasks.length) * 100) : todo.progress
-    clearProgressDraft(todo.id)
     await onUpsertTodo({
       id: todo.id,
       subtasks: nextSubtasks,
-      progress,
     })
   }
 
   const handleRemoveSubtask = async (todo: HubTodo, subtaskId: string) => {
     if (readOnly) return
     const nextSubtasks = todo.subtasks.filter(s => s.id !== subtaskId)
-    const doneCount = nextSubtasks.filter(s => s.done).length
-    const progress = nextSubtasks.length > 0 ? Math.round((doneCount / nextSubtasks.length) * 100) : todo.progress
-    clearProgressDraft(todo.id)
     await onUpsertTodo({
       id: todo.id,
       subtasks: nextSubtasks,
-      progress,
     })
   }
 
   const handleSaveRename = async (todo: HubTodo) => {
+    if (savingRename || readOnly) return
     const trimmed = editingTitle.trim()
-    setEditingTodoId(null)
-    if (!trimmed || trimmed === todo.title || readOnly) return
-    await onUpsertTodo({ id: todo.id, title: trimmed })
+    if (!trimmed || trimmed === todo.title) {
+      setEditingTodoId(null)
+      return
+    }
+    setSavingRename(true)
+    try {
+      if (await onUpsertTodo({ id: todo.id, title: trimmed }, editingRevision)) {
+        setEditingTodoId(current => current === todo.id ? null : current)
+      }
+    } finally {
+      setSavingRename(false)
+    }
   }
 
   // Calendar computations
   const calendarCells: CalendarCell[] = useMemo(() => {
-    if (calScale === 'week') {
-      return getWeekDays(anchorDate, today)
-    }
-    return getMonthGrid(anchorDate.getFullYear(), anchorDate.getMonth(), today)
-  }, [calScale, anchorDate, today])
+    if (calScale === 'month') return getMonthGrid(anchorDate.getFullYear(), anchorDate.getMonth(), today)
+    const week = getWeekDays(anchorDate, today)
+    if (calScale === 'day') return week.filter(cell => cell.iso === selectedDateIso)
+    return week
+  }, [calScale, anchorDate, selectedDateIso, today])
+  const calendarFocus = useCalendarDayFocus(calendarCells, selectedDateIso, language)
+  const firstCalendarDate = calendarCells[0]?.iso ?? selectedDateIso
+  const lastCalendarDate = calendarCells[calendarCells.length - 1]?.iso ?? selectedDateIso
+  const calendarKey = JSON.stringify([session, state.spaceId, firstCalendarDate, lastCalendarDate, calendarReload, state.revision])
+  const calendarView = calendarResult?.key === calendarKey ? calendarResult.view : undefined
+  const calendarLoadError = calendarResult?.key === calendarKey ? calendarResult.error : undefined
+
+  useEffect(() => {
+    if (!session || mode !== 'calendar') return
+    let current = true
+    // 全天事项按 UTC 日表示，时段按本地日期显示。查询窗口保留两端的时区余量。
+    void readCalendar(session, state.spaceId, {
+      rangeStartMs: Math.max(0, Date.parse(firstCalendarDate) - CALENDAR_DAY_MS),
+      rangeEndMs: Date.parse(lastCalendarDate) + 2 * CALENDAR_DAY_MS - 1,
+    }).then(view => {
+      if (current) setCalendarResult({ key: calendarKey, view })
+    }).catch(error => {
+      if (current) setCalendarResult({ key: calendarKey, error: calendarError(error, language) })
+    })
+    return () => { current = false }
+  }, [calendarKey, firstCalendarDate, language, lastCalendarDate, mode, session, state.spaceId])
 
   const calendarRangeLabel = useMemo(() => {
+    if (calScale === 'day') {
+      return anchorDate.toLocaleDateString(zh ? 'zh-CN' : 'en-US', { dateStyle: 'full' })
+    }
     if (calScale === 'month') {
       return zh
         ? `${anchorDate.getFullYear()}年${anchorDate.getMonth() + 1}月`
@@ -414,66 +486,136 @@ export function TodosView({
     }
 
     for (const todo of filteredTodos) {
+      if (todo.startDate && todo.startDate !== todo.dueDate) {
+        push({
+          id: `start-${todo.id}`, date: todo.startDate,
+          title: (zh ? '开始 · ' : 'Start · ') + todo.title,
+          category: todo.kind, completed: todo.completed, todoId: todo.id,
+          ...(todo.projectId ? { projectId: todo.projectId } : {}),
+        })
+      }
       if (!todo.dueDate) continue
-      const isReview =
-        todo.tags.some(t => reviewStageSet.has(t) || t.includes('审查')) ||
-        todo.title.includes('审查')
-      const category: CalendarEventItem['category'] = isReview
-        ? 'review'
-        : todo.kind === 'task'
-          ? 'task'
-          : 'todo'
       push({
         id: `todo-${todo.id}`,
         date: todo.dueDate,
-        title: todo.title,
-        category,
+        title: todo.milestone ? (zh ? '里程碑 · ' : 'Milestone · ') + todo.title : todo.title,
+        category: todo.kind,
         completed: todo.completed,
         ...(todo.projectId ? { projectId: todo.projectId } : {}),
         todoId: todo.id,
       })
     }
 
+    for (const review of calendarView?.reviews ?? []) {
+      if (!projectMap.has(review.projectId) || (filterProject !== 'all' && filterProject !== review.projectId)) continue
+      push({ id: `review-${review.id}`, title: review.title, date: formatIsoDate(new Date(review.scheduledAtMs)),
+        projectId: review.projectId, reviewId: review.id, category: 'review' })
+    }
+
+    if (filterProject === 'all' || filterProject === 'none') {
+      for (const { event, occurrences } of calendarView?.entries ?? []) {
+        if (filterStatus === 'task' || (filterStatus === 'open' && event.completed) ||
+          (filterStatus === 'completed' && !event.completed)) continue
+        for (const occurrence of occurrences) {
+          const dateOf = event.allDay ? utcCalendarDate : (ms: number) => formatIsoDate(new Date(ms))
+          const start = dateOf(occurrence.occurrenceStartMs)
+          const end = dateOf(occurrence.occurrenceEndMs - 1)
+          for (const cell of calendarCells) {
+            if (cell.iso < start || cell.iso > end) continue
+            push({ id: occurrence.occurrenceKey, date: cell.iso, title: event.title, category: 'event',
+              completed: event.completed, scheduled: { event, occurrence } })
+          }
+        }
+      }
+    }
+    for (const holiday of calendarView?.holidays ?? []) {
+      if (!calendarCells.some(cell => cell.iso === holiday.date)) continue
+      const prefix = holiday.kind === 'adjustedWorkday' ? (zh ? '补班 · ' : 'Workday · ') : ''
+      push({ id: `holiday-${holiday.date}-${holiday.name}-${map.get(holiday.date)?.length ?? 0}`,
+        date: holiday.date, title: prefix + holiday.name, category: 'holiday' })
+    }
+
     return map
-  }, [state.projects, filteredTodos, filterProject, reviewStageSet])
+  }, [state.projects, filteredTodos, filterProject, filterStatus, zh, calendarView, calendarCells, projectMap])
 
   const selectedDateTodos = useMemo(
     () =>
-      state.todos.filter(t => t.dueDate === selectedDateIso).sort((a, b) => Number(a.completed) - Number(b.completed)),
-    [state.todos, selectedDateIso],
+      filteredTodos.filter(t => t.dueDate === selectedDateIso || t.startDate === selectedDateIso).sort((a, b) => Number(a.completed) - Number(b.completed)),
+    [filteredTodos, selectedDateIso],
   )
 
   const upcomingTwoWeeks = useMemo(() => {
     const endIso = formatIsoDate(addDays(today, 14))
-    return state.todos
+    return filteredTodos
       .filter(t => !t.completed && t.dueDate !== null && t.dueDate >= todayIso && t.dueDate <= endIso)
       .sort((a, b) => (a.dueDate ?? '').localeCompare(b.dueDate ?? ''))
-  }, [state.todos, today, todayIso])
+  }, [filteredTodos, today, todayIso])
 
   const navigateCalendar = (delta: number) => {
-    if (calScale === 'week') {
-      setAnchorDate(prev => addDays(prev, delta * 7))
-    } else {
-      setAnchorDate(prev => new Date(prev.getFullYear(), prev.getMonth() + delta, 1))
-    }
+    const next = calScale === 'month'
+      ? new Date(anchorDate.getFullYear(), anchorDate.getMonth() + delta, 1)
+      : addDays(anchorDate, delta * (calScale === 'week' ? 7 : 1))
+    setCalendarDate(formatIsoDate(next))
   }
 
   const jumpToday = () => {
-    const now = new Date()
-    setAnchorDate(now)
-    setSelectedDateIso(formatIsoDate(now))
+    refreshToday()
+    setCalendarDate(null)
+  }
+
+  const switchMode = (next: 'list' | 'calendar') => {
+    refreshToday()
+    setMode(next)
+  }
+
+  function openCalendarEvent(event: LocalCalendarEvent, isNew = false) {
+    if (!session || readOnly || !calendarView) return
+    setCalendarEditor({ event, isNew, session, scope: { spaceId: state.spaceId, revision: calendarView.revision } })
+  }
+
+  function activateCalendarItem(item: CalendarEventItem) {
+    setCalendarDate(item.date)
+    if (item.scheduled) openCalendarEvent(item.scheduled.event)
+    else if (item.reviewId && item.projectId) onOpenReview?.(item.projectId, item.reviewId)
+    else if (!item.todoId && item.projectId) onOpenProject(item.projectId)
+  }
+
+  async function exportLocalCalendar() {
+    if (!session || !calendarView || exporting) return
+    if (!window.confirm(zh ? '导出整个工作空间的手动和导入日程，包含标题、重复规则和提醒，不受当前筛选限制。不含描述、待办和评审。同时包含原始 UID，可能带有邮箱。请确认可以分享。' : 'Export all manual and imported events in this workspace, including titles, recurrence and reminders, regardless of filters? Descriptions, todos and reviews are excluded. Original UIDs may contain email addresses. Check before sharing.')) return
+    setExporting(true)
+    setCalendarNotice(undefined)
+    try {
+      const result = await exportCalendar(session, { spaceId: state.spaceId, revision: calendarView.revision })
+      if (result) setCalendarNotice({ message: zh ? `已导出 ${result.fileName}` : `Exported ${result.fileName}` })
+    } catch (error) {
+      setCalendarNotice({ message: calendarError(error, language), error: true })
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  const renderSource = (todo: HubTodo) => {
+    const target = todo.target
+    if (!target || target.spaceId !== state.spaceId || target.projectId !== todo.projectId || !projectMap.has(target.projectId)) return null
+    return (
+      <button type="button" className="hub-btn hub-btn--sm" onClick={() => onOpenProject(target.projectId, todo.id)}>
+        {target.kind === 'file' ? (zh ? '定位文件' : 'Find file') : (zh ? '定位目录' : 'Find folder')}
+      </button>
+    )
   }
 
   const renderTodoRow = (todo: HubTodo) => {
     const project = todo.projectId ? projectMap.get(todo.projectId) : undefined
     const isOverdue = !todo.completed && todo.dueDate !== null && todo.dueDate < todayIso
     const pMeta = PRIORITY_META[todo.priority]
-    const currentProgress = progressDrafts[todo.id] ?? todo.progress
+    const currentProgress = progressDrafts[todo.id]?.value ?? taskProgress(todo)
     const subtaskDone = todo.subtasks.filter(s => s.done).length
 
     return (
       <div
         key={todo.id}
+        data-search-object={todo.id} {...todoRow(todo.id)}
         className="hub-card"
         style={{
           padding: '10px 12px',
@@ -501,6 +643,7 @@ export function TodosView({
                 className="hub-input"
                 autoFocus
                 value={editingTitle}
+                readOnly={savingRename || readOnly}
                 onChange={e => setEditingTitle(e.target.value)}
                 onBlur={() => void handleSaveRename(todo)}
                 onKeyDown={e => {
@@ -512,7 +655,8 @@ export function TodosView({
             ) : (
               <span
                 onDoubleClick={() => {
-                  if (readOnly) return
+                  if (readOnly || savingRename) return
+                  setEditingRevision(state.revision)
                   setEditingTodoId(todo.id)
                   setEditingTitle(todo.title)
                 }}
@@ -552,6 +696,8 @@ export function TodosView({
             </button>
           )}
 
+          <TodoEntry todo={todo} zh={zh} />
+          {renderSource(todo)}
           {todo.dueDate && (
             <span
               className="hub-badge"
@@ -628,7 +774,7 @@ export function TodosView({
                 disabled={readOnly}
                 value={currentProgress}
                 onChange={e =>
-                  setProgressDrafts(prev => ({ ...prev, [todo.id]: Number(e.target.value) }))
+                  setProgressDrafts(prev => ({ ...prev, [todo.id]: { value: Number(e.target.value), revision: prev[todo.id]?.revision ?? state.revision } }))
                 }
                 onMouseUp={e => void handleCommitProgress(todo, Number((e.target as HTMLInputElement).value))}
                 onTouchEnd={e => void handleCommitProgress(todo, Number((e.target as HTMLInputElement).value))}
@@ -688,10 +834,13 @@ export function TodosView({
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <input
                   className="hub-input"
-                  value={subtaskDrafts[todo.id] ?? ''}
-                  onChange={e =>
-                    setSubtaskDrafts(prev => ({ ...prev, [todo.id]: e.target.value }))
-                  }
+                  value={subtaskDrafts[todo.id]?.value ?? ''}
+                  onChange={e => {
+                    const value = e.target.value
+                    setSubtaskDrafts(prev => ({ ...prev, [todo.id]: {
+                      value, revision: prev[todo.id]?.value ? prev[todo.id]!.revision : state.revision,
+                    } }))
+                  }}
                   onKeyDown={e => {
                     if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                       e.preventDefault()
@@ -754,9 +903,37 @@ export function TodosView({
   }
 
   const hasAnyFiltered = filteredTodos.length > 0
+  const selectedEvents = eventsByDate.get(selectedDateIso) ?? []
+  if (calendarEditor && calendarEditor.session === session && calendarEditor.scope.spaceId === state.spaceId && !readOnly) {
+    return <TodoCalendarEditor event={calendarEditor.event} isNew={calendarEditor.isNew} language={language}
+      close={() => setCalendarEditor(undefined)}
+      save={async event => {
+        try {
+          await saveCalendarEvent(calendarEditor.session, calendarEditor.scope, event)
+          setCalendarEditor(undefined)
+          setCalendarReload(previous => previous + 1)
+          return undefined
+        } catch (error) {
+          return calendarError(error, language)
+        }
+      }} />
+  }
+  if (importOpen && session && !readOnly) {
+    const holidayRevision = typeof importOpen === 'object' ? importOpen.holidayRevision : undefined
+    return <TodoCalendarExchange session={session} spaceId={state.spaceId} language={language}
+      holidayRevision={holidayRevision} close={() => setImportOpen(undefined)} finish={count => {
+        setImportOpen(undefined)
+        setCalendarReload(previous => previous + 1)
+        setCalendarNotice({ message: holidayRevision === undefined
+          ? (zh ? `已导入 ${count} 项日程` : `Imported ${count} calendar event${count === 1 ? '' : 's'}`)
+          : (zh ? `已导入 ${count} 个调休日期` : `Imported ${count} holiday date${count === 1 ? '' : 's'}`) })
+      }} />
+  }
 
   return (
-    <div className="hub-page hub-page--flush" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+    <div data-search-dirty={!!(quickTitle || calQuickTitle || editingTodoId || submitting ||
+      Object.values(subtaskDrafts).some(row => row.value) || Object.keys(progressDrafts).length)}
+      className="hub-page hub-page--flush" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
       {/* Header */}
       <header className="hub-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -769,6 +946,7 @@ export function TodosView({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          {onHandoff && <button type="button" className="hub-btn hub-btn--sm" onClick={onHandoff}>{zh ? '离线交接' : 'Offline handoff'}</button>}
           <button
             type="button"
             className="hub-btn hub-btn--sm"
@@ -786,7 +964,7 @@ export function TodosView({
               role="tab"
               aria-selected={mode === 'calendar'}
               className={mode === 'calendar' ? 'hub-seg-active' : undefined}
-              onClick={() => setMode('calendar')}
+              onClick={() => switchMode('calendar')}
             >
               <CalendarIcon size={14} />
               {zh ? '日历' : 'Calendar'}
@@ -796,7 +974,7 @@ export function TodosView({
               role="tab"
               aria-selected={mode === 'list'}
               className={mode === 'list' ? 'hub-seg-active' : undefined}
-              onClick={() => setMode('list')}
+              onClick={() => switchMode('list')}
             >
               <ListTodo size={14} />
               {zh ? '列表' : 'List'}
@@ -891,7 +1069,7 @@ export function TodosView({
       {mode === 'list' ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1, minHeight: 0, overflowY: 'auto' }}>
           {/* Quick-add bar */}
-          <div className="hub-card hub-todo-quickbar">
+          <div className="hub-card hub-todo-quickbar" onChangeCapture={() => { listEdit.current++ }}>
             <Plus size={16} style={{ color: 'var(--accent)', flexShrink: 0 }} />
             <input
               className="hub-input"
@@ -1024,7 +1202,7 @@ export function TodosView({
                   style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: '4px 8px' }}
                 >
                   <ChevronLeft size={14} />
-                  {calScale === 'week' ? (zh ? '上一周' : 'Prev') : (zh ? '上一月' : 'Prev')}
+                  {zh ? { day: '上一日', week: '上一周', month: '上一月' }[calScale] : 'Prev'}
                 </button>
                 <button type="button" className="hub-btn" onClick={jumpToday} style={{ padding: '4px 10px' }}>
                   {zh ? '今天' : 'Today'}
@@ -1035,7 +1213,7 @@ export function TodosView({
                   onClick={() => navigateCalendar(1)}
                   style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: '4px 8px' }}
                 >
-                  {calScale === 'week' ? (zh ? '下一周' : 'Next') : (zh ? '下一月' : 'Next')}
+                  {zh ? { day: '下一日', week: '下一周', month: '下一月' }[calScale] : 'Next'}
                   <ChevronRight size={14} />
                 </button>
               </div>
@@ -1067,11 +1245,16 @@ export function TodosView({
               ))}
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
               <div className="hub-seg">
+                <button type="button" className={calScale === 'day' ? 'hub-seg-active' : undefined}
+                  aria-pressed={calScale === 'day'} onClick={() => setCalScale('day')}>
+                  {zh ? '日' : 'Day'}
+                </button>
                 <button
                   type="button"
                   className={calScale === 'week' ? 'hub-seg-active' : undefined}
+                  aria-pressed={calScale === 'week'}
                   onClick={() => setCalScale('week')}
                 >
                   {zh ? '周' : 'Week'}
@@ -1079,6 +1262,7 @@ export function TodosView({
                 <button
                   type="button"
                   className={calScale === 'month' ? 'hub-seg-active' : undefined}
+                  aria-pressed={calScale === 'month'}
                   onClick={() => setCalScale('month')}
                 >
                   {zh ? '月' : 'Month'}
@@ -1093,8 +1277,29 @@ export function TodosView({
                 {drawerOpen ? <PanelRightClose size={14} /> : <PanelRightOpen size={14} />}
                 {drawerOpen ? (zh ? '收起待办清单' : 'Hide list') : (zh ? '展开待办清单' : 'Show list')}
               </button>
+              {session && <>
+                <button type="button" className="hub-btn" disabled={readOnly || !calendarView}
+                  onClick={() => openCalendarEvent(newCalendarEvent(selectedDateIso, crypto.randomUUID()), true)}>
+                  {zh ? '新建日程' : 'New event'}
+                </button>
+                <button type="button" className="hub-btn" disabled={readOnly} onClick={() => setImportOpen('ics')}>
+                  {zh ? '导入 ICS' : 'Import ICS'}
+                </button>
+                <button type="button" className="hub-btn" disabled={!calendarView || exporting} onClick={() => void exportLocalCalendar()}>
+                  {zh ? '导出 ICS' : 'Export ICS'}
+                </button>
+                <button type="button" className="hub-btn" disabled={readOnly || !calendarView}
+                  onClick={() => { if (calendarView) setImportOpen({ holidayRevision: calendarView.revision }) }}>
+                  {zh ? '导入调休包' : 'Import holiday pack'}
+                </button>
+                {!readOnly && <TodoCalendarNotificationSetting spaceId={state.spaceId} language={language} />}
+              </>}
             </div>
           </div>
+          {calendarNotice && <p role={calendarNotice.error ? 'alert' : 'status'}>{calendarNotice.message}</p>}
+          {calendarLoadError && <div role="alert">{calendarLoadError}
+            <button type="button" className="hub-btn" onClick={() => setCalendarReload(value => value + 1)}>{zh ? '重试' : 'Retry'}</button>
+          </div>}
 
           {/* Calendar body + collapsible drawer */}
           <div style={{ display: 'flex', gap: 12, flex: 1, minHeight: 0 }}>
@@ -1122,7 +1327,7 @@ export function TodosView({
                     color: 'var(--muted)',
                   }}
                 >
-                  {['周一', '周二', '周三', '周四', '周五', '周六', '周日'].map(d => (
+                  {(zh ? ['周一', '周二', '周三', '周四', '周五', '周六', '周日'] : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']).map(d => (
                     <div key={d} style={{ padding: '6px 8px', textAlign: 'center' }}>
                       {d}
                     </div>
@@ -1130,7 +1335,22 @@ export function TodosView({
                 </div>
               )}
 
-              <div
+              {calScale === 'day' ? (
+                <TodoCalendarDay date={selectedDateIso} language={language} open={openCalendarEvent}
+                  proposeMove={readOnly || !calendarView ? undefined : openCalendarEvent}
+                  timed={selectedEvents.flatMap(item => item.scheduled && !item.scheduled.event.allDay ? [item.scheduled] : [])}
+                  allDay={selectedEvents.filter(event => !event.scheduled || event.scheduled.event.allDay).map(event => event.category === 'holiday'
+                    ? <p key={event.id}>{event.title}</p> : (
+                    <button key={event.id} type="button" className="hub-btn"
+                      data-todo-row={event.todoId} data-todo-open={event.todoId}
+                      onClick={() => activateCalendarItem(event)}>
+                      {event.title}
+                    </button>
+                  ))} />
+              ) : <div
+                ref={calendarFocus.gridRef}
+                role="group"
+                aria-label={zh ? '选择日期' : 'Choose a date'}
                 style={{
                   display: 'grid',
                   gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
@@ -1145,7 +1365,7 @@ export function TodosView({
                   return (
                     <div
                       key={cell.iso}
-                      onClick={() => setSelectedDateIso(cell.iso)}
+                      onClick={() => setCalendarDate(cell.iso)}
                       style={{
                         borderRight: '1px solid var(--line)',
                         borderBottom: '1px solid var(--line)',
@@ -1163,7 +1383,11 @@ export function TodosView({
                         minHeight: calScale === 'week' ? 280 : 96,
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 4 }}>
+                      <button
+                        type="button"
+                        {...calendarFocus.dayProps(cell)}
+                        style={{ alignItems: 'baseline', justifyContent: 'space-between', gap: 4, padding: 0, outlineOffset: -2 }}
+                      >
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                           {calScale === 'week' && (
                             <span style={{ fontSize: 12, color: 'var(--muted)' }}>{cell.weekdayLabel}</span>
@@ -1194,19 +1418,17 @@ export function TodosView({
                         >
                           {cell.lunarShort}
                         </span>
-                      </div>
+                      </button>
 
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 4, overflowY: 'auto' }}>
-                        {events.map(ev => (
+                        {events.map(ev => ev.category === 'holiday' ? <span key={ev.id} className="hub-subtitle">{ev.title}</span> : (
                           <button
                             key={ev.id}
+                            data-todo-row={ev.todoId} data-todo-open={ev.todoId}
                             type="button"
                             onClick={e => {
                               e.stopPropagation()
-                              setSelectedDateIso(cell.iso)
-                              if ((ev.category === 'project_due' || ev.category === 'project_start') && ev.projectId) {
-                                onOpenProject(ev.projectId)
-                              }
+                              activateCalendarItem(ev)
                             }}
                             style={{
                               textAlign: 'left',
@@ -1226,6 +1448,10 @@ export function TodosView({
                             }}
                             title={ev.title}
                           >
+                            {ev.scheduled && !ev.scheduled.event.allDay &&
+                              `${new Date(ev.scheduled.occurrence.occurrenceStartMs).toLocaleTimeString(zh ? 'zh-CN' : 'en-US', {
+                                hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+                              })} · `}
                             {ev.title}
                           </button>
                         ))}
@@ -1233,7 +1459,7 @@ export function TodosView({
                     </div>
                   )
                 })}
-              </div>
+              </div>}
             </div>
 
             {/* Right collapsible 2-week drawer */}
@@ -1259,9 +1485,10 @@ export function TodosView({
                 <div style={{ display: 'flex', gap: 6 }}>
                   <input
                     className="hub-input"
+                    aria-label={zh ? `添加待办到 ${formatMonthDayZh(selectedDateIso)}` : `Add todo to ${selectedDateIso}`}
                     disabled={readOnly}
                     value={calQuickTitle}
-                    onChange={e => setCalQuickTitle(e.target.value)}
+                    onChange={e => { calendarEdit.current++; setCalQuickTitle(e.target.value) }}
                     onKeyDown={e => {
                       if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                         e.preventDefault()
@@ -1278,6 +1505,7 @@ export function TodosView({
                   <button
                     type="button"
                     className="hub-btn hub-btn-primary"
+                    aria-label={zh ? '添加待办' : 'Add todo'}
                     disabled={readOnly || !calQuickTitle.trim() || submitting}
                     onClick={() => void handleCalendarQuickAdd()}
                     style={{ padding: '4px 10px', fontSize: 12 }}
@@ -1298,7 +1526,7 @@ export function TodosView({
                   ) : (
                     selectedDateTodos.map(todo => (
                       <div
-                        key={todo.id}
+                        key={todo.id} {...todoRow(todo.id)}
                         style={{
                           display: 'flex',
                           alignItems: 'center',
@@ -1322,8 +1550,10 @@ export function TodosView({
                             color: todo.completed ? 'var(--muted)' : 'var(--text)',
                           }}
                         >
-                          {todo.title}
+                          {todo.dueDate !== selectedDateIso ? (zh ? '开始 · ' : 'Start · ') : todo.milestone ? (zh ? '里程碑 · ' : 'Milestone · ') : ''}{todo.title}
                         </span>
+                        <TodoEntry todo={todo} zh={zh} />
+                        {renderSource(todo)}
                       </div>
                     ))
                   )}
@@ -1341,7 +1571,7 @@ export function TodosView({
                   ) : (
                     upcomingTwoWeeks.map(todo => (
                       <div
-                        key={todo.id}
+                        key={todo.id} {...todoRow(todo.id)}
                         style={{
                           display: 'flex',
                           alignItems: 'center',
@@ -1369,6 +1599,8 @@ export function TodosView({
                               : ''}
                           </div>
                         </div>
+                        <TodoEntry todo={todo} zh={zh} />
+                        {renderSource(todo)}
                       </div>
                     ))
                   )}

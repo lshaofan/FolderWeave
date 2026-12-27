@@ -15,17 +15,32 @@ const MAX_BYTES: u64 = 64 * 1024 * 1024;
 
 // 不区分大小写或 Unicode 规范形式的卷可能仍能按旧名打开。只核对目录项，不跟随别名。
 pub(super) fn exact_name(dir: &Dir, name: &OsStr, remaining: &mut usize) -> bool {
-    let Ok(entries) = dir.entries() else {
-        return false;
+    exact_name_with(dir, name, remaining, || true).unwrap_or(false)
+}
+
+// 路径分段核对也可能遇到十万项父目录。None 表示调用方已撤销本次读取。
+pub(super) fn exact_name_with(
+    dir: &Dir,
+    name: &OsStr,
+    remaining: &mut usize,
+    mut active: impl FnMut() -> bool,
+) -> Option<bool> {
+    let Ok(mut entries) = dir.entries() else {
+        return Some(false);
     };
-    for entry in entries.take(*remaining) {
+    while *remaining > 0 {
+        if !active() {
+            return None;
+        }
+        let Some(Ok(entry)) = entries.next() else {
+            return Some(false);
+        };
         *remaining -= 1;
-        let Ok(entry) = entry else { return false };
         if entry.file_name() == name {
-            return true;
+            return Some(true);
         }
     }
-    false
+    Some(false)
 }
 
 fn ensure_active(active: &dyn Fn() -> bool) -> Result<(), ProjectError> {

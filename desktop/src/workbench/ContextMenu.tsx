@@ -14,11 +14,15 @@ export type ContextMenuItem =
       checked?: boolean
       danger?: boolean
       disabled?: boolean
+      requiresRoot?: string
       onSelect?: () => void
       children?: ContextMenuItem[]
     }
 
+export type FocusScroll = { stage: HTMLElement; left: number; top: number }
 type ContextMenuProps = {
+  focusScroll?: FocusScroll
+  trigger?: HTMLElement
   x: number
   y: number
   items: ContextMenuItem[]
@@ -35,12 +39,22 @@ function MenuPanel({
   isSubmenu?: boolean
 }) {
   const [openSubId, setOpenSubId] = useState<string | null>(null)
-  const [flipLeft, setFlipLeft] = useState(false)
   const panelRef = useRef<HTMLDivElement | null>(null)
+
+  useLayoutEffect(() => {
+    const panel = panelRef.current
+    if (!isSubmenu || !panel?.parentElement) return
+    const anchor = panel.parentElement.getBoundingClientRect()
+    const { width, height } = panel.getBoundingClientRect()
+    const left = anchor.right + width + 10 > window.innerWidth ? anchor.left - width : anchor.right
+    panel.style.left = Math.max(10, left) + 'px'
+    panel.style.top = Math.max(10, Math.min(anchor.top - 5, window.innerHeight - height - 10)) + 'px'
+  }, [isSubmenu, items])
 
   return (
     <div
       ref={panelRef}
+      onScroll={() => setOpenSubId(null)}
       className={`hub-ctx-menu ${isSubmenu ? 'hub-ctx-submenu' : ''}`}
       role="menu"
       onContextMenu={e => e.preventDefault()}
@@ -55,10 +69,8 @@ function MenuPanel({
           <div
             key={item.id}
             className="hub-ctx-item-wrap"
-            onMouseEnter={e => {
+            onMouseEnter={() => {
               if (hasChildren && !item.disabled) {
-                const rect = e.currentTarget.getBoundingClientRect()
-                setFlipLeft(rect.right + 210 > window.innerWidth)
                 setOpenSubId(item.id)
               } else {
                 setOpenSubId(null)
@@ -68,6 +80,8 @@ function MenuPanel({
             <button
               type="button"
               role="menuitem"
+              aria-haspopup={hasChildren ? 'menu' : undefined}
+              aria-expanded={hasChildren ? isOpen : undefined}
               disabled={item.disabled}
               className={`hub-ctx-item ${item.danger ? 'hub-ctx-item--danger' : ''} ${
                 isOpen ? 'hub-ctx-item--active' : ''
@@ -76,7 +90,7 @@ function MenuPanel({
                 e.stopPropagation()
                 if (item.disabled) return
                 if (hasChildren) {
-                  setOpenSubId(prev => (prev === item.id ? null : item.id))
+                  setOpenSubId(item.id)
                   return
                 }
                 item.onSelect?.()
@@ -105,9 +119,7 @@ function MenuPanel({
               </span>
             </button>
             {isOpen && item.children && (
-              <div className={`hub-ctx-subpos ${flipLeft ? 'hub-ctx-subpos--left' : ''}`}>
-                <MenuPanel items={item.children} onClose={onClose} isSubmenu />
-              </div>
+              <MenuPanel items={item.children} onClose={onClose} isSubmenu />
             )}
           </div>
         )
@@ -116,42 +128,88 @@ function MenuPanel({
   )
 }
 
-export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
+export function ContextMenu({ x, y, items, onClose, trigger, focusScroll }: ContextMenuProps) {
   const rootRef = useRef<HTMLDivElement | null>(null)
   const [pos, setPos] = useState({ left: x, top: y })
 
   useLayoutEffect(() => {
     const el = rootRef.current
     if (!el) return
+    const previous = trigger ?? document.activeElement
+    el.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true })
     const rect = el.getBoundingClientRect()
     const pad = 10
     const nextLeft = Math.max(pad, Math.min(x, window.innerWidth - rect.width - pad))
     const nextTop = Math.max(pad, Math.min(y, window.innerHeight - rect.height - pad))
     setPos({ left: nextLeft, top: nextTop })
-  }, [x, y, items.length])
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected && el.contains(document.activeElement)) {
+        previous.focus({ preventScroll: true })
+      }
+    }
+  }, [x, y, items.length, trigger])
 
   useEffect(() => {
-    const handlePointerDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
-        onClose()
+    let dismissTimer: number | undefined
+    const cancelDismiss = () => {
+      window.clearTimeout(dismissTimer)
+      dismissTimer = undefined
+    }
+    const close = () => {
+      cancelDismiss()
+      onClose()
+    }
+    const inside = (event: Event) => rootRef.current !== null && event.composedPath().includes(rootRef.current)
+    let queued = focusScroll
+    const closeOutside = (event: Event) => {
+      // 键盘聚焦已把画布滚到触发点时，第一次 scroll 可能晚于菜单挂载。
+      // 仅收下这一条位置未变的回执，其余滚动、滚轮及鼠标操作仍立即关闭。
+      if (queued && event.type === 'scroll' && event.target === queued.stage) {
+        const { stage, left, top } = queued
+        queued = undefined
+        if (stage.scrollLeft === left && stage.scrollTop === top) return
+      }
+      if (!inside(event)) close()
+    }
+    const scheduleDismiss = () => {
+      // 给鼠标跨过主菜单与子菜单的空隙留出时间，连续移动不延长等待。
+      dismissTimer ??= window.setTimeout(close, 280)
+    }
+    const handleMove = (event: MouseEvent) => {
+      if (inside(event)) cancelDismiss()
+      else scheduleDismiss()
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        close()
+      } else if (['Control', 'Meta', 'Shift', 'Alt'].includes(event.key)) {
+        return
+      } else if (inside(event) && ['Tab', 'Enter', ' '].includes(event.key)) {
+        cancelDismiss()
+        event.stopPropagation()
+      } else {
+        close()
       }
     }
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        onClose()
-      }
+    const controller = new AbortController()
+    const options = { capture: true, signal: controller.signal }
+    for (const type of ['pointerdown', 'mousedown', 'contextmenu', 'wheel', 'scroll', 'focusin', 'dragstart']) {
+      window.addEventListener(type, closeOutside, options)
     }
-    const handleResize = () => onClose()
-    window.addEventListener('mousedown', handlePointerDown, true)
-    window.addEventListener('keydown', handleKeyDown)
-    window.addEventListener('resize', handleResize)
+    window.addEventListener('mousemove', handleMove, options)
+    window.addEventListener('keydown', handleKeyDown, options)
+    window.addEventListener('resize', close, { signal: controller.signal })
+    window.addEventListener('blur', close, { signal: controller.signal })
+    document.addEventListener('visibilitychange', close, options)
+    // mouseleave 不冒泡。捕获阶段也会收到菜单覆盖原节点引发的离开，只有文档自身离开才应计时。
+    document.documentElement.addEventListener('mouseleave', scheduleDismiss, { signal: controller.signal })
     return () => {
-      window.removeEventListener('mousedown', handlePointerDown, true)
-      window.removeEventListener('keydown', handleKeyDown)
-      window.removeEventListener('resize', handleResize)
+      controller.abort()
+      cancelDismiss()
     }
-  }, [onClose])
+  }, [onClose, x, y, focusScroll])
 
   return (
     <div

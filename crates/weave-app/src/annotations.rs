@@ -53,6 +53,10 @@ pub enum SourceAnchor {
         slide: u32,
     },
     CadCoordLayer {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        space: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hidden_layers: Option<Vec<String>>,
         layer: String,
         x: f64,
         y: f64,
@@ -197,8 +201,25 @@ pub fn validate_anchor(anchor: &SourceAnchor) -> Result<(), ProjectError> {
                 && valid_cell_ref(end_cell)
         }
         SourceAnchor::SlideIndex { slide } => *slide >= 1,
-        SourceAnchor::CadCoordLayer { layer, x, y, zoom } => {
-            valid_singleline_label(layer, 128)
+        SourceAnchor::CadCoordLayer {
+            space,
+            hidden_layers,
+            layer,
+            x,
+            y,
+            zoom,
+        } => {
+            let mut seen = HashSet::new();
+            hidden_layers.as_ref().is_none_or(|names| {
+                names.len() <= 1024
+                    && names.iter().all(|name| {
+                        name != layer
+                            && name.chars().count() <= 128
+                            && valid_singleline_label(name, 128)
+                            && seen.insert(name)
+                    })
+            }) && matches!(space.as_deref(), None | Some("model" | "layout"))
+                && valid_singleline_label(layer, 128)
                 && x.is_finite()
                 && y.is_finite()
                 && zoom.is_finite()
@@ -413,6 +434,24 @@ impl AnnotationStore {
     }
 }
 
+/// 只从调用方已核验的读取句柄计算原件摘要。分块响应授权撤销，不缓存大媒体正文。
+pub fn source_digest(
+    mut source: impl std::io::Read,
+    mut authorized: impl FnMut() -> bool,
+) -> std::io::Result<String> {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    let mut buffer = vec![0; 128 * 1024];
+    while authorized() {
+        let n = source.read(&mut buffer)?;
+        if n == 0 {
+            return Ok(crate::file_ops::hex_lower(&hash.finalize()));
+        }
+        hash.update(&buffer[..n]);
+    }
+    Err(std::io::ErrorKind::PermissionDenied.into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -507,6 +546,8 @@ mod tests {
             },
             SourceAnchor::SlideIndex { slide: 5 },
             SourceAnchor::CadCoordLayer {
+                space: None,
+                hidden_layers: None,
                 layer: "墙体".into(),
                 x: -120.5,
                 y: 450.25,
@@ -649,6 +690,8 @@ mod tests {
                 source_sha256: SHA_B.into(),
                 needs_review: false,
                 anchor: SourceAnchor::CadCoordLayer {
+                    space: None,
+                    hidden_layers: None,
                     layer: "轴网".into(),
                     x: 1200.0,
                     y: -300.0,

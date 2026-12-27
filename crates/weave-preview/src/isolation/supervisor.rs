@@ -147,18 +147,4 @@ impl Drop for Guard {
     }
 }
 
-fn resident_bytes(pid: u32) -> Option<u64> {
-    let mut info = std::mem::MaybeUninit::<libc::proc_taskinfo>::uninit();
-    let size = std::mem::size_of::<libc::proc_taskinfo>() as i32;
-    // SAFETY: 传入该查询规定的缓冲区类型和长度，仅在完整填充后读取。
-    unsafe {
-        let actual = libc::proc_pidinfo(
-            pid as i32,
-            libc::PROC_PIDTASKINFO,
-            0,
-            info.as_mut_ptr().cast(),
-            size,
-        );
-        (actual == size).then(|| info.assume_init().pti_resident_size)
-    }
-}
+use crate::process::resident_bytes;

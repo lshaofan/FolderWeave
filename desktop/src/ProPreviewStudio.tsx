@@ -682,6 +682,7 @@ export function ProPreviewStudio({
     <section className="pro-studio" aria-label={t.title} data-testid="pro-preview-studio">
       <header className="pro-header">
         <h1>{t.title}</h1>
+        <small>{activeLanguage === 'zh' ? '内置样件 · 查看原件请从项目画布打开' : 'Samples · Open files from the project canvas'}</small>
         <div className="pro-header-actions">
           <button
             type="button"

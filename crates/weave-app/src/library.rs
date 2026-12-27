@@ -1785,6 +1785,72 @@ fn parse_flexible_date_days(input: &str) -> Result<i64, ProjectError> {
     Ok(days_from_civil(y, m, d))
 }
 
+/// 本机日历日，按查询时的时区取得，不把距纪元毫秒直接按 UTC 天数截断。
+pub fn standards_today() -> Option<String> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    local_date_ms(now.as_millis().try_into().ok()?)
+}
+
+/// Unix 毫秒对应的本机日历日，按事件所在日应用本地时区和夏令时。
+pub fn local_date_ms(ms: u64) -> Option<String> {
+    #[cfg(unix)]
+    let (year, month, day) = {
+        let now: libc::time_t = (ms / 1000).try_into().ok()?;
+        let mut out = std::mem::MaybeUninit::<libc::tm>::uninit();
+        // SAFETY: 栈上输入和输出在调用期间有效，仅在成功后读取已初始化的 tm。
+        let tm = unsafe {
+            if libc::localtime_r(&now, out.as_mut_ptr()).is_null() {
+                return None;
+            }
+            out.assume_init()
+        };
+        (tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday)
+    };
+    #[cfg(windows)]
+    let (year, month, day) = {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn FileTimeToSystemTime(time: *const u64, utc: *mut [u16; 8]) -> i32;
+            fn SystemTimeToTzSpecificLocalTime(
+                zone: *const std::ffi::c_void,
+                utc: *const [u16; 8],
+                local: *mut [u16; 8],
+            ) -> i32;
+        }
+        let ticks = ms.checked_add(11_644_473_600_000)?.checked_mul(10_000)?;
+        let mut utc = [0u16; 8];
+        let mut out = [0u16; 8];
+        // SAFETY: FILETIME 在 Windows 为两个小端 DWORD，SYSTEMTIME 为八个 WORD。
+        unsafe {
+            if FileTimeToSystemTime(&ticks, &mut utc) == 0
+                || SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut out) == 0
+            {
+                return None;
+            }
+        }
+        (out[0], out[1], out[3])
+    };
+    #[cfg(any(unix, windows))]
+    return Some(format!("{year:04}-{month:02}-{day:02}"));
+    #[cfg(not(any(unix, windows)))]
+    None
+}
+
+/// 工作台保存的规范日期为 ISO 格式，日期范围及日差沿用 G02 的公历换算。
+pub fn standard_day(date: &str) -> Option<i64> {
+    if date.len() != 10
+        || !date.bytes().enumerate().all(|(i, b)| match i {
+            4 | 7 => b == b'-',
+            _ => b.is_ascii_digit(),
+        })
+    {
+        return None;
+    }
+    parse_flexible_date_days(date).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

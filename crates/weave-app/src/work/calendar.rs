@@ -555,6 +555,15 @@ pub fn export_ics(events: &[CalendarEvent], calendar_name: &str) -> String {
 
 /// 标准 RFC 5545 ICS 离线解析导入（支持折行展开、全天/UTC 时间、RRULE、VALARM、转义字符）。
 pub fn import_ics(ics_text: &str) -> Result<Vec<CalendarEvent>, ProjectError> {
+    parse_events(ics_text, false)
+}
+
+/// 持久化导入需要稳定的事件 UID，提醒组件的 UID 不参与事件去重。
+pub fn import_ics_with_uid(ics_text: &str) -> Result<Vec<CalendarEvent>, ProjectError> {
+    parse_events(ics_text, true)
+}
+
+fn parse_events(ics_text: &str, require_uid: bool) -> Result<Vec<CalendarEvent>, ProjectError> {
     let lines = unfold_ics_lines(ics_text);
     let mut in_calendar = false;
     let mut saw_calendar = false;
@@ -625,7 +634,11 @@ pub fn import_ics(ics_text: &str) -> Result<Vec<CalendarEvent>, ProjectError> {
                 .filter(|s| !s.is_empty())
                 .ok_or(ProjectError::InvalidMetadata)?;
             events.push(CalendarEvent {
-                id: uid.take().unwrap_or_else(|| Uuid::new_v4().to_string()),
+                id: match uid.take() {
+                    Some(id) => id,
+                    None if !require_uid => Uuid::new_v4().to_string(),
+                    None => return Err(ProjectError::InvalidMetadata),
+                },
                 title,
                 description: description.take(),
                 all_day,
@@ -676,7 +689,12 @@ pub fn import_ics(ics_text: &str) -> Result<Vec<CalendarEvent>, ProjectError> {
         }
 
         match prop_name.as_str() {
-            "UID" => uid = Some(unescape_ics_text(raw_value)),
+            "UID" => {
+                if require_uid && (uid.is_some() || raw_value.trim().is_empty()) {
+                    return Err(ProjectError::InvalidMetadata);
+                }
+                uid = Some(unescape_ics_text(raw_value));
+            }
             "SUMMARY" => summary = Some(unescape_ics_text(raw_value)),
             "DESCRIPTION" => description = Some(unescape_ics_text(raw_value)),
             "DTSTART" => {

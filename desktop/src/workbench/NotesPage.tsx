@@ -1,6 +1,8 @@
+import { useNoteDraft, type SaveNote } from './NoteDrafts'
+import { useSearchSelection, type SearchSelection } from './SearchNavigation'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CheckCircle2, ListTodo, Pin, Plus, Search, StickyNote, Trash2 } from 'lucide-react'
-import type { HubNoteColor, HubNoteInput, HubStickyNote } from '../bridge/hub'
+import type { HubNoteColor, HubStickyNote } from '../bridge/hub'
 
 const NOTE_COLORS: readonly { id: HubNoteColor; labelZh: string; labelEn: string }[] = [
   { id: 'yellow', labelZh: '暖黄纸', labelEn: 'Yellow' },
@@ -41,9 +43,9 @@ export type StickyNoteCardProps = {
   readOnly: boolean
   language: 'zh' | 'en'
   autoFocus?: boolean
-  onUpsertNote: (input: HubNoteInput) => Promise<void>
-  onDeleteNote: (noteId: string) => Promise<void>
-  onNoteToTodo: (noteId: string) => Promise<void>
+  onUpsertNote: SaveNote
+  onDeleteNote: (noteId: string, revision: number) => Promise<void>
+  onNoteToTodo: (noteId: string, revision?: number) => Promise<void>
 }
 
 export function StickyNoteCard({
@@ -56,69 +58,20 @@ export function StickyNoteCard({
   onNoteToTodo,
 }: StickyNoteCardProps) {
   const isZh = language === 'zh'
-  const [draft, setDraft] = useState(note.content)
+  const { content:draft, dirty, flush, change } = useNoteDraft(note,readOnly,onUpsertNote)
   const [converting, setConverting] = useState(false)
-  const focusedRef = useRef(false)
-  const dirtyRef = useRef(false)
-  const timerRef = useRef<number | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
 
   useEffect(() => {
-    if (!focusedRef.current) {
-      setDraft(note.content)
-      dirtyRef.current = false
-    }
-  }, [note.id, note.content, note.updatedAt])
-
-  useEffect(() => {
-    if (autoFocus && !readOnly) {
-      textareaRef.current?.focus()
-    }
+    if (autoFocus && !readOnly) textareaRef.current?.focus()
   }, [autoFocus, readOnly])
 
-  useEffect(() => {
-    return () => {
-      if (timerRef.current !== null) {
-        window.clearTimeout(timerRef.current)
-      }
-    }
-  }, [])
-
-  const flushSave = async (nextContent: string) => {
-    if (readOnly) return
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current)
-      timerRef.current = null
-    }
-    if (!dirtyRef.current && nextContent === note.content) return
-    dirtyRef.current = false
-    await onUpsertNote({ id: note.id, content: nextContent })
-  }
-
-  const handleChange = (value: string) => {
-    setDraft(value)
-    dirtyRef.current = value !== note.content
-    if (readOnly) return
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current)
-    }
-    timerRef.current = window.setTimeout(() => {
-      timerRef.current = null
-      if (dirtyRef.current) {
-        dirtyRef.current = false
-        void onUpsertNote({ id: note.id, content: value })
-      }
-    }, 600)
-  }
-
-  const handleConvertToTodo = async () => {
-    if (readOnly || converting || !draft.trim()) return
+  const afterSave = async (action:(revision:number)=>Promise<unknown>) => {
+    if (readOnly || converting) return
     setConverting(true)
     try {
-      if (dirtyRef.current || draft !== note.content) {
-        await flushSave(draft)
-      }
-      await onNoteToTodo(note.id)
+      const revision = await flush()
+      if (revision !== undefined) await action(revision)
     } finally {
       setConverting(false)
     }
@@ -126,6 +79,7 @@ export function StickyNoteCard({
 
   return (
     <article
+      data-search-dirty={dirty} data-search-object={note.id} tabIndex={-1}
       className="hub-sticky-note"
       data-color={note.color}
       data-pinned={note.pinned ? 'true' : 'false'}
@@ -137,31 +91,25 @@ export function StickyNoteCard({
         readOnly={readOnly}
         placeholder={isZh ? '随手记点什么…' : 'Write a quick note…'}
         aria-label={isZh ? '便签内容' : 'Sticky note content'}
-        onFocus={() => {
-          focusedRef.current = true
-        }}
-        onBlur={() => {
-          focusedRef.current = false
-          void flushSave(draft)
-        }}
-        onChange={e => handleChange(e.target.value)}
+        onBlur={() => void flush()}
+        onChange={e => change(e.target.value)}
       />
 
       <footer className="hub-sticky-footer">
         <span className="hub-sticky-time">{formatRelativeTime(note.updatedAt, language)}</span>
         <div className="hub-sticky-actions">
           {note.convertedTodoId ? (
-            <span className="hub-sticky-converted" title={isZh ? '已转为待办' : 'Converted to todo'}>
+            <button type="button" data-todo-row={note.convertedTodoId} data-todo-open="" className="hub-sticky-converted" title={isZh ? '已转为待办' : 'Converted to todo'}>
               <CheckCircle2 size={11} />
               {isZh ? '已转待办' : 'In Todos'}
-            </span>
+            </button>
           ) : (
             <button
               type="button"
               className="hub-sticky-action-btn"
               disabled={readOnly || converting || !draft.trim()}
               title={isZh ? '转成待办' : 'Convert to todo'}
-              onClick={() => void handleConvertToTodo()}
+              onClick={() => void afterSave(rev => onNoteToTodo(note.id,rev))}
             >
               <ListTodo />
               <span>{isZh ? '转成待办' : 'To Todo'}</span>
@@ -174,7 +122,7 @@ export function StickyNoteCard({
             disabled={readOnly}
             aria-pressed={note.pinned}
             title={note.pinned ? (isZh ? '取消置顶' : 'Unpin') : (isZh ? '置顶' : 'Pin')}
-            onClick={() => void onUpsertNote({ id: note.id, pinned: !note.pinned })}
+            onClick={() => void afterSave(rev => onUpsertNote({ id: note.id, pinned: !note.pinned }, rev))}
           >
             <Pin />
           </button>
@@ -190,7 +138,7 @@ export function StickyNoteCard({
                 aria-pressed={note.color === swatch.id}
                 aria-label={isZh ? swatch.labelZh : swatch.labelEn}
                 title={isZh ? swatch.labelZh : swatch.labelEn}
-                onClick={() => void onUpsertNote({ id: note.id, color: swatch.id })}
+                onClick={() => void afterSave(rev => onUpsertNote({ id: note.id, color: swatch.id }, rev))}
               />
             ))}
           </div>
@@ -201,7 +149,7 @@ export function StickyNoteCard({
             disabled={readOnly}
             aria-label={isZh ? '删除便签' : 'Delete note'}
             title={isZh ? '删除' : 'Delete'}
-            onClick={() => void onDeleteNote(note.id)}
+            onClick={() => void afterSave(rev => onDeleteNote(note.id,rev))}
           >
             <Trash2 />
           </button>
@@ -212,15 +160,17 @@ export function StickyNoteCard({
 }
 
 export type NotesPageProps = {
+  selection?: SearchSelection
   notes: HubStickyNote[]
   readOnly: boolean
   language: 'zh' | 'en'
-  onUpsertNote: (input: HubNoteInput) => Promise<void>
-  onDeleteNote: (noteId: string) => Promise<void>
-  onNoteToTodo: (noteId: string) => Promise<void>
+  onUpsertNote: SaveNote
+  onDeleteNote: (noteId: string, revision: number) => Promise<void>
+  onNoteToTodo: (noteId: string, revision?: number) => Promise<void>
 }
 
 export function NotesPage({
+  selection,
   notes,
   readOnly,
   language,
@@ -232,6 +182,8 @@ export function NotesPage({
   const [query, setQuery] = useState('')
   const [creating, setCreating] = useState(false)
 
+  useSearchSelection(selection)
+  useEffect(() => { if (selection) setQuery('') }, [selection])
   const sortedFiltered = useMemo(() => {
     const q = query.trim().toLowerCase()
     const filtered = q

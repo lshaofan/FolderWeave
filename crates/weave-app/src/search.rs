@@ -5,7 +5,10 @@ use crate::browser::search::{SearchReader, TextGrant};
 use crate::metadata::{Kind, MetadataView};
 use serde::Serialize;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+    Arc,
+};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -20,7 +23,7 @@ pub struct Hit {
     pub excerpt: String,
     pub ranges: Vec<[usize; 2]>,
     #[serde(skip)]
-    rank: u32,
+    pub rank: u32,
 }
 
 #[derive(Debug, Serialize)]
@@ -75,11 +78,39 @@ pub struct Attributes {
     pub project: Vec<(&'static str, String)>,
 }
 
+pub const MAX_INDEX_BYTES: usize = 32 * 1024 * 1024;
+
+/// 每个窗口共享一个额度。建立中、已发布及被并发读取的索引都占用额度，
+/// 最后一位持有者释放时归还。失败和取消沿用相同的释放路径。
+#[derive(Clone, Default)]
+pub struct IndexBudget(Arc<AtomicUsize>);
+struct Charge {
+    budget: IndexBudget,
+    bytes: usize,
+}
+impl Charge {
+    fn add(&mut self, n: usize) -> Result<(), CatalogError> {
+        self.budget
+            .0
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
+                used.checked_add(n).filter(|sum| *sum <= MAX_INDEX_BYTES)
+            })
+            .map_err(|_| CatalogError::CatalogLimit)?;
+        self.bytes += n;
+        Ok(())
+    }
+}
+impl Drop for Charge {
+    fn drop(&mut self) {
+        self.budget.0.fetch_sub(self.bytes, Ordering::Relaxed);
+    }
+}
+
 pub struct Index {
     pub revision: String,
     tab_id: String,
     root: String,
-    bytes: usize,
+    charge: Charge,
     documents: Vec<Document>,
 }
 
@@ -99,16 +130,33 @@ impl Index {
         text: Option<(&TextGrant, &SearchReader)>,
         cancelled: &AtomicBool,
     ) -> Result<Self, CatalogError> {
+        IndexBudget::default().build(tab_id, root, view, attributes, text, cancelled)
+    }
+}
+
+impl IndexBudget {
+    pub fn build(
+        &self,
+        tab_id: String,
+        root: String,
+        view: CatalogView,
+        attributes: Attributes,
+        text: Option<(&TextGrant, &SearchReader)>,
+        cancelled: &AtomicBool,
+    ) -> Result<Index, CatalogError> {
         if let Some((grant, reader)) = text {
             if !grant.valid(reader)? {
                 return Err(CatalogError::RescanRequired);
             }
         }
-        let mut index = Self {
+        let mut index = Index {
             revision: view.revision,
             tab_id,
             root,
-            bytes: 0,
+            charge: Charge {
+                budget: self.clone(),
+                bytes: 0,
+            },
             documents: vec![],
         };
         let mut assigned = assigned_fields(attributes.metadata);
@@ -137,10 +185,9 @@ impl Index {
                     body = Some(stamp);
                 }
             }
-            index.bytes += fields.iter().map(|(_, v)| v.len()).sum::<usize>();
-            if index.bytes > 32 * 1024 * 1024 {
-                return Err(CatalogError::CatalogLimit);
-            }
+            index
+                .charge
+                .add(fields.iter().map(|(_, v)| v.len()).sum())?;
             index.documents.push(Document {
                 entry,
                 fields,
@@ -149,6 +196,54 @@ impl Index {
         }
         Ok(index)
     }
+}
+
+impl Index {
+    /// 只给本次索引中在位的记录附加备注，不新增可检索条目或修改目录元数据。
+    pub fn add_record_notes(
+        &mut self,
+        mut notes: HashMap<String, String>,
+        cancelled: &AtomicBool,
+    ) -> Result<(), CatalogError> {
+        for doc in &mut self.documents {
+            if notes.is_empty() {
+                break;
+            }
+            check(cancelled)?;
+            if let Some(note) = notes.remove(&doc.entry.id) {
+                self.charge.add(note.len())?;
+                doc.fields.push(("note", note));
+            }
+        }
+        Ok(())
+    }
+
+    /// 调用者先重新核验相同授权和文件凭据。只复用已建索引的字段，绝不在此打开原件。
+    pub fn reuse_indexed_body(
+        &mut self,
+        source: &Self,
+        cancelled: &AtomicBool,
+    ) -> Result<(), CatalogError> {
+        if self.revision != source.revision {
+            return Err(CatalogError::RescanRequired);
+        }
+        let by_id: HashMap<_, _> = source
+            .documents
+            .iter()
+            .filter(|d| d.body.is_some())
+            .map(|d| (&d.entry.id, d))
+            .collect();
+        for d in &mut self.documents {
+            check(cancelled)?;
+            if let Some(previous) = by_id.get(&d.entry.id).filter(|doc| doc.entry == d.entry) {
+                if let Some((_, text)) = previous.fields.iter().find(|(name, _)| *name == "body") {
+                    self.charge.add(text.len())?;
+                    d.fields.push(("body", text.clone()));
+                }
+            }
+        }
+        Ok(())
+    }
 
     pub fn append(
         &self,
@@ -156,8 +251,45 @@ impl Index {
         query: Option<&query::Query>,
         cancelled: &AtomicBool,
     ) -> Result<(), CatalogError> {
-        view.bytes += self.bytes;
-        if view.bytes > 32 * 1024 * 1024 {
+        self.append_if(view, query, cancelled, |_| true)
+    }
+
+    /// 只按同代目录的完整记录计数和排名，不为未返回的命中重新打开目录。
+    /// 宿主在发布及回跳前仍须检查监听代次、授权，并逐件核验实际返回项。
+    pub fn append_verified(
+        &self,
+        view: &mut SearchView,
+        query: &query::Query,
+        cancelled: &AtomicBool,
+        files: &crate::browser::graph::GraphFiles,
+    ) -> Result<bool, CatalogError> {
+        let mut records = HashMap::with_capacity(files.entries.len().min(self.documents.len()));
+        if !self.documents.is_empty() {
+            for r in &files.entries {
+                check(cancelled)?;
+                if files.searchable_record(&self.revision, r) {
+                    records.insert(r.entry.id.as_str(), &r.entry);
+                }
+            }
+        }
+        let mut partial = false;
+        self.append_if(view, Some(query), cancelled, |e| {
+            let valid = e.id == "root" || records.get(e.id.as_str()).is_some_and(|r| *r == e);
+            partial |= !valid;
+            valid
+        })?;
+        Ok(partial)
+    }
+
+    fn append_if(
+        &self,
+        view: &mut SearchView,
+        query: Option<&query::Query>,
+        cancelled: &AtomicBool,
+        mut permitted: impl FnMut(&Entry) -> bool,
+    ) -> Result<(), CatalogError> {
+        view.bytes += self.charge.bytes;
+        if view.bytes > MAX_INDEX_BYTES {
             return Err(CatalogError::CatalogLimit);
         }
         view.indexed += self.documents.len();
@@ -168,6 +300,10 @@ impl Index {
             let Some(found) = query.matches(e, &self.root, &doc.fields, cancelled)? else {
                 continue;
             };
+            check(cancelled)?;
+            if !permitted(e) {
+                continue;
+            }
             view.total += 1;
             // 跨根保留最好的 100 项。相同优先级按标签顺序和目录的稳定顺序排列。
             let at = view.hits.partition_point(|hit| hit.rank <= found.rank);
@@ -290,6 +426,21 @@ fn assigned_fields(metadata: Vec<MetadataView>) -> HashMap<String, Fields> {
 }
 
 impl Index {
+    /// 复核返回的已索引原件仍可读取。只校验同一文件的权限与元数据，不读取正文。
+    pub fn check_returned_text(
+        &self,
+        browser: &crate::browser::Browser,
+        ids: &std::collections::HashSet<String>,
+    ) -> Result<(), CatalogError> {
+        browser.search_proof(
+            self.documents
+                .iter()
+                .filter(|d| d.body.is_some() && ids.contains(&d.entry.id))
+                .map(|d| (&d.entry, d.body.as_ref())),
+            &AtomicBool::new(false),
+        )?;
+        Ok(())
+    }
     pub fn proof(
         &self,
         browser: &crate::browser::Browser,

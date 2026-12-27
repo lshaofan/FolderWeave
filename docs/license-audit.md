@@ -1,6 +1,28 @@
-# 开源分发许可审核报告（J02 / Q9 / Q116）
+# 织档分发许可核对
 
-> **状态声明**：经项目维护者明确拍板，本项目正式采用标准 **Apache-2.0** 开源许可（见根目录 [LICENSE](../LICENSE) 与 [NOTICE](../NOTICE)），并附加独立的文本数据挖掘与反未授权 AI 训练立场声明（[AI-POLICY.md](../AI-POLICY.md)，不修改标准 Apache-2.0 条款）。下方同时保留一期依赖闭包审计记录，确保所有依赖与 Apache-2.0 兼容（5 个未修改的 `MPL-2.0` 传递依赖按 MPL-2.0 §3.3 合法组合，已在 `NOTICE` 中声明）。
+项目使用 [Apache-2.0](../LICENSE)，另见 [NOTICE](../NOTICE) 和 [AI-POLICY.md](../AI-POLICY.md)。后者不改变项目许可证。以下是工程材料清点，尚未完成对外分发复核。
+
+## v0.2.0-beta.1 · Apple Silicon
+
+### 复核记录
+
+- selectors 0.41.0 的 Cargo 归档与 [Stylo 锁定修订的源码头](https://github.com/servo/stylo/blob/34d25f741765a0bdb894f8271852e633299352d8/selectors/lib.rs)均指向 MPL 2.0。生成器检查版本、修订和源码头，随包附完整许可与同版源码归档。
+- [拼音表上游说明](https://github.com/mozillazg/pinyin-data/blob/fa9761fff402f8560196b1ba085c437c52b56d7c/README.md)指明五份 Unihan 表来自 Unicode 16.0.0，已补入 [Unicode 许可原文](../resources/legal/pinyin-data/UNICODE-LICENSE.txt)，来源为 [Unicode 官方许可](https://www.unicode.org/license.txt)。另外六张表包括校订、私用区、非统一汉字、日制汉字和常用字读音资料，未找到逐表独立的权利声明。保留上游 MIT 文本和未决项。
+- [Apple SDK 协议](https://www.apple.com/legal/sla/docs/xcode.pdf)对 SDK 的使用与再分发分别约定。候选只交付编译后的程序和清单所列材料，未随附 Apple SDK。未找到能直接解决 objc2 作者所述派生绑定问题的专项声明。公证通过也不能作为许可结论。
+- 现用图标可追溯到 Git 提交 `75b4b52`，拖拽安装背景可追溯到 `4411f1d`。仓库历史只能证明引入记录。仍需核对原始素材授权。
+
+### 清单与随包材料
+
+- 离线入口为 `node scripts/beta-legal.mjs <尚不存在的输出目录>`。使用最终锁、目标平台、custom-protocol 特性及缓存。普通依赖和构建依赖合并统计，共 323 个外部 Rust 包、两个工作区库，另列主程序。这个范围大于最终链接进可执行文件的代码范围。
+- 前端生产依赖包括 @tauri-apps/api、React、React DOM、scheduler、lucide-react，另列 Vite 注入的 modulepreload 运行时代码。保留 Lucide ISC 和 Feather MIT。分别记录 SQLite 3.50.2、pinyin-data 0.15.0。
+- 应用内 `Contents/Resources/Legal/` 提供 LICENSE、NOTICE、THIRD-PARTY-NOTICES.txt、CycloneDX 格式 sbom.json 和 sources/。后者提供 option-ext、cssparser、cssparser-macros、dtoa-short、selectors 的同版 Cargo 源码包，可用 tar 解开，散列按 Cargo.lock 核验。覆盖构建期依赖不代表五个包全部链接进成品。
+- 13 个 objc2 相关包对应的五个锁定修订提供相同的[上游声明](../resources/legal/objc2/LICENSE.md)，SHA-256 为 `7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54`。原文说明 Apple SDK 派生代码的分发存在不确定性，仍需核实对外分发条件及版权声明。保留归档与上游表达式差异，不将作者名擅自改为版权行。
+- 拼音数据按 [v0.15.0 上游修订](https://github.com/mozillazg/pinyin-data/tree/fa9761fff402f8560196b1ba085c437c52b56d7c) 比对，pinyin.txt 与依赖内文件逐字节一致。[本地许可副本](../resources/legal/pinyin-data/NOTICE.txt) 含数据和许可摘要。上游[合并脚本](https://github.com/mozillazg/pinyin-data/blob/fa9761fff402f8560196b1ba085c437c52b56d7c/merge_unihan.py)直接读取 11 张表，其中包括 Unihan 派生数据，未直接读取同仓库的 zdic.txt 和 cc_cedict.txt。项目级 MIT 声明已经收录，其他输入的独立归属见上文。
+- 复核采用配套许可文本的项目，以候选 SBOM 和通知中的 Evidence gaps 及固定上游修订为准。项目图标沿用原资源，DMG 背景来自 `resources/macos/dmg-background.png`，对外前需核实原始授权记录。品牌评审稿不进入发布包。
+- 完成补证后重新生成安装包、摘要和通知，复核实际二进制与前端生成代码。缺少可核实的许可材料时保留内部候选。
+
+<details>
+<summary>早期版本核对记录，仅供追溯，以下统计和结论不适用于本候选</summary>
 
 ## 1. 审核范围与证据来源
 
@@ -10,7 +32,7 @@
 
 ## 2. Rust 依赖（`Cargo.lock`）
 
-### 2.1 当前目标平台（`aarch64-apple-darwin` 活跃依赖闭包）
+### 2.1 旧版目标平台（`aarch64-apple-darwin` 活跃依赖闭包）
 
 通过 `cargo tree --locked --offline --target aarch64-apple-darwin -e normal,build` 统计（298 个本地已缓存外部 Crate，全部参与当前 Apple Silicon Mac 构建或构建脚本）：
 
@@ -22,7 +44,7 @@
 | `Zlib OR Apache-2.0 OR MIT` / `MIT OR Apache-2.0 OR Zlib` / `MIT OR Zlib OR Apache-2.0` / `Zlib` | 17 | 兼容 | 保留 zlib / MIT 许可声明 |
 | `Apache-2.0 WITH LLVM-exception`（含多许可组合） | 9 | 兼容 | 保留版权与 Apache-2.0 / LLVM 例外声明 |
 | `Unlicense OR MIT` / `Unlicense/MIT` | 8 | 兼容 | 可选 MIT 或 Unlicense |
-| `MPL-2.0` | 5 | 兼容（MPL-2.0 §3.3 明确允许与 GPL-3.0+ 组合） | 涉及 MPL-2.0 修改文件需提供对应源码并保留 MPL 声明 |
+| `MPL-2.0` | 5 | 兼容（MPL-2.0 §3.3 明确允许与 GPL-3.0+ 组合） | 本次按实际版本提供对应源码及声明，含未修改包 |
 | `BSD-3-Clause`（含 `AND MIT` / `/MIT`） | 4 | 兼容 | 保留三条款 BSD 声明 |
 | `Apache-2.0` | 2 | 兼容（GPLv3 与 Apache-2.0 兼容） | 保留 Apache-2.0 文本及 `NOTICE` |
 | `CC0-1.0` / `CC0-1.0 OR MIT-0 OR Apache-2.0` / `0BSD OR MIT OR Apache-2.0` | 3 | 兼容 | 极简或无额外声明义务 |
@@ -71,3 +93,5 @@
 2. **持续合规项**：
    - Windows / Linux 条件依赖须随 CI 构建记录持续核查。
    - 后续如引入可选离线组件包（如 PDFium/LibreOffice/OCR 引擎），须逐件核对 Apache-2.0 兼容性与声明义务。
+
+</details>

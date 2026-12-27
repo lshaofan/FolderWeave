@@ -9,7 +9,15 @@ pub(crate) const MS_PER_DAY: u64 = 86_400 * MS_PER_SECOND;
 /// 校验并返回 `(year, month, day)`，严格要求 `YYYY-MM-DD` 格式。
 pub(crate) fn parse_ymd(input: &str) -> Result<(i32, u32, u32), ProjectError> {
     let bytes = input.as_bytes();
-    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+    if bytes.len() != 10
+        || bytes.iter().enumerate().any(|(i, b)| {
+            if i == 4 || i == 7 {
+                *b != b'-'
+            } else {
+                !b.is_ascii_digit()
+            }
+        })
+    {
         return Err(ProjectError::InvalidMetadata);
     }
     let year: i32 = input[0..4]

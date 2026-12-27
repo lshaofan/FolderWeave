@@ -50,6 +50,7 @@ import {
   type GlobalShortcutsState,
   type OfflineUpgradePackage,
   type ReservedCapabilitiesState,
+  type ThemeChange,
   type ThemePreferencesState,
 } from './bridge/platform'
 import { platformCopy, type PlatformLanguage } from './PlatformCopy'
@@ -68,7 +69,7 @@ export type PlatformSuitePageProps = {
   initialUpgradePackage?: OfflineUpgradePackage
   initialReservedCapabilities?: ReservedCapabilitiesState
   onLanguageChange?: (language: PlatformLanguage) => void
-  onThemeChange?: (next: ThemePreferencesState) => void
+  onThemeChange?: ThemeChange
 }
 
 const TABS: readonly PlatformTab[] = [
@@ -123,32 +124,12 @@ export function PlatformSuitePage({
   const [activeTab, setActiveTab] = useState<PlatformTab>(initialTab)
 
   // Panel 1: Themes & .fwtheme (I03)
-  const [themePrefs, setThemePrefs] = useState<ThemePreferencesState>(
-    () => initialThemePreferences ?? createDefaultThemePreferences(),
-  )
-  const themeMountedRef = useRef(false)
-  const onThemeChangeRef = useRef(onThemeChange)
-  onThemeChangeRef.current = onThemeChange
-  useEffect(() => {
-    if (!initialThemePreferences) return
-    setThemePrefs((current) =>
-      current.activeTheme === initialThemePreferences.activeTheme &&
-      current.followSystem === initialThemePreferences.followSystem &&
-      current.density === initialThemePreferences.density &&
-      current.highContrast === initialThemePreferences.highContrast &&
-      current.reducedMotion === initialThemePreferences.reducedMotion &&
-      current.installedThemeName === initialThemePreferences.installedThemeName
-        ? current
-        : initialThemePreferences,
-    )
-  }, [initialThemePreferences])
-  useEffect(() => {
-    if (!themeMountedRef.current) {
-      themeMountedRef.current = true
-      return
-    }
-    onThemeChangeRef.current?.(themePrefs)
-  }, [themePrefs])
+  const [localTheme, setLocalTheme] = useState(createDefaultThemePreferences)
+  const themePrefs = initialThemePreferences ?? localTheme
+  const updateTheme: ThemeChange = patch => {
+    if (!initialThemePreferences) setLocalTheme(current => ({ ...current, ...patch }))
+    onThemeChange?.(patch)
+  }
   const [themeFileName, setThemeFileName] = useState<string>(SAMPLE_VALID_FWTHEME_NAME)
   const [themePackageText, setThemePackageText] = useState<string>(SAMPLE_VALID_FWTHEME_JSON)
   const [themeAppliedFeedback, setThemeAppliedFeedback] = useState<string | null>(null)
@@ -240,10 +221,7 @@ export function PlatformSuitePage({
     event.preventDefault()
     setThemeAppliedFeedback(null)
     if (!themeValidation.valid || !themeValidation.name) return
-    setThemePrefs((current) => ({
-      ...current,
-      installedThemeName: themeValidation.name,
-    }))
+    updateTheme({ installedThemeName: themeValidation.name })
     setThemeAppliedFeedback(t.themesSection.appliedFeedback(themeValidation.name))
   }
 
@@ -374,10 +352,8 @@ export function PlatformSuitePage({
                     type="button"
                     className="platform-option-btn"
                     data-theme-choice={themeId}
-                    aria-pressed={themePrefs.activeTheme === themeId}
-                    onClick={() =>
-                      setThemePrefs((current) => ({ ...current, activeTheme: themeId }))
-                    }
+                    aria-pressed={!themePrefs.followSystem && themePrefs.activeTheme === themeId}
+                    onClick={() => updateTheme({ activeTheme: themeId, followSystem: false })}
                   >
                     {t.themesSection.themes[themeId]}
                   </button>
@@ -399,7 +375,7 @@ export function PlatformSuitePage({
                     className="platform-option-btn"
                     data-density-choice={density}
                     aria-pressed={themePrefs.density === density}
-                    onClick={() => setThemePrefs((current) => ({ ...current, density }))}
+                    onClick={() => updateTheme({ density })}
                   >
                     {t.themesSection.densities[density]}
                   </button>
@@ -412,12 +388,7 @@ export function PlatformSuitePage({
                 <input
                   type="checkbox"
                   checked={themePrefs.followSystem}
-                  onChange={(event) =>
-                    setThemePrefs((current) => ({
-                      ...current,
-                      followSystem: event.target.checked,
-                    }))
-                  }
+                  onChange={event => updateTheme({ followSystem: event.target.checked })}
                 />
                 <span>{t.themesSection.followSystemLabel}</span>
               </label>
@@ -426,12 +397,7 @@ export function PlatformSuitePage({
                 <input
                   type="checkbox"
                   checked={themePrefs.highContrast}
-                  onChange={(event) =>
-                    setThemePrefs((current) => ({
-                      ...current,
-                      highContrast: event.target.checked,
-                    }))
-                  }
+                  onChange={event => updateTheme({ highContrast: event.target.checked })}
                 />
                 <span>{t.themesSection.highContrastLabel}</span>
               </label>
@@ -440,12 +406,7 @@ export function PlatformSuitePage({
                 <input
                   type="checkbox"
                   checked={themePrefs.reducedMotion}
-                  onChange={(event) =>
-                    setThemePrefs((current) => ({
-                      ...current,
-                      reducedMotion: event.target.checked,
-                    }))
-                  }
+                  onChange={event => updateTheme({ reducedMotion: event.target.checked })}
                 />
                 <span>{t.themesSection.reducedMotionLabel}</span>
               </label>
@@ -584,21 +545,8 @@ export function PlatformSuitePage({
                 <Keyboard aria-hidden="true" />
                 {t.shortcutsSection.shortcutsTitle}
               </h2>
-              <div className="platform-badge-row">
-                <span
-                  className="platform-badge"
-                  data-tone={shortcuts.enabled ? 'accent' : undefined}
-                >
-                  {shortcuts.enabled
-                    ? t.shortcutsSection.enabledBadge
-                    : t.shortcutsSection.defaultOffBadge}
-                </span>
-                <span className="platform-badge" data-tone="success">
-                  {t.shortcutsSection.noKeyloggingBadge}
-                </span>
-                <span className="platform-badge">{t.shortcutsSection.releaseOnDisableBadge}</span>
-              </div>
             </div>
+            <p>{t.shortcutsSection.shortcutPreviewNote}</p>
 
             <label className="platform-checkbox">
               <input
@@ -616,12 +564,14 @@ export function PlatformSuitePage({
             <ul className="platform-list">
               {shortcuts.bindings.map((binding) => {
                 const actionLabel = t.shortcutsSection.actions[binding.action]
-                const conflict = detectShortcutConflict(
-                  shortcuts.bindings,
-                  binding.action,
-                  binding.combo,
-                  shortcuts.osReservedCombos,
-                )
+                const conflict = shortcuts.enabled
+                  ? detectShortcutConflict(
+                      shortcuts.bindings,
+                      binding.action,
+                      binding.combo,
+                      shortcuts.osReservedCombos,
+                    )
+                  : null
                 const tone = conflict
                   ? 'danger'
                   : binding.registered
@@ -633,7 +583,7 @@ export function PlatformSuitePage({
                     key={binding.action}
                     className="platform-item-card"
                     data-shortcut-action={binding.action}
-                    data-registered={binding.registered ? 'true' : 'false'}
+                    data-preview-valid={binding.registered ? 'true' : 'false'}
                     data-tone={tone}
                   >
                     <div className="platform-item-head">
@@ -649,8 +599,8 @@ export function PlatformSuitePage({
                             data-tone={binding.registered ? 'success' : undefined}
                           >
                             {binding.registered
-                              ? t.shortcutsSection.registeredBadge
-                              : t.shortcutsSection.releasedBadge}
+                              ? t.shortcutsSection.noConflictBadge
+                              : t.shortcutsSection.uncheckedBadge}
                           </span>
                         )}
                       </div>
@@ -717,24 +667,8 @@ export function PlatformSuitePage({
                 <Terminal aria-hidden="true" />
                 {t.shortcutsSection.contextMenuTitle}
               </h2>
-              <div className="platform-badge-row">
-                <span
-                  className="platform-badge"
-                  data-tone={contextMenu.enabled ? 'accent' : undefined}
-                >
-                  {contextMenu.enabled
-                    ? t.shortcutsSection.enabledBadge
-                    : t.shortcutsSection.defaultOffBadge}
-                </span>
-                <span className="platform-badge">{t.shortcutsSection.reuseInstanceBadge}</span>
-                <span className="platform-badge" data-tone="success">
-                  {t.shortcutsSection.zeroResidueBadge}
-                </span>
-                <span className="platform-badge" data-tone="warning">
-                  {t.shortcutsSection.noBypassDeniedBadge}
-                </span>
-              </div>
             </div>
+            <p>{t.shortcutsSection.menuPreviewNote}</p>
 
             <label className="platform-checkbox">
               <input
@@ -772,7 +706,7 @@ export function PlatformSuitePage({
                     key={platformStatus.platform}
                     className="platform-item-card"
                     data-context-platform={platformStatus.platform}
-                    data-residue={platformStatus.residuePresent ? 'true' : 'false'}
+                    data-simulated-residue={platformStatus.residuePresent ? 'true' : 'false'}
                     data-tone={tone}
                   >
                     <div className="platform-item-head">
@@ -784,10 +718,10 @@ export function PlatformSuitePage({
                         data-tone={platformStatus.enabled ? 'success' : undefined}
                       >
                         {platformStatus.enabled
-                          ? t.shortcutsSection.platformRegisteredBadge(
+                          ? t.shortcutsSection.actionPreviewBadge(
                               numberFormat.format(platformStatus.registeredActions.length),
                             )
-                          : t.shortcutsSection.platformInactiveZeroResidueBadge}
+                          : t.shortcutsSection.previewOffBadge}
                       </span>
                     </div>
 

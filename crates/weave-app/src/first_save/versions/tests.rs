@@ -656,3 +656,31 @@ fn retry_after_restart_replays_only_matching_authorized_operations() {
         Err(ReadOnly)
     );
 }
+
+#[test]
+fn local_proposals_explain_matching_names_versions_drafts_and_real_dates_without_picking_finals() {
+    let names = [
+        "方案 V1.pdf",
+        "方案-v2.DWG",
+        "方案 初稿.docx",
+        "方案修改稿.docx",
+        "方案_2024-02-29.PDF",
+        "方案最终稿.pdf",
+        "方案_20260213.pdf",
+        "方案 2025-02-29.pdf",
+        "其他V1.txt",
+    ];
+    let files: Vec<_> = names
+        .into_iter()
+        .enumerate()
+        .map(|(i, name)| File {
+            id: i.to_string(),
+            path: vec![name.into()],
+            available: true,
+        })
+        .collect();
+    let groups = suggest(&files, &[]);
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].name, "方案");
+    assert_eq!(groups[0].members, ["0", "1", "2", "3", "4", "5", "6"]);
+}

@@ -89,8 +89,17 @@ fn overview_thumbnails_require_current_visible_images_in_the_originating_tab() {
     let app = tempdir().unwrap();
     let root = tempdir().unwrap();
     let icon = include_bytes!("../../icons/32x32.png");
-    fs::write(root.path().join("样例.png"), icon).unwrap();
-    fs::write(root.path().join("改名.png"), b"not an image").unwrap();
+    for (name, bytes) in [
+        ("样例.png", icon.as_slice()),
+        ("改名.png", b"not an image".as_slice()),
+    ] {
+        let path = root.path().join(name);
+        let write = || fs::write(&path, bytes).unwrap();
+        #[cfg(target_os = "macos")]
+        weave_app::browser::catalog::test_fs_events::after_create_write(&path, write);
+        #[cfg(not(target_os = "macos"))]
+        write();
+    }
     let host = Desktop::new(app.path().to_owned());
     let s = host.current().unwrap().session;
     let page = host

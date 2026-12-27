@@ -1,7 +1,7 @@
 //! v0.5/v0.6 模板导出、工作项排期、日历策略与审查整改（E01–E07 & F01–F07）宿主会话接入与按空间持久化。
 use super::*;
 use serde::{Deserialize, Serialize};
-use std::{fs, io::Write};
+use std::fs;
 use weave_app::{
     output_guard::{write_exclusive_output, OutputPolicy, Visibility},
     templates::{
@@ -26,6 +26,8 @@ use weave_app::{
     },
     workspace::AccessMode,
 };
+
+pub mod calendar;
 
 const WORK_SUITE_STATE_VERSION: u32 = 1;
 const SEED_WORK_ITEM_ID: &str = "11111111-1111-4111-8111-111111111111";
@@ -163,6 +165,15 @@ struct WorkSuiteDiskState {
     lifecycle_status: LifecycleStatus,
     calendar_settings: CalendarSettings,
     review_sessions: Vec<ReviewSession>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    review_registrations: std::collections::BTreeMap<String, ReviewReceipt>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReviewReceipt {
+    digest: String,
+    review_id: String,
 }
 
 impl Default for WorkSuiteDiskState {
@@ -229,6 +240,7 @@ impl Default for WorkSuiteDiskState {
             lifecycle_status: LifecycleStatus::InProgress,
             calendar_settings: CalendarSettings::default(),
             review_sessions: vec![starter_review],
+            review_registrations: Default::default(),
         }
     }
 }
@@ -262,29 +274,6 @@ fn read_work_suite_state(path: &Path) -> Result<WorkSuiteDiskState> {
         return Err(WorkspaceError::NewerFormat.into());
     }
     Ok(state)
-}
-
-fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|_| WorkspaceError::StorageError)?;
-    }
-    let payload = serde_json::to_vec_pretty(value).map_err(|_| WorkspaceError::StorageError)?;
-    let tmp = path.with_extension(format!("tmp-{}", Uuid::new_v4()));
-    {
-        let mut file = fs::File::create(&tmp).map_err(|_| WorkspaceError::StorageError)?;
-        file.write_all(&payload)
-            .map_err(|_| WorkspaceError::StorageError)?;
-        file.sync_all().map_err(|_| WorkspaceError::StorageError)?;
-    }
-    #[cfg(windows)]
-    if path.exists() {
-        let _ = fs::remove_file(path);
-    }
-    fs::rename(&tmp, path).map_err(|_| {
-        let _ = fs::remove_file(&tmp);
-        WorkspaceError::StorageError
-    })?;
-    Ok(())
 }
 
 fn to_wire_work_item(item: &WorkItem) -> WireWorkItem {
@@ -441,6 +430,107 @@ impl Desktop {
             .join(format!("{space_id}-work-suite.json"))
     }
 
+    // 调用方已持有工作台会话锁。新库不引入演示任务或场次；回执随同一文件原子发布。
+    pub(super) fn register_review_once(
+        &self,
+        space: &str,
+        operation: String,
+        digest: String,
+        create: impl FnOnce() -> Result<ReviewSession>,
+    ) -> Result<ReviewSession> {
+        let path = self.work_suite_state_path(space);
+        let mut state = if path
+            .try_exists()
+            .map_err(|_| WorkspaceError::StorageError)?
+        {
+            read_work_suite_state(&path)?
+        } else {
+            WorkSuiteDiskState {
+                version: WORK_SUITE_STATE_VERSION,
+                work_items: vec![],
+                manual_progress_percent: 0,
+                lifecycle_status: LifecycleStatus::NotStarted,
+                calendar_settings: CalendarSettings::default(),
+                review_sessions: vec![],
+                review_registrations: Default::default(),
+            }
+        };
+        if let Some(receipt) = state.review_registrations.get(&operation) {
+            if receipt.digest != digest {
+                return Err(Error::Query {
+                    code: "OPERATION_CONFLICT",
+                });
+            }
+            let mut found = state
+                .review_sessions
+                .iter()
+                .filter(|r| r.id == receipt.review_id);
+            let existing = found.next().ok_or(WorkspaceError::StorageError)?;
+            if found.next().is_some() {
+                return Err(WorkspaceError::StorageError.into());
+            }
+            return Ok(existing.clone());
+        }
+        let review = create()?;
+        state.review_registrations.insert(
+            operation,
+            ReviewReceipt {
+                digest,
+                review_id: review.id.clone(),
+            },
+        );
+        state.review_sessions.push(review.clone());
+        workbench_hub::atomic_write_json(&path, &state)?;
+        Ok(review)
+    }
+
+    pub(super) fn saved_contact_reviews(&self, space_id: &str) -> Result<Vec<ReviewSession>> {
+        let path = self.work_suite_state_path(space_id);
+        if !path
+            .try_exists()
+            .map_err(|_| WorkspaceError::StorageError)?
+        {
+            return Ok(Vec::new());
+        }
+        Ok(read_work_suite_state(&path)?.review_sessions)
+    }
+
+    /// 反查只使用当前空间实际落盘的项目参与人和意见负责人，不创建示例评审。
+    pub(super) fn contact_work_links(
+        &self,
+        space_id: &str,
+        contact_ids: &std::collections::BTreeSet<&str>,
+    ) -> Result<(bool, Vec<ReviewSession>)> {
+        let path = self.work_suite_state_path(space_id);
+        if !path
+            .try_exists()
+            .map_err(|_| WorkspaceError::StorageError)?
+        {
+            return Ok((false, Vec::new()));
+        }
+        let state = read_work_suite_state(&path)?;
+        let tasks = state.work_items.iter().any(|w| {
+            w.assignee_contact_id
+                .as_deref()
+                .is_some_and(|id| contact_ids.contains(id))
+        });
+        let reviews = state
+            .review_sessions
+            .into_iter()
+            .filter(|r| {
+                r.participants
+                    .iter()
+                    .any(|p| contact_ids.contains(p.contact_id.as_str()))
+                    || r.comments.iter().any(|c| {
+                        c.assignee_contact_id
+                            .as_deref()
+                            .is_some_and(|id| contact_ids.contains(id))
+                    })
+            })
+            .collect();
+        Ok((tasks, reviews))
+    }
+
     fn work_suite_exports_dir(&self, space_id: &str) -> PathBuf {
         self.root.join("suite-state").join(space_id).join("exports")
     }
@@ -452,6 +542,13 @@ impl Desktop {
     }
 
     fn work_suite_writable_space_id(&self, session: &str, cursor: &str) -> Result<String> {
+        Ok(self.work_suite_write_scope(session, cursor)?.1)
+    }
+    fn work_suite_write_scope(
+        &self,
+        session: &str,
+        cursor: &str,
+    ) -> Result<(MutexGuard<'_, Inner>, String)> {
         let mut inner = self.active(session)?;
         let view = inner.store()?.current()?;
         if view.mode == AccessMode::ReadOnly {
@@ -464,7 +561,7 @@ impl Desktop {
                 }
             }
         }
-        Ok(sanitize_space_id(&view.active_id))
+        Ok((inner, sanitize_space_id(&view.active_id)))
     }
 
     pub fn work_canvas_export_offline(
@@ -678,7 +775,7 @@ impl Desktop {
         item_id: &str,
         options: Option<WireUpgradeTodoInput>,
     ) -> Result<WireWorkItem> {
-        let space_id = self.work_suite_writable_space_id(session, cursor)?;
+        let (_scope, space_id) = self.work_suite_write_scope(session, cursor)?;
         let trimmed_id = item_id.trim();
         if trimmed_id.is_empty() {
             return Err(Error::Query {
@@ -715,7 +812,7 @@ impl Desktop {
         }
         item.validate()?;
         let wire = to_wire_work_item(item);
-        write_json_atomic(&path, &state)?;
+        workbench_hub::atomic_write_json(&path, &state)?;
         Ok(wire)
     }
 
@@ -780,7 +877,7 @@ impl Desktop {
         session: &str,
         mut settings: CalendarSettings,
     ) -> Result<CalendarSettings> {
-        let space_id = self.work_suite_writable_space_id(session, "")?;
+        let (_scope, space_id) = self.work_suite_write_scope(session, "")?;
         settings.version = CALENDAR_SETTINGS_VERSION;
         if !settings.background_enabled {
             settings.background_watcher = false;
@@ -790,7 +887,7 @@ impl Desktop {
         let path = self.work_suite_state_path(&space_id);
         let mut state = read_work_suite_state(&path)?;
         state.calendar_settings = settings.clone();
-        write_json_atomic(&path, &state)?;
+        workbench_hub::atomic_write_json(&path, &state)?;
         Ok(settings)
     }
 
@@ -825,7 +922,7 @@ impl Desktop {
         status: &str,
         note: Option<&str>,
     ) -> Result<WireReviewSession> {
-        let space_id = self.work_suite_writable_space_id(session, cursor)?;
+        let (_scope, space_id) = self.work_suite_write_scope(session, cursor)?;
         let trimmed_review_id = review_id.trim();
         let trimmed_comment_id = comment_id.trim();
         if trimmed_review_id.is_empty() {
@@ -864,13 +961,18 @@ impl Desktop {
             "workspace-user",
             reply,
             Vec::new(),
-            0,
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(|_| WorkspaceError::StorageError)?
+                .as_millis()
+                .try_into()
+                .map_err(|_| WorkspaceError::StorageError)?,
         )?;
         // 严格保持送审依据快照不漂移
         debug_assert_eq!(review.submitted_snapshot_id, pinned_snapshot);
 
         let wire = to_wire_review_session(review);
-        write_json_atomic(&path, &state)?;
+        workbench_hub::atomic_write_json(&path, &state)?;
         Ok(wire)
     }
 }

@@ -5,10 +5,11 @@ use std::collections::HashSet;
 use uuid::Uuid;
 
 mod capture;
+pub mod private_image;
 use capture::Capture;
 pub use capture::{CaptureFormat, CaptureView};
 mod style;
-pub use style::{EdgeStyle, NodeStyle};
+pub use style::{Anchor, Direction, EdgeStyle, Line, NodeStyle};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

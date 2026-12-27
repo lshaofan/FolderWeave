@@ -136,6 +136,7 @@ export const previewCopy = {
     upgradeApplyFailed: '升级未完成，原版本数据已保留，请检查存储后重试。',
 
     errors: {
+      UNSUPPORTED_PLATFORM: '此平台暂不支持该操作。',
       UNSUPPORTED_VERSION: '宿主接口版本不兼容，请更新或重启织档。',
       INSUFFICIENT_SPACE: '可用空间不足，操作已停止。',
       NEWER_FORMAT: '项目格式版本高于当前支持范围，已拒绝写入。',
@@ -281,6 +282,7 @@ export const previewCopy = {
     upgradeApplyFailed: 'Upgrade did not complete. Your original version remains intact; check storage and try again.',
 
     errors: {
+      UNSUPPORTED_PLATFORM: 'Not supported on this platform.',
       UNSUPPORTED_VERSION: 'Incompatible host IPC version. Update or restart FolderWeave.',
       INSUFFICIENT_SPACE: 'Not enough disk space. Operation stopped.',
       NEWER_FORMAT: 'Project format is newer than supported; writes are blocked.',

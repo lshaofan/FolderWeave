@@ -241,6 +241,72 @@ fn split_stem_ext(name: &str) -> (String, Option<String>) {
     }
 }
 
+/// 显式按需预演。每批只编译一次，不能把完整路径或任意长内容交给规则。
+pub struct StemRule<'a> {
+    pattern: Regex,
+    replacement: &'a str,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum RuleError {
+    Limit,
+    InvalidRegex,
+    InvalidName,
+}
+
+impl<'a> StemRule<'a> {
+    pub fn new(pattern: &str, replacement: &'a str) -> Result<Self, RuleError> {
+        if pattern.is_empty() {
+            return Err(RuleError::InvalidRegex);
+        }
+        if pattern.len() > 256 || replacement.len() > 256 {
+            return Err(RuleError::Limit);
+        }
+        let pattern = regex::RegexBuilder::new(pattern)
+            .size_limit(512 * 1024)
+            .dfa_size_limit(512 * 1024)
+            .nest_limit(32)
+            .build()
+            .map_err(|e| match e {
+                regex::Error::CompiledTooBig(_) => RuleError::Limit,
+                _ => RuleError::InvalidRegex,
+            })?;
+        Ok(Self {
+            pattern,
+            replacement,
+        })
+    }
+
+    pub fn apply(&self, name: &str) -> Result<String, RuleError> {
+        if name.len() > 255 {
+            return Err(RuleError::Limit);
+        }
+        let (stem, _) = split_stem_ext(name);
+        let mut output = String::new();
+        let mut cursor = 0;
+        for (i, captures) in self.pattern.captures_iter(&stem).enumerate() {
+            if i >= 128 {
+                return Err(RuleError::Limit);
+            }
+            let m = captures.get(0).ok_or(RuleError::InvalidRegex)?;
+            output.push_str(&stem[cursor..m.start()]);
+            captures.expand(self.replacement, &mut output);
+            if output.len() > 255 {
+                return Err(RuleError::Limit);
+            }
+            cursor = m.end();
+        }
+        output.push_str(&stem[cursor..]);
+        if output.len() > 255 {
+            return Err(RuleError::Limit);
+        }
+        if output.contains(['/', '\\', ':']) || output.chars().any(char::is_control) {
+            return Err(RuleError::InvalidName);
+        }
+        Ok(output)
+    }
+}
+
 fn join_stem_ext(stem: String, ext: Option<String>) -> String {
     match ext {
         Some(e) => format!("{stem}.{e}"),
@@ -731,6 +797,31 @@ pub fn undo_batch_rename(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn guarded_stem_rules_limit_compilation_matches_and_expansions() {
+        let rule = StemRule::new("^IMG_0*([1-9]+)$", "现场-$1").unwrap();
+        assert_eq!(rule.apply("IMG_00012.JPG").unwrap(), "现场-12");
+        assert_eq!(rule.apply("IMG_123.txt.jpg").unwrap(), "IMG_123.txt");
+        assert!(matches!(
+            StemRule::new("(", ""),
+            Err(RuleError::InvalidRegex)
+        ));
+        assert!(matches!(
+            StemRule::new("a{999999}", ""),
+            Err(RuleError::Limit)
+        ));
+        assert!(StemRule::new("a", &"字".repeat(86)).is_err());
+        assert!(StemRule::new("a", "")
+            .unwrap()
+            .apply(&"a".repeat(129))
+            .is_err());
+        assert!(StemRule::new("(a+)", "$1$1")
+            .unwrap()
+            .apply(&"a".repeat(128))
+            .is_err());
+        assert!(StemRule::new("a", "/tmp/").unwrap().apply("a.txt").is_err());
+    }
 
     #[test]
     fn evaluates_full_rule_chain_and_detects_conflicts() {

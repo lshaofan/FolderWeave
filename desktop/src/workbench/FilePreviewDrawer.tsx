@@ -19,6 +19,14 @@ import {
 } from 'lucide-react'
 import type { HubDirEntry, HubFilePreviewReply, HubFolderSummaryReply } from '../bridge/hub'
 import { FileTypeIcon } from './FileTypeIcon'
+import { Drawing, CadDisplay } from './technical/Drawing'
+import { displayFor } from './technical/paint'
+import { validImage } from '../bridge/hubExcerpt'
+import { technicalWarning, technicalFailure } from './technical/notice'
+import { OfficeDocument } from './office/Document'
+import { OfficeLocation, Workbook, documentTotal, officeFailure, previewWarnings } from './office/Office'
+import { initial } from './excerpt/anchors'
+import type { Anchor } from '../bridge/hubExcerpt'
 
 export type PreviewDrawerMode = 'closed' | 'open' | 'wide' | 'minimized'
 
@@ -38,6 +46,7 @@ type FilePreviewDrawerProps = {
   onModeChange: (mode: PreviewDrawerMode) => void
   onNavigateUp?: () => void
   onSelectEntry?: (folderId: string, entry: HubDirEntry) => void
+  externalTools?: React.ReactNode
   onOpenExternal?: () => void
   onRevealFinder?: () => void
   onOpenFolderSuite?: () => void
@@ -211,7 +220,17 @@ function SafeMarkdownView({ content }: { content: string }) {
   )
 }
 
-export function FilePreviewDrawer({
+export function FilePreviewDrawer(props: FilePreviewDrawerProps) {
+  const { preview, folderId, entry, targetKind } = props
+  if (preview && targetKind === 'file' && (folderId !== preview.folderId ||
+    (entry && JSON.stringify(entry.relPath) !== JSON.stringify(preview.relPath)))) return null
+  const scope = preview && (preview.kind === 'table' || preview.kind === 'document' || preview.kind === 'cad' || preview.ext?.toLowerCase()==='psd')
+    ? JSON.stringify([folderId, preview.relPath, preview.sourceVersion, preview.fileKey, preview.modifiedAt])
+    : 'other'
+  return <Drawer key={scope} {...props} />
+}
+
+function Drawer({
   mode,
   targetKind,
   entry,
@@ -227,6 +246,7 @@ export function FilePreviewDrawer({
   onModeChange,
   onNavigateUp,
   onSelectEntry,
+  externalTools,
   onOpenExternal,
   onRevealFinder,
   onOpenFolderSuite,
@@ -238,14 +258,19 @@ export function FilePreviewDrawer({
   const [mdRawMode, setMdRawMode] = useState(false)
   const [folderViewMode, setFolderViewMode] = useState<'grid' | 'list'>('grid')
   const [mediaLoadError, setMediaLoadError] = useState(false)
-  const [activeSheetIdx, setActiveSheetIdx] = useState(0)
+  const [toolsExpanded, setToolsExpanded] = useState(false)
+  const office = preview?.kind === 'table' || preview?.kind === 'document'
+  const technical = preview?.kind==='cad' || preview?.ext?.toLowerCase()==='psd'
+  const [display, setDisplay] = useState(() => preview?.kind==='cad' && Array.isArray(preview.cad?.layers) ? displayFor(preview.cad) : undefined)
+  const [location, setLocation] = useState<Anchor | undefined>(() =>
+    preview && (office || preview.kind==='cad') ? initial(preview) : undefined)
+  const warnings = preview && (technicalWarning(preview,isZh) ?? previewWarnings(preview, isZh))
 
   useEffect(() => {
     setImgZoom(1)
     setCopied(false)
     setMdRawMode(false)
     setMediaLoadError(false)
-    setActiveSheetIdx(preview?.defaultSheetIndex ?? 0)
   }, [entry?.relPath.join('/'), preview?.name, preview?.streamUrl, preview?.defaultSheetIndex, folderSummary?.relPath.join('/')])
 
   // Fallback Blob URL when streamUrl is not provided (e.g. legacy mock tests)
@@ -259,7 +284,9 @@ export function FilePreviewDrawer({
   }, [targetKind, preview?.streamUrl, preview?.dataBase64, preview?.mimeType])
 
   const mediaSrc = preview?.streamUrl ?? blobUrl
-  const imageSrc = preview?.streamUrl ?? preview?.dataUrl
+  const imageSrc = preview?.ext?.toLowerCase()==='psd'
+    ? (preview?.dataUrl?.startsWith('data:image/png;base64,') && validImage(preview.dataUrl) ? preview.dataUrl : undefined)
+    : preview?.streamUrl ?? preview?.dataUrl
 
   useEffect(() => {
     return () => {
@@ -313,6 +340,7 @@ export function FilePreviewDrawer({
     )
   }
 
+  const pageCount = preview?.kind === 'document' ? documentTotal(preview) : preview?.pageCount
   const metaParts = isFolder
     ? [
         isZh ? '文件夹' : 'Folder',
@@ -322,9 +350,9 @@ export function FilePreviewDrawer({
         displayExt || (isZh ? '文件' : 'FILE'),
         displaySize,
         displayTime,
-        preview?.pageCount ? (isZh ? `${preview.pageCount} 页` : `${preview.pageCount} pages`) : '',
+        pageCount ? (isZh ? `${pageCount} 页` : `${pageCount} pages`) : '',
         preview?.totalRows ? (isZh ? `${preview.totalRows} 行` : `${preview.totalRows} rows`) : '',
-        preview?.summary && preview.kind === 'cad' ? preview.summary : '',
+        preview?.cad && location?.type==='cadCoordLayer' ? (isZh ? preview.summary : preview.cad.layers.length+' layers · '+preview.cad.entities.length+' entities') : '',
       ].filter(Boolean)
 
   const handleCopyText = () => {
@@ -338,7 +366,7 @@ export function FilePreviewDrawer({
 
   return (
     <aside
-      className={`hub-preview-drawer ${mode === 'wide' ? 'hub-preview-drawer--wide' : ''}`}
+      className={`hub-preview-drawer ${office || technical ? 'office-drawer' : ''} ${mode === 'wide' ? 'hub-preview-drawer--wide' : ''}`}
       aria-label={isZh ? '文件与文件夹预览面板' : 'File & folder preview panel'}
     >
       {/* 顶栏：↑ 返回上级 + 彩色图标 + 名称/元信息 + 操作按钮 */}
@@ -421,8 +449,9 @@ export function FilePreviewDrawer({
 
       {/* 文件预览次级工具条 */}
       {!isFolder && entry && (
-        <div className="hub-preview-subbar">
-          {(preview?.kind === 'image' || preview?.kind === 'cad') && (
+        <div className="hub-preview-subbar" data-expanded={toolsExpanded}>
+          <CadDisplay.Provider value={display}><OfficeLocation.Provider value={location}>{externalTools}</OfficeLocation.Provider></CadDisplay.Provider>
+          {preview?.kind === 'image' && (
             <div className="hub-preview-zoom-group">
               <button
                 type="button"
@@ -471,13 +500,13 @@ export function FilePreviewDrawer({
               </button>
             </div>
           )}
-          {(preview?.kind === 'text' || preview?.kind === 'markdown' || preview?.kind === 'document') && (
+          {(preview?.kind === 'text' || preview?.kind === 'markdown' || (preview?.kind === 'document' && location)) && (
             <button type="button" className="hub-btn hub-btn--ghost hub-btn--sm" onClick={handleCopyText}>
               {copied ? <Check size={13} /> : <Copy size={13} />}
               <span>{copied ? (isZh ? '已复制' : 'Copied') : (isZh ? '复制文本' : 'Copy')}</span>
             </button>
           )}
-          <div style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <div className="preview-suite-tools">
             {onOpenFolderSuite && (
               <button
                 type="button"
@@ -500,14 +529,18 @@ export function FilePreviewDrawer({
               </button>
             )}
           </div>
+          {(office || technical) && <button type="button" className="hub-btn hub-btn--sm office-more"
+            aria-expanded={toolsExpanded} onClick={() => setToolsExpanded(!toolsExpanded)}>
+            {toolsExpanded ? isZh ? '收起工具' : 'Hide tools' : isZh ? '更多工具' : 'More tools'}
+          </button>}
         </div>
       )}
 
       {/* 警告条（仅文件预览） */}
-      {!isFolder && preview?.warnings && preview.warnings.length > 0 && (
+      {!isFolder && warnings && (
         <div className="hub-preview-warning" role="status">
           <AlertTriangle size={14} />
-          <span>{preview.warnings.join(' · ')}</span>
+          <span>{warnings}</span>
         </div>
       )}
 
@@ -694,6 +727,7 @@ export function FilePreviewDrawer({
           ) : (
             <div className="hub-preview-image-stage">
               <img
+                className={technical?'psd-composite':undefined}
                 src={imageSrc}
                 alt={preview.name}
                 onError={() => setMediaLoadError(true)}
@@ -704,20 +738,16 @@ export function FilePreviewDrawer({
               />
             </div>
           )
-        ) : preview.kind === 'cad' && preview.dataUrl ? (
-          <div className="hub-preview-image-stage hub-preview-cad-stage">
-            <img
-              src={preview.dataUrl}
-              alt={preview.name}
-              style={{
-                transform: imgZoom === 1 ? undefined : `scale(${imgZoom})`,
-                transformOrigin: 'center center',
-              }}
-            />
-          </div>
+        ) : preview.kind === 'cad' && preview.cad && display && location?.type==='cadCoordLayer' ? (
+          <Drawing doc={preview.cad} a={location} set={setLocation} display={display} onDisplay={setDisplay} zh={isZh} />
         ) : preview.kind === 'pdf' && mediaSrc ? (
-          <iframe
+          mediaLoadError ? (
+            <div className="hub-preview-empty" role="status">
+              {isZh ? '未能显示 PDF。请检查文件是否损坏或使用本机阅读器。' : 'Unable to display the PDF. Check the file or open it in a local reader.'}
+            </div>
+          ) : <iframe
             key={mediaSrc}
+            onError={() => setMediaLoadError(true)}
             className="hub-preview-pdf-frame"
             src={mediaSrc}
             title={preview.name}
@@ -797,96 +827,12 @@ export function FilePreviewDrawer({
               </div>
             )}
           </div>
-        ) : preview.kind === 'table' && (preview.rows.length > 0 || (preview.sheets && preview.sheets.length > 0)) ? (
-          (() => {
-            const sheets = preview.sheets ?? []
-            const activeSheet = sheets.length > 0 ? (sheets[activeSheetIdx] ?? sheets[0]) : null
-            const activeRows = activeSheet ? activeSheet.rows : preview.rows
-            const activeTruncated = activeSheet ? activeSheet.truncated : preview.truncated
-            const colCount = Math.max(
-              1,
-              ...activeRows.map(r => r.length),
-            )
-            const headerRow = activeRows[0] ?? []
-            const dataRows = activeRows.slice(1)
-            return (
-              <div className="hub-preview-table-shell">
-                {sheets.length > 1 && (
-                  <div
-                    className="hub-preview-sheet-tabs"
-                    role="tablist"
-                    aria-label={isZh ? '工作表切换' : 'Worksheet tabs'}
-                  >
-                    {sheets.map((sheet, idx) => {
-                      const isActive = idx === (activeSheet ? sheets.indexOf(activeSheet) : 0)
-                      const dataCount = Math.max(0, sheet.totalRows - 1)
-                      return (
-                        <button
-                          key={`${sheet.name}-${idx}`}
-                          type="button"
-                          role="tab"
-                          aria-selected={isActive}
-                          className={`hub-preview-sheet-tab ${isActive ? 'is-active' : ''}`}
-                          onClick={() => setActiveSheetIdx(idx)}
-                        >
-                          <span>{sheet.name}</span>
-                          <span className="hub-preview-sheet-count hub-num">{dataCount}</span>
-                        </button>
-                      )
-                    })}
-                  </div>
-                )}
-                <div className="hub-preview-table-wrap">
-                  {activeRows.length > 0 ? (
-                    <>
-                      <table className="hub-preview-table">
-                        <thead>
-                          <tr>
-                            <th className="hub-preview-rownum">#</th>
-                            {Array.from({ length: colCount }, (_, ci) => {
-                              const label = headerRow[ci] || `列 ${ci + 1}`
-                              return (
-                                <th key={ci} title={label}>{label}</th>
-                              )
-                            })}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {dataRows.map((row, ri) => (
-                            <tr key={ri}>
-                              <td className="hub-preview-rownum">{ri + 1}</td>
-                              {Array.from({ length: colCount }, (_, ci) => {
-                                const val = row[ci] ?? ''
-                                return (
-                                  <td key={ci} title={val}>{val}</td>
-                                )
-                              })}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                      {dataRows.length === 0 && (
-                        <div className="hub-preview-trunc-note">
-                          {isZh
-                            ? '当前工作表仅有表头，暂无数据行。'
-                            : 'This worksheet only contains a header row with no data rows.'}
-                        </div>
-                      )}
-                      {activeTruncated && (
-                        <div className="hub-preview-trunc-note">
-                          {isZh ? '仅展示前 300 行预览，完整数据请点击上方「打开」查看。' : 'Showing first 300 rows.'}
-                        </div>
-                      )}
-                    </>
-                  ) : (
-                    <div className="hub-preview-trunc-note">
-                      {isZh ? '当前工作表为空。' : 'This worksheet is empty.'}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )
-          })()
+        ) : office && !location ? (
+          <div className="hub-preview-empty" role="alert">
+            {isZh ? '无法唯一定位页面或工作表，请核对原件。' : 'The page or sheet cannot be identified. Check the original file.'}
+          </div>
+        ) : preview.kind === 'table' && location?.type === 'sheetCellRange' ? (
+          <Workbook p={preview} a={location} zh={isZh} set={setLocation} />
         ) : preview.kind === 'markdown' && preview.text !== null ? (
           <div className="hub-preview-doc-scroll">
             {mdRawMode ? (
@@ -909,22 +855,14 @@ export function FilePreviewDrawer({
               </div>
             )}
           </div>
-        ) : preview.kind === 'document' && preview.pages.length > 0 ? (
-          <div className="hub-preview-doc-scroll">
-            {preview.pages.map(page => (
-              <section key={page.page} className="hub-preview-doc-page">
-                <div className="hub-preview-doc-page-head">
-                  {isZh ? `第 ${page.page} 页` : `Page ${page.page}`}
-                </div>
-                <pre className="hub-preview-doc-page-text">{page.text}</pre>
-              </section>
-            ))}
-          </div>
+        ) : preview.kind === 'document' && preview.pages.length > 0 &&
+          (location?.type === 'pdfPageRect' || location?.type === 'slideIndex') ? (
+          <OfficeDocument p={preview} a={location} zh={isZh} set={setLocation} />
         ) : (
           <div className="hub-preview-empty">
             <FileTypeIcon kind="file" name={preview.name} ext={preview.ext} size={64} />
             <strong>{preview.name}</strong>
-            <p>{preview.summary ?? (isZh ? '暂不支持该格式的内置预览。' : 'Built-in preview is not available for this format.')}</p>
+            <p>{technicalFailure(preview,isZh) ?? officeFailure(preview.summary, isZh)}</p>
             <div style={{ display: 'flex', gap: 8 }}>
               {onOpenExternal && (
                 <button type="button" className="hub-btn hub-btn--primary hub-btn--sm" onClick={onOpenExternal}>

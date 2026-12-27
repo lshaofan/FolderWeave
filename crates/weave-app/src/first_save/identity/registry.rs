@@ -166,7 +166,7 @@ impl Registry {
         }
         let old = registry.clone();
         let result = action(&mut registry)?;
-        if registry != old {
+        if !scope.preview_only && registry != old {
             if !allows_project_write(&scope.home) {
                 return Err(ReadOnly);
             }

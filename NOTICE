@@ -12,8 +12,8 @@ or brand marks to imply official endorsement or to distribute unofficial builds 
 official FolderWeave releases.
 
 Third-Party Notices:
-This project depends on open-source Rust crates (Cargo.lock) and JavaScript packages
-(pnpm-lock.yaml), including unmodified MPL-2.0 crates (option-ext, cssparser,
-cssparser-macros, dtoa-short, selectors) combined under MPL-2.0 Section 3.3 and
-permissively licensed components (MIT, Apache-2.0, ISC, BSD, Zlib). See
-docs/license-audit.md for the full dependency audit.
+See docs/license-audit.md for the scope of the dependency inventory.
+The Apple Silicon 0.2.0-beta.1 candidate includes license texts, notices and
+sbom.json under Contents/Resources/Legal in FolderWeave.app. Corresponding
+MPL-2.0 sources are available there in sources/ as original Cargo .crate
+archives (gzip-compressed tar). See THIRD-PARTY-NOTICES.txt for details.

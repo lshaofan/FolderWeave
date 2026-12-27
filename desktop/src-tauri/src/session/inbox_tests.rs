@@ -108,11 +108,17 @@ fn open(host: &Desktop, s: &str, path: &Path) -> Page {
 }
 #[test]
 fn inbox_source_candidates_require_live_window_and_record_identity() {
+    #[cfg(target_os = "macos")]
+    use weave_app::browser::catalog::test_fs_events::{after_create_write, after_rename};
     let home = tempdir().unwrap();
     let files = tempdir().unwrap();
     let outside = tempdir().unwrap();
     let path = files.path().join("合成原件.txt");
-    std::fs::write(&path, "私有正文").unwrap();
+    let initial = || std::fs::write(&path, "私有正文").unwrap();
+    #[cfg(target_os = "macos")]
+    after_create_write(&path, initial);
+    #[cfg(not(target_os = "macos"))]
+    initial();
     let host = Desktop::new(home.path().into());
     let s = &host.current().unwrap().session;
     let tab = open(&host, s, files.path());
@@ -141,8 +147,18 @@ fn inbox_source_candidates_require_live_window_and_record_identity() {
         host.inbox_current(s).unwrap().items[0].label,
         "合成原件.txt"
     );
-    std::fs::rename(&path, outside.path().join("原件")).unwrap();
-    std::fs::write(&path, "同名替换").unwrap();
+    let remove = || std::fs::rename(&path, outside.path().join("原件")).unwrap();
+    let replace = || std::fs::write(&path, "同名替换").unwrap();
+    #[cfg(target_os = "macos")]
+    {
+        after_rename(&path, remove);
+        after_create_write(&path, replace);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        remove();
+        replace();
+    }
     assert_eq!(host.inbox_current(s).unwrap().items[0].label, "");
     assert!(apply(&host, s, "1", source(&reopened)).is_err());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "同名替换");

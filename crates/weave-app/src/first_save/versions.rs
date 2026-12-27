@@ -24,7 +24,7 @@ pub struct File {
     pub available: bool,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Group {
     pub id: String,
@@ -35,7 +35,7 @@ pub struct Group {
     pub history: Vec<Change>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Change {
     #[serde(deserialize_with = "Deserialize::deserialize")]
@@ -130,13 +130,13 @@ pub struct Suggestion {
 }
 
 impl Group {
-    pub(crate) fn records(&self) -> impl Iterator<Item = &String> {
+    pub fn records(&self) -> impl Iterator<Item = &String> {
         self.members
             .iter()
             .chain(self.history.iter().flat_map(|c| c.to.iter()))
     }
 
-    pub(crate) fn valid(&self) -> bool {
+    pub fn valid(&self) -> bool {
         let mut seen = HashSet::new();
         let mut prior = None;
         for change in &self.history {
@@ -155,37 +155,82 @@ impl Group {
     }
 }
 
-fn suggest(files: &[File], groups: &[Group]) -> Vec<Suggestion> {
+#[derive(Debug, Serialize)]
+pub struct Proposal {
+    pub name: String,
+    pub members: Vec<String>,
+    pub reasons: Vec<&'static str>,
+}
+
+// 只剥离末尾明确的版本标记。不能把编号或无效日期误当版本，文件名也不能指定定稿。
+fn version_basis(filename: &str) -> Option<(&str, Vec<&'static str>)> {
+    static SUFFIX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+        r"(?i)(?:(?<version>v[0-9]+(?:\.[0-9]+)*)|(?<draft>初稿)|(?<revision>修改稿)|(?<final>最终稿|最终版|定稿)|(?<date>[0-9]{4}[-._]?[0-9]{2}[-._]?[0-9]{2}))$"
+    ).expect("固定版本标记")
+    });
+    let mut name = filename
+        .rsplit_once('.')
+        .map_or(filename, |(s, _)| s)
+        .trim();
+    let mut reasons = vec!["name"];
+    while let Some(hit) = SUFFIX.captures(name) {
+        let key = ["version", "draft", "revision", "final", "date"]
+            .into_iter()
+            .find(|k| hit.name(k).is_some())?;
+        let suffix = hit.get(0)?;
+        let prefix = &name[..suffix.start()];
+        if key == "date" {
+            let compact = suffix.as_str().replace(['-', '.', '_'], "");
+            if prefix.ends_with(|c: char| c.is_ascii_digit())
+                || crate::work::date_util::parse_ymd_compact(&compact).is_err()
+            {
+                break;
+            }
+        }
+        reasons.push(key);
+        name = prefix.trim_end_matches([' ', '_', '-', '.']).trim();
+    }
+    project::validate_topic(name).ok().map(|n| (n, reasons))
+}
+
+pub fn proposals(files: &[File], groups: &[Group]) -> Vec<Proposal> {
     let grouped: HashSet<_> = groups.iter().flat_map(|g| &g.members).collect();
-    let mut proposals = std::collections::BTreeMap::<String, Vec<String>>::new();
+    let mut proposals = std::collections::BTreeMap::new();
     for file in files
         .iter()
         .filter(|f| f.available && !grouped.contains(&f.id))
     {
-        let Some(filename) = file.path.last() else {
+        let Some((name, reasons)) = file.path.last().and_then(|s| version_basis(s)) else {
             continue;
         };
-        let stem = filename
-            .rsplit_once('.')
-            .map_or(filename.as_str(), |(stem, _)| stem);
-        let Some((title, digits)) = stem.rsplit_once(['v', 'V']) else {
-            continue;
-        };
-        let name = title.trim_end_matches([' ', '_', '-', '.']).trim();
-        if !digits.is_empty()
-            && digits.bytes().all(|b| b.is_ascii_digit())
-            && project::validate_topic(name).is_ok()
-        {
-            proposals
-                .entry(name.into())
-                .or_default()
-                .push(file.id.clone());
+        let proposal = proposals
+            .entry(name.to_lowercase())
+            .or_insert_with(|| Proposal {
+                name: name.into(),
+                members: vec![],
+                reasons: vec![],
+            });
+        proposal.members.push(file.id.clone());
+        for reason in reasons {
+            if !proposal.reasons.contains(&reason) {
+                proposal.reasons.push(reason);
+            }
         }
     }
     proposals
+        .into_values()
+        .filter(|p| (2..=256).contains(&p.members.len()))
+        .collect()
+}
+
+fn suggest(files: &[File], groups: &[Group]) -> Vec<Suggestion> {
+    proposals(files, groups)
         .into_iter()
-        .filter(|(_, ids)| (2..=256).contains(&ids.len()))
-        .map(|(name, members)| Suggestion { name, members })
+        .map(|p| Suggestion {
+            name: p.name,
+            members: p.members,
+        })
         .collect()
 }
 
@@ -231,13 +276,16 @@ impl Action {
         Ok(selected)
     }
 
-    fn apply(self, groups: &mut Vec<Group>) -> Result<()> {
+    /// 调用方须先核验所选文件的授权与身份，两类项目共用成员和定稿的约束。
+    pub fn apply(self, groups: &mut Vec<Group>) -> Result<()> {
         match self {
             Action::Create { name, members } => {
                 let title = project::validate_topic(&name)
                     .map_err(|_| InvalidName)?
                     .to_owned();
-                if members.len() < 2 {
+                if !(2..=256).contains(&members.len())
+                    || members.iter().collect::<HashSet<_>>().len() != members.len()
+                {
                     return Err(InvalidMetadata);
                 }
                 groups.push(Group {
@@ -277,7 +325,10 @@ impl Action {
             }
             Action::Add { group_id, members } => {
                 let group = group_mut(groups, &group_id)?;
-                if members.is_empty() || members.len() > 256 - group.members.len() {
+                if members.is_empty()
+                    || members.len() > 256usize.saturating_sub(group.members.len())
+                    || members.iter().collect::<HashSet<_>>().len() != members.len()
+                {
                     return Err(InvalidMetadata);
                 }
                 if group.members.iter().any(|id| members.contains(id)) {
@@ -316,6 +367,27 @@ fn revision(review: &file_review::Review) -> String {
 }
 
 impl WorkspaceStore {
+    /// 工作台只投影当前根已有的 C03 分组，不要求创建或迁移单目录项目。
+    pub fn existing_version_groups(
+        &mut self,
+        session: &str,
+        browser: &Browser,
+    ) -> Result<Vec<Group>> {
+        let mut owner = self.project_scope(session).map_err(|_| StorageChanged)?;
+        owner.preview_only = true;
+        let root = browser.project_root(browser.cursor()).map_err(Root)?;
+        let (_, project) = owner.project_data(&root)?;
+        if let Some(data) = &project {
+            if owner.binding(&root, &data.project.id)?.is_some() {
+                return Err(IdentityChanged);
+            }
+        }
+        Ok(project
+            .and_then(|p| p.metadata)
+            .map(|m| m.version_groups)
+            .unwrap_or_default())
+    }
+
     pub fn versions(&mut self, session: &str, browser: &Browser, cursor: &str) -> Result<View> {
         let snapshot = self.review_snapshot(session, browser, cursor)?;
         let revision = revision(&snapshot);
