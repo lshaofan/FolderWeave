@@ -179,7 +179,7 @@ export type HubShellProps = {
     folder?: () => void; project?: () => void; sample?: () => void; toggle: () => void
   }
   onOpenFolderPage: (page: FolderPage, project: HubProject) => void
-  onOpenLegacySuite: (suite: SuiteId) => void
+  onOpenLegacySuite: (suite: SuiteId, projectId?: string) => void
   onOpenSpaceFile: () => void
 }
 
@@ -1983,7 +1983,7 @@ function WorkspaceHub({
             }}
             onUpsertTodo={handleUpsertTodo}
             onDeleteTodo={handleDeleteTodo}
-            onOpenLegacySuite={(suite) => onOpenLegacySuite(suite)}
+            onOpenLegacySuite={(suite) => onOpenLegacySuite(suite, activeProject.id)}
           /></div>
           {canvasPage && renderKnowledge({pageId:canvasPage, close:()=>beforeLeave(()=>{
             setCanvasPage(undefined)

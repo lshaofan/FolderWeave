@@ -63,6 +63,7 @@ export type SnapshotRestoreOption = {
 export type SafetyCenterProps = {
   session: string
   cursor: string
+  projectId?: string
   language: SafetyLanguage
   initialTab?: SafetyTab
   readOnly?: boolean
@@ -142,6 +143,7 @@ function tabIcon(tab: SafetyTab) {
 export function SafetyCenter({
   session,
   cursor,
+  projectId,
   language,
   initialTab = 'snapshots',
   readOnly = false,
@@ -225,82 +227,215 @@ export function SafetyCenter({
   const [outputCheck, setOutputCheck] = useState<OutputCheckResult | null>(
     initialOutputCheck ?? null,
   )
+  const [outputPolicyDirty, setOutputPolicyDirty] = useState(false)
   const [outputLoading, setOutputLoading] = useState(false)
+  const [outputConfirming, setOutputConfirming] = useState(false)
   const [outputError, setOutputError] = useState<string | null>(null)
   const [outputFeedback, setOutputFeedback] = useState<string | null>(null)
 
+  const scopeKey = JSON.stringify([session, cursor, projectId ?? null])
+  const prevScopeRef = useRef(scopeKey)
+  const policySeqRef = useRef(0)
+  const saveSeqRef = useRef(0)
+  const restoreSeqRef = useRef(0)
+  const healthSeqRef = useRef(0)
+  const healthActionSeqRef = useRef(0)
+  const historySeqRef = useRef(0)
+  const trashActionSeqRef = useRef(0)
+  const outputSeqRef = useRef(0)
+  const outputConfirmSeqRef = useRef(0)
+
+  // 切换会话、目录游标或目标项目时递增全部代次并重置缓存、表单、策略与操作锁，丢弃过期响应。
+  useEffect(() => {
+    if (prevScopeRef.current === scopeKey) return
+    prevScopeRef.current = scopeKey
+    policySeqRef.current += 1
+    saveSeqRef.current += 1
+    restoreSeqRef.current += 1
+    healthSeqRef.current += 1
+    healthActionSeqRef.current += 1
+    historySeqRef.current += 1
+    trashActionSeqRef.current += 1
+    outputSeqRef.current += 1
+    outputConfirmSeqRef.current += 1
+    syncPolicyDrafts(initialSnapshotPolicy ?? DEFAULT_SNAPSHOT_POLICY)
+    setPolicyLoaded(Boolean(initialSnapshotPolicy))
+    setPolicyLoading(false)
+    setPolicySaving(false)
+    setPolicyError(null)
+    setPolicyFeedback(null)
+    setSnapshotId(snapshots[0]?.id ?? '')
+    setDestName('')
+    setRestoring(false)
+    setRestoreError(null)
+    setRestoreFeedback(null)
+    setHealthReport(initialHealthReport ?? null)
+    setHealthLoading(false)
+    setHealthError(null)
+    setHealthFeedback(null)
+    setTrashSummary(initialTrashSummary ?? null)
+    setHistorySummary(initialHistorySummary ?? null)
+    setHistoryLoading(false)
+    setHistoryError(null)
+    setTrashFeedback(null)
+    setGuardPolicy(DEFAULT_OUTPUT_GUARD_POLICY)
+    setOutputCheck(initialOutputCheck ?? null)
+    setOutputPolicyDirty(false)
+    setOutputLoading(false)
+    setOutputConfirming(false)
+    setOutputError(null)
+    setOutputFeedback(null)
+  }, [
+    initialHealthReport,
+    initialHistorySummary,
+    initialOutputCheck,
+    initialSnapshotPolicy,
+    initialTrashSummary,
+    scopeKey,
+    snapshots,
+    syncPolicyDrafts,
+  ])
+
+  const isSessionExpiredError = useCallback((error: unknown): boolean => {
+    const code = errorCode(error)
+    return code === 'STALE_SESSION' || code === 'SESSION_EXPIRED'
+  }, [])
+
   const handleSessionError = useCallback(
     (error: unknown) => {
-      if (errorCode(error) === 'SESSION_EXPIRED') {
+      if (isSessionExpiredError(error)) {
         onExpired?.()
       }
     },
-    [onExpired],
+    [isSessionExpiredError, onExpired],
   )
 
   const loadSnapshotPolicy = useCallback(async () => {
+    const seq = ++policySeqRef.current
     setPolicyLoading(true)
     setPolicyError(null)
     try {
       const next = await readSnapshotPolicy(session)
+      if (policySeqRef.current !== seq) return
       syncPolicyDrafts(next)
       setPolicyLoaded(true)
     } catch (error) {
+      if (policySeqRef.current !== seq) return
       handleSessionError(error)
       setPolicyError(resolveErrorMessage(error, t.loadFailed, t))
     } finally {
-      setPolicyLoading(false)
+      if (policySeqRef.current === seq) {
+        setPolicyLoading(false)
+      }
     }
   }, [handleSessionError, session, syncPolicyDrafts, t])
 
   const loadHealthReport = useCallback(async () => {
+    const seq = ++healthSeqRef.current
     setHealthLoading(true)
     setHealthError(null)
     try {
-      const report = await runHealthCheck(session, cursor)
+      const report = await runHealthCheck(session, cursor, projectId)
+      if (healthSeqRef.current !== seq) return
       setHealthReport(report)
     } catch (error) {
+      if (healthSeqRef.current !== seq) return
+      setHealthReport(null)
       handleSessionError(error)
       setHealthError(resolveErrorMessage(error, t.loadFailed, t))
     } finally {
-      setHealthLoading(false)
+      if (healthSeqRef.current === seq) {
+        setHealthLoading(false)
+      }
     }
-  }, [cursor, handleSessionError, session, t])
+  }, [cursor, handleSessionError, projectId, session, t])
 
   const loadTrashAndHistory = useCallback(async () => {
+    const seq = ++historySeqRef.current
     setHistoryLoading(true)
     setHistoryError(null)
     try {
-      const [trash, history] = await Promise.all([
+      const [trashResult, historyResult] = await Promise.allSettled([
         readTrashSummary(session),
-        readHistorySummary(session, cursor),
+        readHistorySummary(session, cursor, projectId),
       ])
-      setTrashSummary(trash)
-      setHistorySummary(history)
-    } catch (error) {
-      handleSessionError(error)
-      setHistoryError(resolveErrorMessage(error, t.loadFailed, t))
+      if (historySeqRef.current !== seq) return
+
+      let hadError = false
+      let firstError: unknown = null
+      let expiredNotified = false
+
+      if (trashResult.status === 'fulfilled') {
+        setTrashSummary(trashResult.value)
+      } else {
+        setTrashSummary(null)
+        hadError = true
+        firstError = trashResult.reason
+        if (isSessionExpiredError(trashResult.reason)) {
+          expiredNotified = true
+          onExpired?.()
+        }
+      }
+
+      if (historyResult.status === 'fulfilled') {
+        setHistorySummary(historyResult.value)
+      } else {
+        setHistorySummary(null)
+        if (!hadError) {
+          firstError = historyResult.reason
+        }
+        hadError = true
+        if (!expiredNotified && isSessionExpiredError(historyResult.reason)) {
+          onExpired?.()
+        }
+      }
+
+      if (hadError) {
+        setHistoryError(resolveErrorMessage(firstError, t.loadFailed, t))
+      }
     } finally {
-      setHistoryLoading(false)
+      if (historySeqRef.current === seq) {
+        setHistoryLoading(false)
+      }
     }
-  }, [cursor, handleSessionError, session, t])
+  }, [cursor, isSessionExpiredError, onExpired, projectId, session, t])
 
   const loadOutputGuard = useCallback(
     async (nextPolicy: OutputGuardPolicy = guardPolicy) => {
+      const seq = ++outputSeqRef.current
       setOutputLoading(true)
       setOutputError(null)
       setOutputFeedback(null)
+      setOutputPolicyDirty(false)
       try {
-        const result = await checkOutputGuard(session, cursor, nextPolicy)
+        const result = await checkOutputGuard(session, cursor, nextPolicy, projectId)
+        if (outputSeqRef.current !== seq) return
         setOutputCheck(result)
       } catch (error) {
+        if (outputSeqRef.current !== seq) return
+        setOutputCheck(null)
         handleSessionError(error)
         setOutputError(resolveErrorMessage(error, t.loadFailed, t))
       } finally {
-        setOutputLoading(false)
+        if (outputSeqRef.current === seq) {
+          setOutputLoading(false)
+        }
       }
     },
-    [cursor, guardPolicy, handleSessionError, session, t],
+    [cursor, guardPolicy, handleSessionError, projectId, session, t],
+  )
+
+  const updateGuardPolicy = useCallback(
+    (updater: (prev: OutputGuardPolicy) => OutputGuardPolicy) => {
+      outputSeqRef.current += 1
+      setGuardPolicy(updater)
+      setOutputCheck(null)
+      setOutputError(null)
+      setOutputFeedback(null)
+      setOutputLoading(false)
+      setOutputPolicyDirty(true)
+    },
+    [],
   )
 
   useEffect(() => {
@@ -334,10 +469,16 @@ export function SafetyCenter({
   ])
 
   useEffect(() => {
-    if (activeTab === 'output' && !outputCheck && !outputLoading && !outputError) {
+    if (
+      activeTab === 'output' &&
+      !outputCheck &&
+      !outputLoading &&
+      !outputError &&
+      !outputPolicyDirty
+    ) {
       void loadOutputGuard()
     }
-  }, [activeTab, loadOutputGuard, outputCheck, outputError, outputLoading])
+  }, [activeTab, loadOutputGuard, outputCheck, outputError, outputLoading, outputPolicyDirty])
 
   function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, current: SafetyTab) {
     const index = TABS.indexOf(current)
@@ -382,6 +523,7 @@ export function SafetyCenter({
       return
     }
 
+    const seq = ++restoreSeqRef.current
     setRestoring(true)
     try {
       const result = await restoreSnapshotAsNew(
@@ -390,13 +532,17 @@ export function SafetyCenter({
         trimmedSnapshotId,
         trimmedDestName,
       )
+      if (restoreSeqRef.current !== seq) return
       setRestoreFeedback(t.snapshots.restoreSuccess(result.destName))
       setDestName('')
     } catch (error) {
+      if (restoreSeqRef.current !== seq) return
       handleSessionError(error)
       setRestoreError(resolveErrorMessage(error, t.actionFailed, t))
     } finally {
-      setRestoring(false)
+      if (restoreSeqRef.current === seq) {
+        setRestoring(false)
+      }
     }
   }
 
@@ -434,16 +580,21 @@ export function SafetyCenter({
       },
     }
 
+    const seq = ++saveSeqRef.current
     setPolicySaving(true)
     try {
       const saved = await saveSnapshotPolicy(session, nextPolicy)
+      if (saveSeqRef.current !== seq) return
       syncPolicyDrafts(saved)
       setPolicyFeedback(t.snapshots.policySaved)
     } catch (error) {
+      if (saveSeqRef.current !== seq) return
       handleSessionError(error)
       setPolicyError(resolveErrorMessage(error, t.saveFailed, t))
     } finally {
-      setPolicySaving(false)
+      if (saveSeqRef.current === seq) {
+        setPolicySaving(false)
+      }
     }
   }
 
@@ -473,35 +624,65 @@ export function SafetyCenter({
   }, [healthReport])
 
   async function handleHealthActionClick(issue: HealthIssue) {
+    const seq = ++healthActionSeqRef.current
     const actionLabel = t.health.actions[issue.action] ?? issue.action
     try {
       await onHealthAction?.(issue)
+      if (healthActionSeqRef.current !== seq) return
       setHealthFeedback(t.health.actionFeedback(actionLabel, issue.label))
     } catch (error) {
+      if (healthActionSeqRef.current !== seq) return
       setHealthError(resolveErrorMessage(error, t.actionFailed, t))
     }
   }
 
   async function handleTrashRestore(item: TrashItem) {
+    const seq = ++trashActionSeqRef.current
     try {
       await onRestoreTrashItem?.(item)
+      if (trashActionSeqRef.current !== seq) return
       setTrashFeedback(t.history.trashRestoreQueued(item.label))
     } catch (error) {
+      if (trashActionSeqRef.current !== seq) return
       setHistoryError(resolveErrorMessage(error, t.actionFailed, t))
     }
   }
 
   async function handleConfirmOutput() {
-    if (!outputCheck || !outputCheck.allowed || readOnly) return
+    if (
+      !outputCheck ||
+      !outputCheck.allowed ||
+      !onConfirmOutput ||
+      outputPolicyDirty ||
+      outputConfirming ||
+      readOnly
+    ) {
+      return
+    }
+    const seq = ++outputConfirmSeqRef.current
+    const checkSeq = outputSeqRef.current
+    setOutputConfirming(true)
     try {
-      await onConfirmOutput?.(outputCheck)
+      await onConfirmOutput(outputCheck)
+      if (outputConfirmSeqRef.current !== seq || outputSeqRef.current !== checkSeq) return
       setOutputFeedback(t.output.confirmedFeedback)
     } catch (error) {
+      if (outputConfirmSeqRef.current !== seq || outputSeqRef.current !== checkSeq) return
       setOutputError(resolveErrorMessage(error, t.actionFailed, t))
+    } finally {
+      if (outputConfirmSeqRef.current === seq) {
+        setOutputConfirming(false)
+      }
     }
   }
 
-  const canConfirmOutput = Boolean(outputCheck?.allowed) && !outputLoading && !readOnly
+  const canConfirmOutput =
+    Boolean(outputCheck?.allowed) &&
+    Boolean(onConfirmOutput) &&
+    !outputPolicyDirty &&
+    !outputLoading &&
+    !outputConfirming &&
+    !readOnly
 
   return (
     <section className="safety-center" aria-label={t.title}>
@@ -1206,11 +1387,8 @@ export function SafetyCenter({
                 value={guardPolicy.target ?? 'export'}
                 disabled={outputLoading}
                 onChange={(event) => {
-                  const next = {
-                    ...guardPolicy,
-                    target: event.target.value as OutputTarget,
-                  }
-                  setGuardPolicy(next)
+                  const nextTarget = event.target.value as OutputTarget
+                  updateGuardPolicy((prev) => ({ ...prev, target: nextTarget }))
                 }}
               >
                 {OUTPUT_TARGETS.map((target) => (
@@ -1228,7 +1406,10 @@ export function SafetyCenter({
                   checked={Boolean(guardPolicy.excludePrivate)}
                   disabled={outputLoading}
                   onChange={(event) =>
-                    setGuardPolicy((prev) => ({ ...prev, excludePrivate: event.target.checked }))
+                    updateGuardPolicy((prev) => ({
+                      ...prev,
+                      excludePrivate: event.target.checked,
+                    }))
                   }
                 />
                 <span>{t.output.excludePrivateLabel}</span>
@@ -1240,7 +1421,10 @@ export function SafetyCenter({
                   checked={Boolean(guardPolicy.excludeInternal)}
                   disabled={outputLoading}
                   onChange={(event) =>
-                    setGuardPolicy((prev) => ({ ...prev, excludeInternal: event.target.checked }))
+                    updateGuardPolicy((prev) => ({
+                      ...prev,
+                      excludeInternal: event.target.checked,
+                    }))
                   }
                 />
                 <span>{t.output.excludeInternalLabel}</span>
@@ -1252,7 +1436,7 @@ export function SafetyCenter({
                   checked={Boolean(guardPolicy.stripAbsolutePath)}
                   disabled={outputLoading}
                   onChange={(event) =>
-                    setGuardPolicy((prev) => ({
+                    updateGuardPolicy((prev) => ({
                       ...prev,
                       stripAbsolutePath: event.target.checked,
                     }))
@@ -1267,7 +1451,10 @@ export function SafetyCenter({
                   checked={Boolean(guardPolicy.stripGps)}
                   disabled={outputLoading}
                   onChange={(event) =>
-                    setGuardPolicy((prev) => ({ ...prev, stripGps: event.target.checked }))
+                    updateGuardPolicy((prev) => ({
+                      ...prev,
+                      stripGps: event.target.checked,
+                    }))
                   }
                 />
                 <span>{t.output.stripGpsLabel}</span>
@@ -1279,7 +1466,7 @@ export function SafetyCenter({
                   checked={Boolean(guardPolicy.stripInternalNotes)}
                   disabled={outputLoading}
                   onChange={(event) =>
-                    setGuardPolicy((prev) => ({
+                    updateGuardPolicy((prev) => ({
                       ...prev,
                       stripInternalNotes: event.target.checked,
                     }))

@@ -555,4 +555,384 @@ describe('SafetyCenter UI (C07-C15)', () => {
       expect(onExpired).toHaveBeenCalledTimes(1)
     })
   })
+
+  it('loads health, trash/history, and output guard without folder cursor and forwards optional projectId', async () => {
+    mockSafetyHost()
+
+    render(
+      <SafetyCenter
+        session="sess-hub"
+        cursor=""
+        projectId="proj-42"
+        language="zh"
+        initialTab="health"
+      />,
+    )
+
+    await waitFor(() => {
+      expect(host).toHaveBeenCalledWith('safety_health_check', {
+        version: 1,
+        session: 'sess-hub',
+        cursor: '',
+        projectId: 'proj-42',
+      })
+    })
+
+    fireEvent.click(screen.getByRole('tab', { name: '回收站与三类历史' }))
+    await waitFor(() => {
+      expect(host).toHaveBeenCalledWith('safety_history_summary', {
+        version: 1,
+        session: 'sess-hub',
+        cursor: '',
+        projectId: 'proj-42',
+      })
+      expect(host).toHaveBeenCalledWith('safety_trash_summary', {
+        version: 1,
+        session: 'sess-hub',
+      })
+    })
+
+    fireEvent.click(screen.getByRole('tab', { name: '输出前隐私预检' }))
+    await waitFor(() => {
+      expect(host).toHaveBeenCalledWith('safety_output_guard_check', {
+        version: 1,
+        session: 'sess-hub',
+        cursor: '',
+        projectId: 'proj-42',
+        policy: expect.objectContaining({ version: 1, excludePrivate: true }),
+      })
+    })
+  })
+
+  it('keeps trash summary visible when history summary fails and maps host error codes & output reasons', async () => {
+    const trashWithItem: TrashSummary = {
+      version: 1,
+      retentionDays: 30,
+      canDelete: false,
+      items: [
+        {
+          id: 'tr-partial',
+          label: '草稿清单.xlsx',
+          originalPath: ['商务', '草稿清单.xlsx'],
+          deletedAtMs: 1700000000000,
+          sizeBytes: 1024,
+          source: 'managed',
+        },
+      ],
+    }
+
+    host.mockImplementation(async (command) => {
+      if (command === 'safety_trash_summary') return trashWithItem
+      if (command === 'safety_history_summary') throw { code: 'INVALID_PROJECT' }
+      if (command === 'safety_output_guard_check') {
+        return {
+          version: 1,
+          allowed: false,
+          blockedReasons: ['REVOKED_OR_UNKNOWN_SOURCE', 'TARGET_OCCUPIED'],
+          excludedCount: 0,
+          strippedMetadata: [],
+        } satisfies OutputCheckResult
+      }
+      throw new Error(`unexpected command ${String(command)}`)
+    })
+
+    render(<SafetyCenter session="sess-1" cursor="" language="zh" initialTab="history" />)
+
+    await waitFor(() => {
+      expect(screen.getByText('草稿清单.xlsx')).toBeTruthy()
+      expect(screen.getByRole('alert').textContent).toContain('当前项目不存在或尚未初始化')
+    })
+
+    fireEvent.click(screen.getByRole('tab', { name: '输出前隐私预检' }))
+    await waitFor(() => {
+      expect(screen.getByText(/来源目录离线、已撤权或未知/)).toBeTruthy()
+      expect(screen.getByText(/输出目标路径已存在/)).toBeTruthy()
+    })
+  })
+
+  it('discards stale health response when target projectId changes', async () => {
+    let resolveFirst: ((report: HealthReport) => void) | null = null
+    host.mockImplementation(async (command, args) => {
+      if (command === 'safety_health_check') {
+        const { projectId } = args as { projectId?: string }
+        if (projectId === 'proj-old') {
+          return new Promise<HealthReport>((resolve) => {
+            resolveFirst = resolve
+          })
+        }
+        return {
+          version: 1,
+          issues: [
+            {
+              kind: 'duplicate',
+              targetId: 'dup-new',
+              label: '新项目重复件.pdf',
+              action: 'reviewDuplicates',
+            },
+          ],
+        }
+      }
+      throw new Error(`unexpected command ${String(command)}`)
+    })
+
+    const { rerender } = render(
+      <SafetyCenter
+        session="sess-1"
+        cursor=""
+        projectId="proj-old"
+        language="zh"
+        initialTab="health"
+      />,
+    )
+
+    await waitFor(() => {
+      expect(resolveFirst).not.toBeNull()
+    })
+
+    rerender(
+      <SafetyCenter
+        session="sess-1"
+        cursor=""
+        projectId="proj-new"
+        language="zh"
+        initialTab="health"
+      />,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('新项目重复件.pdf')).toBeTruthy()
+    })
+
+    // 迟到的旧项目响应必须被丢弃，不能覆盖当前项目内容
+    resolveFirst!({
+      version: 1,
+      issues: [
+        {
+          kind: 'missing',
+          targetId: 'miss-old',
+          label: '旧项目失联件.pdf',
+          action: 'reconnect',
+        },
+      ],
+    })
+
+    await waitFor(() => {
+      expect(screen.getByText('新项目重复件.pdf')).toBeTruthy()
+      expect(screen.queryByText('旧项目失联件.pdf')).toBeNull()
+    })
+  })
+
+  it('handles real host STALE_SESSION (deduped) and STALE_PAGE codes, null rejections without retry loops, and invalidates stale output checks', async () => {
+    const onExpired = vi.fn()
+    host.mockRejectedValue({ code: 'STALE_SESSION' })
+
+    render(
+      <SafetyCenter
+        session="sess-stale"
+        cursor=""
+        language="zh"
+        initialTab="history"
+        onExpired={onExpired}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('当前会话已过期')
+    })
+    expect(onExpired).toHaveBeenCalledTimes(1)
+
+    cleanup()
+    vi.resetAllMocks()
+
+    // STALE_PAGE 映射到清晰提示；undefined 拒绝也不得触发无限重试
+    let historyCalls = 0
+    host.mockImplementation(async (command) => {
+      if (command === 'safety_health_check') throw { code: 'STALE_PAGE' }
+      if (command === 'safety_trash_summary') return Promise.reject(undefined)
+      if (command === 'safety_history_summary') {
+        historyCalls += 1
+        return {
+          version: 1,
+          editUndoCount: 0,
+          fileOpLogCount: 2,
+          businessTimelineCount: 5,
+        } satisfies HistorySummary
+      }
+      throw new Error(`unexpected command ${String(command)}`)
+    })
+
+    render(<SafetyCenter session="sess-1" cursor="old-cursor" language="zh" initialTab="health" />)
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('当前目录视图已失效')
+    })
+
+    fireEvent.click(screen.getByRole('tab', { name: '回收站与三类历史' }))
+    await waitFor(() => {
+      expect(screen.getByText('5 条记录')).toBeTruthy()
+      expect(screen.getByRole('alert').textContent).toContain('读取数据失败')
+    })
+    expect(historyCalls).toBe(1)
+
+    cleanup()
+    vi.resetAllMocks()
+
+    // 输出预检：修改策略立即作废旧通过态、重新预检失败清除旧通过态、切项目重置隐私策略、无 onConfirmOutput 时禁用确认
+    let allowFirst = true
+    const sentPolicies: Array<Record<string, unknown>> = []
+    host.mockImplementation(async (command, args) => {
+      if (command === 'safety_output_guard_check') {
+        const { policy } = args as { policy: Record<string, unknown> }
+        sentPolicies.push(policy)
+        if (allowFirst) {
+          allowFirst = false
+          return {
+            version: 1,
+            allowed: true,
+            blockedReasons: [],
+            excludedCount: 0,
+            strippedMetadata: ['absolutePath'],
+          } satisfies OutputCheckResult
+        }
+        throw { code: 'STORAGE_ERROR' }
+      }
+      throw new Error(`unexpected command ${String(command)}`)
+    })
+
+    const onConfirmOutput = vi.fn()
+    const { rerender } = render(
+      <SafetyCenter
+        session="sess-1"
+        cursor=""
+        projectId="proj-a"
+        language="zh"
+        initialTab="output"
+        onConfirmOutput={onConfirmOutput}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('输出预检通过，可继续输出。')).toBeTruthy()
+    })
+    expect(
+      (screen.getByRole('button', { name: '确认执行输出' }) as HTMLButtonElement).disabled,
+    ).toBe(false)
+
+    // 修改开关后旧通过结果立刻作废，不能继续点击确认
+    fireEvent.click(screen.getByLabelText('默认排除私密对象与未获权来源'))
+    expect(screen.queryByText('输出预检通过，可继续输出。')).toBeNull()
+    expect(screen.queryByRole('button', { name: '确认执行输出' })).toBeNull()
+
+    // 手动重新检查失败时只显示错误，不残留通过状态
+    fireEvent.click(screen.getByRole('button', { name: '执行输出预检' }))
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('读取本地工作空间数据失败')
+    })
+    expect(screen.queryByText('输出预检通过，可继续输出。')).toBeNull()
+
+    // 切换到项目 B 时隐私策略必须复位为默认 excludePrivate=true，且无 onConfirmOutput 时禁用确认按钮
+    allowFirst = true
+    rerender(
+      <SafetyCenter
+        session="sess-1"
+        cursor=""
+        projectId="proj-b"
+        language="zh"
+        initialTab="output"
+      />,
+    )
+    await waitFor(() => {
+      expect(screen.getByText('输出预检通过，可继续输出。')).toBeTruthy()
+    })
+    expect(sentPolicies[sentPolicies.length - 1]).toEqual(
+      expect.objectContaining({ excludePrivate: true }),
+    )
+    expect(
+      (screen.getByRole('button', { name: '确认执行输出' }) as HTMLButtonElement).disabled,
+    ).toBe(true)
+  })
+
+  it('rejects empty or blank explicit projectId in bridge and prevents duplicate output confirmation', async () => {
+    await expect(runHealthCheck('sess-1', '', '')).rejects.toEqual({ code: 'INVALID_PROJECT' })
+    await expect(runHealthCheck('sess-1', '', '   ')).rejects.toEqual({ code: 'INVALID_PROJECT' })
+    await expect(readHistorySummary('sess-1', '', '')).rejects.toEqual({ code: 'INVALID_PROJECT' })
+    await expect(checkOutputGuard('sess-1', '', { target: 'export' }, ' ')).rejects.toEqual({
+      code: 'INVALID_PROJECT',
+    })
+    expect(host).not.toHaveBeenCalled()
+
+    let releaseConfirm: (() => void) | null = null
+    const onConfirmOutput = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseConfirm = resolve
+        }),
+    )
+    mockSafetyHost({
+      outputCheck: {
+        version: 1,
+        allowed: true,
+        blockedReasons: [],
+        excludedCount: 0,
+        strippedMetadata: [],
+      },
+    })
+
+    render(
+      <SafetyCenter
+        session="sess-1"
+        cursor=""
+        language="zh"
+        initialTab="output"
+        onConfirmOutput={onConfirmOutput}
+      />,
+    )
+
+    const confirmBtn = await screen.findByRole('button', { name: '确认执行输出' })
+    fireEvent.click(confirmBtn)
+    fireEvent.click(confirmBtn)
+    expect(onConfirmOutput).toHaveBeenCalledTimes(1)
+    releaseConfirm!()
+    await waitFor(() => {
+      expect(screen.getByText('已按当前脱敏策略提交输出。')).toBeTruthy()
+    })
+
+    // 从未传 projectId 切换为显式空串 projectId="" 时必须重置旧通过态并报 INVALID_PROJECT
+    cleanup()
+    vi.resetAllMocks()
+    const onConfirmAfterEmpty = vi.fn()
+    mockSafetyHost({
+      outputCheck: {
+        version: 1,
+        allowed: true,
+        blockedReasons: [],
+        excludedCount: 0,
+        strippedMetadata: [],
+      },
+    })
+    const { rerender } = render(
+      <SafetyCenter
+        session="sess-1"
+        cursor=""
+        language="zh"
+        initialTab="output"
+        onConfirmOutput={onConfirmAfterEmpty}
+      />,
+    )
+    await screen.findByText('输出预检通过，可继续输出。')
+    rerender(
+      <SafetyCenter
+        session="sess-1"
+        cursor=""
+        projectId=""
+        language="zh"
+        initialTab="output"
+        onConfirmOutput={onConfirmAfterEmpty}
+      />,
+    )
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('当前项目不存在或尚未初始化')
+    })
+    expect(screen.queryByText('输出预检通过，可继续输出。')).toBeNull()
+    expect(onConfirmAfterEmpty).not.toHaveBeenCalled()
+  })
 })

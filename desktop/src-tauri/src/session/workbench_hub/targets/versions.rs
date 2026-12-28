@@ -23,6 +23,25 @@ pub struct Index {
     pub(super) targets: BTreeMap<String, TodoTarget>,
 }
 
+impl Index {
+    pub(in crate::session::workbench_hub) fn groups(&self) -> &[Group] {
+        &self.groups
+    }
+
+    pub(in crate::session::workbench_hub) fn targets(&self) -> &BTreeMap<String, TodoTarget> {
+        &self.targets
+    }
+}
+
+pub(in crate::session::workbench_hub) struct SafetyFolderProbe {
+    pub preview: Preview,
+    pub live_file_ids: HashSet<String>,
+    pub live_folder_ids: HashSet<String>,
+    pub live_rel_paths: BTreeMap<String, String>,
+    pub privacy_rel_identities: BTreeMap<String, Vec<String>>,
+    pub native_groups: Vec<Group>,
+}
+
 impl HubState {
     pub(in crate::session::workbench_hub) fn validate_versions(&self) -> Result<()> {
         let err = WorkspaceError::StorageError;
@@ -217,7 +236,12 @@ pub(super) fn native_groups(
 }
 
 impl Preview {
-    fn check(&self, host: &Desktop, session: &str, inner: &mut Inner) -> Result<()> {
+    pub(in crate::session::workbench_hub) fn check(
+        &self,
+        host: &Desktop,
+        session: &str,
+        inner: &mut Inner,
+    ) -> Result<()> {
         if host.target_root(inner, &self.q)? != self.root {
             return Err(WorkspaceError::StaleRevision.into());
         }
@@ -299,6 +323,148 @@ impl Desktop {
             },
             files,
         ))
+    }
+
+    pub(in crate::session::workbench_hub) fn safety_probe_folder_targets(
+        &self,
+        s: &str,
+        q: HubTargetQuery,
+        prefs: &HubFileDisplayPrefs,
+    ) -> Result<SafetyFolderProbe> {
+        let (mut preview, files) = self.preview_version_root(s, q, prefs, |_| true)?;
+        let file_scope = preview.q.scope(&preview.root.1)?;
+        let mut folder_query = preview.q.clone();
+        folder_query.kind = TargetKind::Folder;
+        let folder_scope = folder_query.scope(&preview.root.1)?;
+        let aliases = preview.scanned.take_source_aliases();
+
+        let mut live_file_ids: HashSet<String> = HashSet::new();
+        let mut live_folder_ids: HashSet<String> = HashSet::new();
+        let mut live_rel_paths: BTreeMap<String, String> = BTreeMap::new();
+        let mut privacy_rel_identities: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut push_privacy_id = |rel: &str, sid: String| {
+            let bucket = privacy_rel_identities.entry(rel.to_owned()).or_default();
+            if !bucket.contains(&sid) {
+                bucket.push(sid);
+            }
+        };
+
+        // 根目录稳定身份采用 Folder 作用域 + "root"，同时绑定空相对路径用于新旧同源传播。
+        let root_id = record_identity(&folder_scope, "root");
+        live_folder_ids.insert(root_id.clone());
+        live_rel_paths.insert(String::new(), root_id.clone());
+        push_privacy_id("", root_id);
+
+        let verified_present_file_ids: HashSet<String> =
+            files.iter().map(|file| file.stable_id.clone()).collect();
+        for file in files {
+            let rel = file.rel_path.join("/");
+            if !rel.is_empty() {
+                live_rel_paths.insert(rel.clone(), file.stable_id.clone());
+                push_privacy_id(&rel, file.stable_id.clone());
+            }
+            live_file_ids.insert(file.stable_id);
+        }
+
+        // 同步核验人工确认过的 review 候选（仅计入 reviewed_identity，不放宽旧路径授权）。
+        let review_wanted: HashSet<String> = preview
+            .scanned
+            .view()
+            .records
+            .iter()
+            .filter(|row| {
+                row.state == "review"
+                    && matches!(row.kind.as_str(), "file" | "folder")
+                    && references::visible(row, prefs)
+            })
+            .map(|row| row.id.clone())
+            .collect();
+        let verified_reviews: HashSet<String> = if review_wanted.is_empty() {
+            HashSet::new()
+        } else {
+            let graph = {
+                let mut inner = self.active(s)?;
+                preview.check(self, s, &mut inner)?;
+                preview.scanned.preview_graph(inner.store()?, s)?
+            };
+            graph
+                .resolve_reference_candidates(&review_wanted)?
+                .verified_record_ids_with(&review_wanted, || true)?
+        };
+
+        for row in &preview.scanned.view().records {
+            if !references::visible(row, prefs) {
+                continue;
+            }
+            let rel = row.path.join("/");
+            match row.kind.as_str() {
+                "folder" => {
+                    if row.state == "present" {
+                        let sid = record_identity(&folder_scope, &row.id);
+                        let rev_sid = reviewed_identity(&folder_scope, &row.id);
+                        if !rel.is_empty() {
+                            live_rel_paths.insert(rel.clone(), sid.clone());
+                            push_privacy_id(&rel, sid.clone());
+                            push_privacy_id(&rel, rev_sid.clone());
+                        }
+                        live_folder_ids.insert(sid);
+                        live_folder_ids.insert(rev_sid);
+                        if let Some(record_aliases) = aliases.get(&row.id) {
+                            for alias in record_aliases {
+                                let alias_sid = record_identity(&folder_scope, alias);
+                                if !rel.is_empty() {
+                                    push_privacy_id(&rel, alias_sid.clone());
+                                }
+                                live_folder_ids.insert(alias_sid);
+                            }
+                        }
+                    } else if row.state == "review" && verified_reviews.contains(&row.id) {
+                        let rev_sid = reviewed_identity(&folder_scope, &row.id);
+                        if !rel.is_empty() {
+                            push_privacy_id(&rel, rev_sid.clone());
+                        }
+                        live_folder_ids.insert(rev_sid);
+                    }
+                }
+                "file" => {
+                    let current_sid = record_identity(&file_scope, &row.id);
+                    if row.state == "present" && verified_present_file_ids.contains(&current_sid) {
+                        // 已确认引用在文件恢复为 present 后仍应匹配其 reviewed_identity 与合法历史别名，并同步纳入隐私传播。
+                        let rev_sid = reviewed_identity(&file_scope, &row.id);
+                        if !rel.is_empty() {
+                            push_privacy_id(&rel, rev_sid.clone());
+                        }
+                        live_file_ids.insert(rev_sid);
+                        if let Some(record_aliases) = aliases.get(&row.id) {
+                            for alias in record_aliases {
+                                let alias_sid = record_identity(&file_scope, alias);
+                                if !rel.is_empty() {
+                                    push_privacy_id(&rel, alias_sid.clone());
+                                }
+                                live_file_ids.insert(alias_sid);
+                            }
+                        }
+                    } else if row.state == "review" && verified_reviews.contains(&row.id) {
+                        let rev_sid = reviewed_identity(&file_scope, &row.id);
+                        if !rel.is_empty() {
+                            push_privacy_id(&rel, rev_sid.clone());
+                        }
+                        live_file_ids.insert(rev_sid);
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        let native_groups = preview.native.clone();
+        Ok(SafetyFolderProbe {
+            preview,
+            live_file_ids,
+            live_folder_ids,
+            live_rel_paths,
+            privacy_rel_identities,
+            native_groups,
+        })
     }
 
     fn scan_versions(

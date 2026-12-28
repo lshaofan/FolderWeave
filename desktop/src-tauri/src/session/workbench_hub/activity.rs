@@ -149,7 +149,7 @@ mod timeline;
 pub(in crate::session) use report::Cache;
 pub use report::{Export, Preview, ReportQuery};
 pub use reviews::{Review, ReviewQuery};
+pub(super) use timeline::{matches_project, Kind, Snapshot};
 pub use timeline::{Input, Query, Today, View};
-pub(super) use timeline::{Kind, Snapshot};
 #[cfg(test)]
 mod tests;

@@ -86,7 +86,11 @@ export function Start({ host, language, toggle, workspace, onChange, restoreFocu
   const effectiveTheme = themePrefs ?? fallbackTheme
   const handleThemeChange: ThemeChange = onThemeChange ?? (patch => setFallbackTheme(previous => ({ ...previous, ...patch })))
   const [activeSuite, setActiveSuite] = useState<SuiteId | null>(null)
+  const [suiteProjectId, setSuiteProjectId] = useState<string | undefined>(undefined)
   const [hubProjectContext, setHubProjectContext] = useState<string | null>(null)
+  useEffect(() => {
+    setSuiteProjectId(undefined)
+  }, [workspace?.activeId, workspace?.session])
   const hubEnabled = host.capabilities.includes('hub') && !!workspace && !initial
   const suiteTrigger = useRef<HTMLButtonElement>(null)
   const [example, setExample] = useState(0)
@@ -500,7 +504,10 @@ export function Start({ host, language, toggle, workspace, onChange, restoreFocu
             folder.replace(page, true)
             setNavigationFailed(false)
           }}
-          onOpenLegacySuite={(suite) => setActiveSuite(suite)}
+          onOpenLegacySuite={(suite, projectId) => {
+            setSuiteProjectId(projectId)
+            setActiveSuite(suite)
+          }}
           onOpenSpaceFile={openSpaceFile}
         />
       </div>
@@ -604,9 +611,10 @@ export function Start({ host, language, toggle, workspace, onChange, restoreFocu
     {activeSuite && session && <SuiteWorkspace
       activeSuite={activeSuite}
       onSelectSuite={setActiveSuite}
-      onClose={() => { setActiveSuite(null); requestAnimationFrame(() => suiteTrigger.current?.focus()) }}
+      onClose={() => { setActiveSuite(null); setSuiteProjectId(undefined); requestAnimationFrame(() => suiteTrigger.current?.focus()) }}
       session={session}
       cursor={folder.page?.cursor ?? ''}
+      projectId={suiteProjectId}
       language={language}
       readOnly={workspace?.mode === 'readOnly'}
       currentVersion={host.version}

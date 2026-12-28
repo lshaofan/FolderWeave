@@ -21,7 +21,7 @@ pub struct Review {
 
 impl Desktop {
     // 只有实际保存的处理轮次可作历史，不能用计划开会日期代替处理时间。
-    pub(super) fn review_events(
+    pub(in crate::session::workbench_hub) fn review_events(
         &self,
         st: &HubState,
         p: &HubProject,

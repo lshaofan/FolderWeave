@@ -89,7 +89,7 @@ fn bad_date() -> Error {
         code: "DATE_UNAVAILABLE",
     }
 }
-fn matches_project(p: &HubProject, s: &Snapshot) -> bool {
+pub(in crate::session::workbench_hub) fn matches_project(p: &HubProject, s: &Snapshot) -> bool {
     s.project_id == p.id && s.project_created_at == p.created_at
 }
 

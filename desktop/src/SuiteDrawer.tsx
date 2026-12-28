@@ -139,6 +139,7 @@ type SuiteCopy = {
   back: string
   tablistLabel: string
   folderBound: string
+  projectScope: string
   workspaceScope: string
   loading: string
   previewGuidance: string
@@ -165,6 +166,7 @@ const SUITE_COPY: Record<'zh' | 'en', SuiteCopy> = {
     back: '返回工作台',
     tablistLabel: '功能模块切换',
     folderBound: '已绑定当前目录',
+    projectScope: '已聚焦当前项目',
     workspaceScope: '工作空间级视图',
     loading: '正在加载模块…',
     previewGuidance:
@@ -199,6 +201,7 @@ const SUITE_COPY: Record<'zh' | 'en', SuiteCopy> = {
     back: 'Back to workbench',
     tablistLabel: 'Suite module navigation',
     folderBound: 'Active folder bound',
+    projectScope: 'Active project scope',
     workspaceScope: 'Workspace-level view',
     loading: 'Loading module…',
     previewGuidance:
@@ -353,6 +356,7 @@ export type SuiteWorkspaceProps = {
   onClose: () => void
   session: string
   cursor: string
+  projectId?: string
   language: 'zh' | 'en'
   readOnly?: boolean
   currentVersion?: string
@@ -369,6 +373,7 @@ export function SuiteWorkspace({
   onClose,
   session,
   cursor,
+  projectId,
   language,
   readOnly = false,
   currentVersion,
@@ -381,6 +386,9 @@ export function SuiteWorkspace({
   const tabRefs = useRef<Partial<Record<SuiteId, HTMLButtonElement | null>>>({})
   const [previewSubView, setPreviewSubView] = useState<PreviewSubView>('shell')
   const hasFolder = cursor.trim().length > 0
+  const hasProject = Boolean(projectId?.trim())
+  const scopeKind = hasFolder ? 'folder' : hasProject ? 'project' : 'workspace'
+  const scopeLabel = hasFolder ? t.folderBound : hasProject ? t.projectScope : t.workspaceScope
 
   useEffect(() => {
     function handleWindowKeyDown(event: KeyboardEvent) {
@@ -467,11 +475,11 @@ export function SuiteWorkspace({
 
         <span
           className="suite-scope-badge"
-          data-scope={hasFolder ? 'folder' : 'workspace'}
+          data-scope={scopeKind}
           data-testid="suite-scope-badge"
         >
           {hasFolder ? <FolderOpen aria-hidden="true" /> : <Monitor aria-hidden="true" />}
-          <span>{hasFolder ? t.folderBound : t.workspaceScope}</span>
+          <span>{scopeLabel}</span>
         </span>
       </div>
 
@@ -567,6 +575,7 @@ export function SuiteWorkspace({
             <SafetyCenter
               session={session}
               cursor={cursor}
+              projectId={projectId}
               language={language}
               readOnly={readOnly}
               onExpired={onExpired}

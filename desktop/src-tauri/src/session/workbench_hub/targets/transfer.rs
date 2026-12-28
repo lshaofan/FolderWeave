@@ -208,6 +208,16 @@ pub struct Batch {
     steps: Vec<Step>,
     requests: BTreeMap<String, String>,
 }
+
+impl Batch {
+    pub(in crate::session::workbench_hub) fn touches_project(&self, project_id: &str) -> bool {
+        self.destination.project_id == project_id
+            || self
+                .steps
+                .iter()
+                .any(|step| step.source.project_id == project_id)
+    }
+}
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct History {

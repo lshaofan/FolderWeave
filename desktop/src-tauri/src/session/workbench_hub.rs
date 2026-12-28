@@ -23,6 +23,8 @@ pub mod project_template;
 pub mod projects;
 mod read_grant;
 pub mod reports;
+mod safety_snapshot;
+pub(in crate::session) use safety_snapshot::{sanitize_safety_label, sanitize_safety_rel_path};
 pub mod schedule;
 pub mod standards;
 pub mod word_template;

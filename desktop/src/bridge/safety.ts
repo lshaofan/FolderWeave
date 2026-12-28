@@ -227,12 +227,26 @@ export async function restoreSnapshotAsNew(
   return assertVersion(reply)
 }
 
-export async function runHealthCheck(session: string, cursor: string): Promise<HealthReport> {
-  const reply = await invoke<HealthReport>('safety_health_check', {
-    version,
-    session,
-    cursor,
-  })
+function resolveOptionalProjectId(projectId: string | undefined): string | undefined {
+  if (projectId === undefined) return undefined
+  const trimmed = projectId.trim()
+  if (!trimmed || trimmed !== projectId) {
+    throw { code: 'INVALID_PROJECT' }
+  }
+  return trimmed
+}
+
+export async function runHealthCheck(
+  session: string,
+  cursor: string,
+  projectId?: string,
+): Promise<HealthReport> {
+  const validProjectId = resolveOptionalProjectId(projectId)
+  const payload =
+    validProjectId !== undefined
+      ? { version, session, cursor, projectId: validProjectId }
+      : { version, session, cursor }
+  const reply = await invoke<HealthReport>('safety_health_check', payload)
   return assertVersion(reply)
 }
 
@@ -240,21 +254,22 @@ export async function checkOutputGuard(
   session: string,
   cursor: string,
   policy: OutputGuardPolicy = DEFAULT_OUTPUT_GUARD_POLICY,
+  projectId?: string,
 ): Promise<OutputCheckResult> {
   if (policy.version !== undefined && policy.version !== version) {
     throw { code: 'UNSUPPORTED_VERSION' }
   }
+  const validProjectId = resolveOptionalProjectId(projectId)
   const normalizedPolicy = {
     ...DEFAULT_OUTPUT_GUARD_POLICY,
     ...policy,
     version,
   }
-  const reply = await invoke<OutputCheckResult>('safety_output_guard_check', {
-    version,
-    session,
-    cursor,
-    policy: normalizedPolicy,
-  })
+  const payload =
+    validProjectId !== undefined
+      ? { version, session, cursor, policy: normalizedPolicy, projectId: validProjectId }
+      : { version, session, cursor, policy: normalizedPolicy }
+  const reply = await invoke<OutputCheckResult>('safety_output_guard_check', payload)
   return assertVersion(reply)
 }
 
@@ -263,11 +278,16 @@ export async function readTrashSummary(session: string): Promise<TrashSummary> {
   return assertVersion(reply)
 }
 
-export async function readHistorySummary(session: string, cursor: string): Promise<HistorySummary> {
-  const reply = await invoke<HistorySummary>('safety_history_summary', {
-    version,
-    session,
-    cursor,
-  })
+export async function readHistorySummary(
+  session: string,
+  cursor: string,
+  projectId?: string,
+): Promise<HistorySummary> {
+  const validProjectId = resolveOptionalProjectId(projectId)
+  const payload =
+    validProjectId !== undefined
+      ? { version, session, cursor, projectId: validProjectId }
+      : { version, session, cursor }
+  const reply = await invoke<HistorySummary>('safety_history_summary', payload)
   return assertVersion(reply)
 }

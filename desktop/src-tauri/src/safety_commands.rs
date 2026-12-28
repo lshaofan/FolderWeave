@@ -55,10 +55,11 @@ pub async fn safety_health_check(
     version: u32,
     session: String,
     cursor: String,
+    project_id: Option<String>,
 ) -> DesktopResult<HealthReport> {
     require_v1(version)?;
     let host = authorized(&window)?;
-    blocking(move || host.safety_health_check(&session, &cursor)).await
+    blocking(move || host.safety_health_check(&session, &cursor, project_id.as_deref())).await
 }
 
 #[tauri::command]
@@ -68,11 +69,15 @@ pub async fn safety_output_guard_check(
     session: String,
     cursor: String,
     policy: WireOutputGuardPolicy,
+    project_id: Option<String>,
 ) -> DesktopResult<OutputCheckResult> {
     require_v1(version)?;
     require_v1(policy.version)?;
     let host = authorized(&window)?;
-    blocking(move || host.safety_output_guard_check(&session, &cursor, policy)).await
+    blocking(move || {
+        host.safety_output_guard_check(&session, &cursor, policy, project_id.as_deref())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -92,8 +97,9 @@ pub async fn safety_history_summary(
     version: u32,
     session: String,
     cursor: String,
+    project_id: Option<String>,
 ) -> DesktopResult<HistorySummary> {
     require_v1(version)?;
     let host = authorized(&window)?;
-    blocking(move || host.safety_history_summary(&session, &cursor)).await
+    blocking(move || host.safety_history_summary(&session, &cursor, project_id.as_deref())).await
 }
