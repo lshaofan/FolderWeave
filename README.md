@@ -33,7 +33,7 @@
 2. 点击「打开文件夹」，或按 `⌘ O` / `Ctrl O`。只想查看资料时，可以选择「完全只读」。
 3. 在「资料整理」模式下新建主题，把相关文件连到画布上。保存后，重新打开原文件夹即可继续整理。
 
-**Apple 芯片 Mac**（macOS 13.3 及以上）可下载 v0.2.1 [国内安装包](https://cnb.cool/code-bird/FolderWeave/-/releases/download/v0.2.1/FolderWeave-0.2.1-macos-arm64.dmg) 或 [GitHub 安装包](https://github.com/lshaofan/FolderWeave/releases/download/v0.2.1/FolderWeave-0.2.1-macos-arm64.dmg)。升级前请阅读[备份与回退说明](docs/v0.2.1.md)。
+**Apple 芯片 Mac**（macOS 13.3 及以上）可下载 v0.2.2 [国内安装包](https://cnb.cool/code-bird/FolderWeave/-/releases/download/v0.2.2/FolderWeave-0.2.2-macos-arm64.dmg) 或 [GitHub 安装包](https://github.com/lshaofan/FolderWeave/releases/download/v0.2.2/FolderWeave-0.2.2-macos-arm64.dmg)。升级前请阅读[备份与回退说明](docs/v0.2.2.md)。
 
 Intel Mac 和 Windows 请使用 v0.1.2（[国内下载](https://cnb.cool/code-bird/FolderWeave/-/releases/tag/v0.1.2) · [GitHub 下载](https://github.com/lshaofan/FolderWeave/releases/tag/v0.1.2)）。
 
