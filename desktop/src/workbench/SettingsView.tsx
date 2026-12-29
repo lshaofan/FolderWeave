@@ -1006,21 +1006,6 @@ export function SettingsView({
                   onChange={e => void updatePrefs({ sidebarShowLibrary: e.currentTarget.checked })}
                 />
               </label>
-              <hr style={{ border: 'none', borderTop: '1px solid var(--line)', margin: '2px 0' }} />
-              <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: readOnly ? 'default' : 'pointer' }}>
-                <div>
-                  <div>{zh ? '显示节假日倒计时' : 'Show Holiday Countdown'}</div>
-                  <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                    {zh ? '使用 100% 离线日历表在工作台顶部展示距离下一法定节假日的天数。' : 'Offline statutory holiday countdown on Workbench.'}
-                  </div>
-                </div>
-                <input
-                  type="checkbox"
-                  disabled={readOnly}
-                  checked={prefs.showHolidayCountdown}
-                  onChange={e => void updatePrefs({ showHolidayCountdown: e.currentTarget.checked })}
-                />
-              </label>
             </div>
           </div>
         )

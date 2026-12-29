@@ -4,7 +4,9 @@ import { hubTransferApply, type TransferConsent } from '../bridge/hubTransfer'
 import { flushSync } from 'react-dom'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
+  Folder,
   FolderOpen,
+  FileText,
   Archive,
   ContactRound,
   ArrowUpCircle,
@@ -310,6 +312,8 @@ function WorkspaceHub({
   )
 
   const [route, changeRoute] = useState<HubRoute>('workbench')
+  const [quickTodoDraft, setQuickTodoDraft] = useState<{ title: string; projectId: string; tab: 'today' | 'week' | 'all' }>({ title: '', projectId: '', tab: 'today' })
+  const [quickTodoSaving, setQuickTodoSaving] = useState(false)
   const [regionOrigin, setRegionOrigin] = useState<'contacts'|'projects'>('projects')
   const [familyOrigin, setFamilyOrigin] = useState<'projects'|'projectDetail'>('projects')
   const [delivery, setDelivery] = useState<DeliveryStart>()
@@ -1264,15 +1268,17 @@ function WorkspaceHub({
 
   const navItems: {
     id: HubRoute
+    group: 'workspace' | 'archive'
     label: string
     icon: typeof LayoutDashboard
     badge?: number
     shortcut: string
     visible: boolean
   }[] = [
-    { id: 'workbench', label: zh ? '工作台' : 'Workbench', icon: LayoutDashboard, shortcut: '⌘1', visible: true },
+    { id: 'workbench', group: 'workspace', label: zh ? '工作台' : 'Workbench', icon: LayoutDashboard, shortcut: '⌘1', visible: true },
     {
       id: 'projects',
+      group: 'workspace',
       label: zh ? '项目' : 'Projects',
       icon: FolderKanban,
       badge: state.projects.length,
@@ -1281,6 +1287,7 @@ function WorkspaceHub({
     },
     {
       id: 'todos',
+      group: 'workspace',
       label: zh ? '待办' : 'Todos',
       icon: CheckSquare,
       badge: openTodosCount > 0 ? openTodosCount : undefined,
@@ -1289,6 +1296,7 @@ function WorkspaceHub({
     },
     {
       id: 'knowledge',
+      group: 'archive',
       label: zh ? '知识库' : 'Knowledge',
       icon: BookOpen,
       shortcut: '⌘4',
@@ -1296,13 +1304,16 @@ function WorkspaceHub({
     },
     {
       id: 'library',
+      group: 'archive',
       label: zh ? '资料库' : 'Library',
       icon: Archive,
       shortcut: '⌘5',
       visible: state.prefs.sidebarShowLibrary,
     },
-    { id: 'contacts', label: zh ? '通讯录' : 'Contacts', icon: ContactRound, shortcut: '⌘6', visible: true },
+    { id: 'contacts', group: 'archive', label: zh ? '通讯录' : 'Contacts', icon: ContactRound, shortcut: '⌘6', visible: true },
   ]
+  const workspaceNavItems = navItems.filter((item) => item.visible && item.group === 'workspace')
+  const archiveNavItems = navItems.filter((item) => item.visible && item.group === 'archive')
 
   const renderKnowledge = (canvas?: {pageId:string;close:()=>void}) => (
           <KnowledgeClose.Provider value={knowledgeGate}><KnowledgeView
@@ -1416,34 +1427,43 @@ function WorkspaceHub({
           <FolderOpen size={16} />{!collapsed && <span>{zh ? '开始使用' : 'Get started'}</span>}
         </button>}
         <nav className="hub-nav-list" aria-label={zh ? '功能页面' : 'Pages'}>
-          {navItems
-            .filter((item) => item.visible)
-            .map((item) => {
-              const Icon = item.icon
-              const isActive =
-                route === item.id || (item.id === 'todos' && route === 'handoff') || (item.id === 'projects' && (route === 'annualLedger' || route === 'projectWord' || route === 'projectTemplate' || route === 'projectDetail' || route === 'projectActivity' || route === 'projectTemplatePlan' || route === 'projectSchedule' || route === 'projectFamily' || route === 'projectVersions' || route === 'projectDelivery'))
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`hub-nav-item ${isActive ? 'hub-nav-item-active' : ''} ${collapsed ? 'hub-nav-item-icon' : ''}`}
-                  aria-current={isActive ? 'page' : undefined}
-                  title={collapsed ? `${item.label} (${item.shortcut})` : undefined}
-                  onClick={() => {
-                    if (item.id === 'contacts') setContactEntry(undefined)
-                    if (item.id === 'projects') setProjectsFilter(undefined)
-                    if (item.id === 'todos') setTodosInitialMode('list')
-                    setRoute(item.id)
-                  }}
-                >
-                  <Icon size={17} />
-                  {!collapsed && <span className="hub-nav-label">{item.label}</span>}
-                  {!collapsed && item.badge !== undefined && (
-                    <span className="hub-nav-badge">{item.badge}</span>
-                  )}
-                </button>
-              )
-            })}
+          {[
+            { key: 'workspace', title: zh ? '工作区' : 'Workspace', items: workspaceNavItems },
+            { key: 'archive', title: zh ? '资料沉淀' : 'Archive', items: archiveNavItems },
+          ].map((group, groupIndex) =>
+            group.items.length === 0 ? null : (
+              <div key={group.key} className={`hub-nav-group ${groupIndex > 0 ? 'hub-nav-group-sep' : ''}`}>
+                {!collapsed && <div className="hub-nav-group-label">{group.title}</div>}
+                {group.items.map((item) => {
+                  const Icon = item.icon
+                  const isActive =
+                    route === item.id || (item.id === 'todos' && route === 'handoff') || (item.id === 'projects' && (route === 'annualLedger' || route === 'projectWord' || route === 'projectTemplate' || route === 'projectDetail' || route === 'projectActivity' || route === 'projectTemplatePlan' || route === 'projectSchedule' || route === 'projectFamily' || route === 'projectVersions' || route === 'projectDelivery'))
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={`hub-nav-item ${isActive ? 'hub-nav-item-active' : ''} ${collapsed ? 'hub-nav-item-icon' : ''}`}
+                      aria-current={isActive ? 'page' : undefined}
+                      aria-label={collapsed ? (item.badge !== undefined ? `${item.label} ${item.badge}` : item.label) : undefined}
+                      title={collapsed ? `${item.label} (${item.shortcut})` : undefined}
+                      onClick={() => {
+                        if (item.id === 'contacts') setContactEntry(undefined)
+                        if (item.id === 'projects') setProjectsFilter(undefined)
+                        if (item.id === 'todos') setTodosInitialMode('list')
+                        setRoute(item.id)
+                      }}
+                    >
+                      <Icon size={16} />
+                      {!collapsed && <span className="hub-nav-label">{item.label}</span>}
+                      {!collapsed && item.badge !== undefined && (
+                        <span className="hub-nav-badge">{item.badge}</span>
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+            ),
+          )}
         </nav>
 
         {!collapsed && (
@@ -1456,7 +1476,8 @@ function WorkspaceHub({
             ) : (
               <div className="hub-recent-list">
                 {recentProjects.map((project) => {
-                  const color = project.color ?? stageColorMap.get(project.stageId) ?? '#6366f1'
+                  const color = project.color ?? stageColorMap.get(project.stageId) ?? 'var(--accent)'
+                  const hasFolder = project.folders.length > 0
                   const selected = (route === 'projectDetail' || route === 'projectActivity' || route === 'projectTemplatePlan' || route === 'projectSchedule' || route === 'projectFamily' || route === 'projectVersions' || route === 'projectDelivery') && activeProjectId === project.id
                   return (
                     <div
@@ -1467,10 +1488,17 @@ function WorkspaceHub({
                         type="button"
                         className="hub-recent-btn"
                         title={project.name}
+                        aria-label={`${project.name}（${hasFolder ? (zh ? `已绑定 ${project.folders.length} 个目录` : `${project.folders.length} linked folder(s)`) : (zh ? '未绑定目录' : 'Unlinked')}）`}
                         onClick={() => openProject(project.id)}
                       >
-                        <span className="hub-stage-ring" style={{ borderColor: color }} aria-hidden />
+                        <span
+                          className={`hub-proj-bind-icon ${hasFolder ? 'hub-proj-bind-icon--linked' : ''}`}
+                          aria-hidden="true"
+                        >
+                          {hasFolder ? <Folder size={13} /> : <FileText size={13} />}
+                        </span>
                         <span className="hub-recent-name">{project.name}</span>
+                        <span className="hub-stage-pip" style={{ backgroundColor: color }} aria-hidden="true" />
                       </button>
                       <button
                         type="button"
@@ -1724,6 +1752,9 @@ function WorkspaceHub({
             readOnly={readOnly}
             busy={busy}
             language={language}
+            quickTodoDraft={quickTodoDraft}
+            quickTodoSaving={quickTodoSaving}
+            onQuickTodoDraftChange={setQuickTodoDraft}
             onNewProject={() => setNewProjectSource('direct')}
             onOpenProject={openProject}
             onNavigate={(target, filter) => {
@@ -1740,7 +1771,22 @@ function WorkspaceHub({
                 setRoute('notes')
               }
             }}
-            onQuickAddTodo={handleQuickAddTodo}
+            onQuickAddTodo={async (title, projectId, dueDate) => {
+              setQuickTodoSaving(true)
+              try {
+                const ok = await handleQuickAddTodo(title, projectId, dueDate)
+                if (ok && active.current) {
+                  setQuickTodoDraft(prev =>
+                    prev.title.trim() === title && prev.projectId === (projectId ?? '')
+                      ? { ...prev, title: '' }
+                      : prev,
+                  )
+                }
+                return ok
+              } finally {
+                if (active.current) setQuickTodoSaving(false)
+              }
+            }}
             onToggleTodo={handleToggleTodo}
             onUpsertNote={handleUpsertNote}
             onDeleteNote={handleDeleteNote}

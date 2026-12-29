@@ -5,10 +5,10 @@ import { CheckCircle2, ListTodo, Pin, Plus, Search, StickyNote, Trash2 } from 'l
 import type { HubNoteColor, HubStickyNote } from '../bridge/hub'
 
 const NOTE_COLORS: readonly { id: HubNoteColor; labelZh: string; labelEn: string }[] = [
-  { id: 'yellow', labelZh: '暖黄纸', labelEn: 'Yellow' },
-  { id: 'blue', labelZh: '浅蓝纸', labelEn: 'Blue' },
-  { id: 'mint', labelZh: '薄荷纸', labelEn: 'Mint' },
-  { id: 'pink', labelZh: '樱粉纸', labelEn: 'Pink' },
+  { id: 'yellow', labelZh: '琥珀标记', labelEn: 'Amber' },
+  { id: 'blue', labelZh: '青蓝标记', labelEn: 'Slate Blue' },
+  { id: 'mint', labelZh: '松青标记', labelEn: 'Teal' },
+  { id: 'pink', labelZh: '浅梅标记', labelEn: 'Rose' },
 ]
 
 export function formatRelativeTime(timestamp: number, language: 'zh' | 'en'): string {
@@ -89,7 +89,7 @@ export function StickyNoteCard({
         className="hub-sticky-textarea"
         value={draft}
         readOnly={readOnly}
-        placeholder={isZh ? '随手记点什么…' : 'Write a quick note…'}
+        placeholder={isZh ? '记下待办线索或会议备忘…' : 'Write a quick memo…'}
         aria-label={isZh ? '便签内容' : 'Sticky note content'}
         onBlur={() => void flush()}
         onChange={e => change(e.target.value)}
@@ -121,13 +121,14 @@ export function StickyNoteCard({
             className={`hub-sticky-action-btn${note.pinned ? ' hub-sticky-action-btn--pinned' : ''}`}
             disabled={readOnly}
             aria-pressed={note.pinned}
+            aria-label={note.pinned ? (isZh ? '取消置顶' : 'Unpin') : (isZh ? '置顶' : 'Pin')}
             title={note.pinned ? (isZh ? '取消置顶' : 'Unpin') : (isZh ? '置顶' : 'Pin')}
             onClick={() => void afterSave(rev => onUpsertNote({ id: note.id, pinned: !note.pinned }, rev))}
           >
             <Pin />
           </button>
 
-          <div className="hub-sticky-colors" role="group" aria-label={isZh ? '便签纸色' : 'Paper color'}>
+          <div className="hub-sticky-colors" role="group" aria-label={isZh ? '标记颜色' : 'Label color'}>
             {NOTE_COLORS.map(swatch => (
               <button
                 key={swatch.id}
@@ -181,6 +182,20 @@ export function NotesPage({
   const isZh = language === 'zh'
   const [query, setQuery] = useState('')
   const [creating, setCreating] = useState(false)
+  const [justCreatedId, setJustCreatedId] = useState<string | null>(null)
+  const awaitingCreate = useRef(false)
+  const knownIds = useRef<Set<string>>(new Set(notes.map(n => n.id)))
+
+  useEffect(() => {
+    if (awaitingCreate.current) {
+      const added = notes.find(n => !knownIds.current.has(n.id))
+      if (added) {
+        setJustCreatedId(added.id)
+        awaitingCreate.current = false
+      }
+    }
+    knownIds.current = new Set(notes.map(n => n.id))
+  }, [notes])
 
   useSearchSelection(selection)
   useEffect(() => { if (selection) setQuery('') }, [selection])
@@ -198,25 +213,30 @@ export function NotesPage({
   const handleCreate = async () => {
     if (readOnly || creating) return
     setCreating(true)
+    setQuery('')
+    awaitingCreate.current = true
     try {
-      await onUpsertNote({ content: '', color: 'yellow' })
+      const created = await onUpsertNote({ content: '', color: 'yellow' })
+      if (created === undefined) awaitingCreate.current = false
+    } catch {
+      awaitingCreate.current = false
     } finally {
       setCreating(false)
     }
   }
 
   return (
-    <section className="hub-page" aria-label={isZh ? '随手记' : 'Sticky Notes'}>
+    <section className="hub-page" aria-label={isZh ? '速记便笺' : 'Quick Notes'}>
       <header className="hub-topbar">
         <div className="hub-topbar-left">
           <div className="hub-topbar-title-row">
-            <h1 className="hub-title">{isZh ? '随手记' : 'Sticky Notes'}</h1>
+            <h1 className="hub-title">{isZh ? '速记便笺' : 'Quick Notes'}</h1>
             <span className="hub-badge">{notes.length}</span>
           </div>
           <p className="hub-subtitle">
             {isZh
-              ? '临时灵感、会议要点与片段备忘，一键可转为待办'
-              : 'Capture fleeting ideas and meeting snippets, convert to todos in one click'}
+              ? '记录项目线索、会议要点与临时备忘，支持一键转为待办'
+              : 'Capture project memos and meeting snippets, convert to todos in one click'}
           </p>
         </div>
 
@@ -268,13 +288,13 @@ export function NotesPage({
         </div>
       ) : (
         <div className="hub-notes-grid">
-          {sortedFiltered.map((note, idx) => (
+          {sortedFiltered.map(note => (
             <StickyNoteCard
               key={note.id}
               note={note}
               readOnly={readOnly}
               language={language}
-              autoFocus={idx === 0 && note.content === ''}
+              autoFocus={note.id === justCreatedId}
               onUpsertNote={onUpsertNote}
               onDeleteNote={onDeleteNote}
               onNoteToTodo={onNoteToTodo}

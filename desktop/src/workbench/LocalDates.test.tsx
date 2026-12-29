@@ -57,21 +57,39 @@ it('工作台在时钟跨年但界面尚未刷新时，提交今天的待办使�
   expect(save).toHaveBeenCalledWith('跨年待办', null, '2029-01-01')
 })
 
-it('工作台在周日跨年午夜自动更新问候日期、周历和截止统计', () => {
+it('工作台在周日跨年午夜自动更新公历日期、今日日程摘要和截止统计', () => {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
   setDate(2028, 12, 31, 23, 59, 59)
   const state = createDefaultHubState('test-space')
   state.todos = [todo('周日截止', '2028-12-31'), todo('周一截止', '2029-01-01')]
   workbench(state)
 
+  expect(screen.getByText('2028年12月31日 周日')).toBeTruthy()
   expect(screen.getByText('今天 1 · 逾期 0 · 本周完成 0')).toBeTruthy()
-  expect(screen.getByRole('heading', { name: '2028年12月' })).toBeTruthy()
+  expect(screen.getByText(/^12\/31 · 今日 1 项日程/)).toBeTruthy()
+  expect(screen.queryByText(/农历/)).toBeNull()
   act(() => vi.advanceTimersByTime(1000))
 
-  expect(screen.getByText(/^01月01日 周一/)).toBeTruthy()
+  expect(screen.getByText('2029年01月01日 周一')).toBeTruthy()
   expect(screen.getByText('今天 1 · 逾期 1 · 本周完成 0')).toBeTruthy()
-  expect(screen.getByRole('heading', { name: '2029年1月' })).toBeTruthy()
-  expect(screen.getByText(/^1\/1 · /)).toBeTruthy()
+  expect(screen.getByText(/^1\/1 · 今日 1 项日程/)).toBeTruthy()
+  expect(screen.queryByText(/农历/)).toBeNull()
+})
+
+it('工作台近期日程仅展示今天及未来 7 天节点，且今天事项不重复出现', () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+  setDate(2028, 12, 1, 10, 0, 0)
+  const state = createDefaultHubState('test-space')
+  state.todos = [
+    todo('今天事项', '2028-12-01'),
+    todo('第7天事项', '2028-12-08'),
+    todo('第8天事项', '2028-12-09'),
+  ]
+  workbench(state)
+
+  expect(screen.getAllByText('今天事项').filter(el => el.classList.contains('hub-upcoming-title'))).toHaveLength(1)
+  expect(screen.getByText('第7天事项')).toBeTruthy()
+  expect(screen.queryByText('第8天事项')).toBeNull()
 })
 
 it('待办在跨月底回焦后重新分组，列表和周月历显示同一个今天', async () => {

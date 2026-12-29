@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
 import { App } from '../App'
@@ -184,8 +184,12 @@ describe('HubShell', () => {
 
     expect(await screen.findByText('进行中项目')).toBeTruthy()
     expect(screen.getByText('需要关注')).toBeTruthy()
+    expect(screen.getByText('已绑定目录')).toBeTruthy()
     expect(screen.getByText('本周待办')).toBeTruthy()
     expect(screen.getByText('最近项目')).toBeTruthy()
+    expect(screen.getByText('工作区')).toBeTruthy()
+    expect(screen.getByText('资料沉淀')).toBeTruthy()
+    expect(screen.queryByText(/农历|节假日|假期中/)).toBeNull()
 
     // 不展示云服务和广告入口
     expect(screen.queryByText(/注册登录/)).toBeNull()
@@ -315,6 +319,86 @@ describe('HubShell', () => {
       expect(screen.queryByText('已完成本地备份。')).toBeNull()
       const alerts = screen.getAllByRole('alert')
       expect(alerts.some((a) => a.textContent?.includes('创建本地备份失败'))).toBe(true)
+    })
+  })
+
+  it('keeps quick todo draft across notes route switch, avoids autofocusing pre-existing empty notes, and keeps newly created note visible even with 3 pinned notes', async () => {
+    mockState.notes = [
+      { id: 'n-empty', content: '', color: 'yellow', pinned: false, convertedTodoId: null, createdAt: 1, updatedAt: 10 },
+      { id: 'n-p1', content: '置顶便笺一', color: 'mint', pinned: true, convertedTodoId: null, createdAt: 2, updatedAt: 9 },
+      { id: 'n-p2', content: '置顶便笺二', color: 'blue', pinned: true, convertedTodoId: null, createdAt: 3, updatedAt: 8 },
+      { id: 'n-p3', content: '置顶便笺三', color: 'pink', pinned: true, convertedTodoId: null, createdAt: 4, updatedAt: 7 },
+    ]
+    render(<App language="zh" connect={hubHost} />)
+    await screen.findByText('进行中项目')
+
+    // 1. Pre-existing empty note must NOT steal focus on mount, so global shortcut 'c' works
+    expect(document.activeElement?.tagName).not.toBe('TEXTAREA')
+    fireEvent.keyDown(window, { key: 'c' })
+    expect(await screen.findByPlaceholderText('项目名称')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    await waitFor(() => expect(screen.queryByPlaceholderText('项目名称')).toBeNull())
+
+    // 2. Quick todo draft survives navigating to Notes and back to Workbench
+    const quickInput = screen.getByLabelText('快速添加待办') as HTMLInputElement
+    fireEvent.change(quickInput, { target: { value: '切页保留的草稿' } })
+    fireEvent.click(screen.getByRole('button', { name: /^便签/ }))
+    await screen.findByRole('heading', { name: '速记便笺' })
+    fireEvent.click(screen.getByRole('button', { name: '工作台' }))
+    expect((await screen.findByLabelText('快速添加待办') as HTMLInputElement).value).toBe('切页保留的草稿')
+
+    // 3. Creating a new note on Workbench when 3 pinned notes exist places the new note in view and focuses it
+    fireEvent.click(screen.getByRole('button', { name: '新建便签' }))
+    await waitFor(() => {
+      expect(mockState.notes).toHaveLength(5)
+      const textareas = screen.getAllByLabelText('便签内容') as HTMLTextAreaElement[]
+      expect(textareas[0]?.value).toBe('')
+      expect(document.activeElement).toBe(textareas[0])
+    })
+  })
+
+  it('keeps quick todo input disabled while saving across route switch and never lets a late receipt wipe a newer draft', async () => {
+    const baseImpl = invokeMock.getMockImplementation()!
+    let resolveSave!: (value: unknown) => void
+    invokeMock.mockImplementation((cmd, rawArgs) => {
+      if (cmd === 'hub_todo_upsert') {
+        return new Promise((resolve) => {
+          resolveSave = resolve
+        })
+      }
+      return baseImpl(cmd, rawArgs)
+    })
+
+    render(<App language="zh" connect={hubHost} />)
+    await screen.findByText('进行中项目')
+
+    // Switch to '全部' tab so submitted todo has null dueDate, and preserve tab across route switch
+    fireEvent.click(within(screen.getByRole('group', { name: '待办筛选' })).getByRole('button', { name: /^全部/ }))
+    const quickInput = screen.getByLabelText('快速添加待办') as HTMLInputElement
+    fireEvent.change(quickInput, { target: { value: '待办A' } })
+    fireEvent.keyDown(quickInput, { key: 'Enter' })
+
+    // Navigate away and back while save is still in-flight
+    fireEvent.click(screen.getByRole('button', { name: /^便签/ }))
+    await screen.findByRole('heading', { name: '速记便笺' })
+    fireEvent.click(screen.getByRole('button', { name: '工作台' }))
+
+    const restoredInput = (await screen.findByLabelText('快速添加待办')) as HTMLInputElement
+    expect(restoredInput.disabled).toBe(true)
+    expect(restoredInput.value).toBe('待办A')
+    expect(within(screen.getByRole('group', { name: '待办筛选' })).getByRole('button', { name: /^全部/ }).getAttribute('aria-pressed')).toBe('true')
+
+    // Complete save and verify input clears cleanly and re-enables
+    mockState.revision += 1
+    mockState.todos.push({
+      id: 'todo-a', title: '待办A', completed: false, dueDate: null, projectId: null,
+      priority: 'medium', tags: [], kind: 'todo', progress: 0, subtasks: [],
+      sourceNoteId: null, completedAt: null, createdAt: 1, updatedAt: 1,
+    })
+    resolveSave(structuredClone(mockState))
+    await waitFor(() => {
+      expect(restoredInput.disabled).toBe(false)
+      expect(restoredInput.value).toBe('')
     })
   })
 })

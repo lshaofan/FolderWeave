@@ -2,39 +2,30 @@ import { StandardReminders } from './library/StandardReminders'
 import { progressBasis } from './ProjectFields'
 import type { SaveNote } from './NoteDrafts'
 import { TodoEntry, todoRow } from './TodoEntry'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowRight,
   Calendar as CalendarIcon,
   Check,
-  ChevronDown,
-  ChevronLeft,
   ChevronRight,
+  FileText,
+  Folder,
   FolderKanban,
   Plus,
   StickyNote,
 } from 'lucide-react'
 import {
   computeWorkbenchMetrics,
-  isProjectDone,
   isProjectActive,
+  isProjectDone,
   isProjectNeedsAttention,
   type HubProject,
   type HubStage,
   type HubState,
   type HubTodo,
 } from '../bridge/hub'
-import {
-  formatIsoDate,
-  getGreeting,
-  getLunarDayInfo,
-  getMonthGrid,
-  getNextHolidayCountdown,
-  getWeekDays,
-  parseIsoDate,
-} from './lunarCalendar'
+import { formatIsoDate, getGreeting, parseIsoDate } from './lunarCalendar'
 import { StickyNoteCard } from './NotesPage'
-import { useCalendarDayFocus } from './useCalendarDayFocus'
 import { useLocalToday } from './useLocalToday'
 
 export type WorkbenchViewProps = {
@@ -45,6 +36,9 @@ export type WorkbenchViewProps = {
   readOnly: boolean
   busy: boolean
   language: 'zh' | 'en'
+  quickTodoDraft?: { title: string; projectId: string; tab: 'today' | 'week' | 'all' }
+  quickTodoSaving?: boolean
+  onQuickTodoDraftChange?: (next: { title: string; projectId: string; tab: 'today' | 'week' | 'all' }) => void
   onNewProject: () => void
   onOpenProject: (projectId: string) => void
   onNavigate: (route: 'projects' | 'todos' | 'notes' | 'todoCalendar', filter?: string) => void
@@ -58,8 +52,6 @@ export type WorkbenchViewProps = {
 type TodoTab = 'today' | 'week' | 'all'
 type ProjectTab = 'attention' | 'active' | 'recent'
 
-const WEEKDAYS_ZH = ['一', '二', '三', '四', '五', '六', '日'] as const
-const WEEKDAYS_EN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const
 const FULL_WEEKDAY_ZH = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const
 
 function getWeekBoundsIso(todayIso: string): { startIso: string; endIso: string } {
@@ -94,11 +86,16 @@ function getDueTone(dueDate: string | null, todayIso: string): 'normal' | 'soon'
 }
 
 export function WorkbenchView({
-  session, openLibrary, stale,
+  session,
+  openLibrary,
+  stale,
   state,
   readOnly,
   busy,
   language,
+  quickTodoDraft,
+  quickTodoSaving = false,
+  onQuickTodoDraftChange,
   onNewProject,
   onOpenProject,
   onNavigate,
@@ -110,30 +107,50 @@ export function WorkbenchView({
 }: WorkbenchViewProps) {
   const isZh = language === 'zh'
   const { today, todayIso, hour, refreshToday } = useLocalToday()
-  const todayLunar = useMemo(() => getLunarDayInfo(today), [today])
-  const holiday = useMemo(() => getNextHolidayCountdown(today), [today])
   const metrics = useMemo(() => computeWorkbenchMetrics(state, todayIso), [state, todayIso])
   const weekBounds = useMemo(() => getWeekBoundsIso(todayIso), [todayIso])
 
-  // Sticky notes strip: auto-open if pinned notes exist, user toggle overrides
-  const [notesStripOverride, setNotesStripOverride] = useState<boolean | null>(null)
-  const hasPinnedNotes = useMemo(() => state.notes.some(n => n.pinned), [state.notes])
-  const notesStripOpen = notesStripOverride ?? hasPinnedNotes
-
-  // Todo card state
-  const [todoTab, setTodoTab] = useState<TodoTab>('today')
-  const [quickTodoTitle, setQuickTodoTitle] = useState('')
-  const [quickTodoProjectId, setQuickTodoProjectId] = useState<string>('')
-  const [addingTodo, setAddingTodo] = useState(false)
-
-  // Project card state
+  const [localQuickTodo, setLocalQuickTodo] = useState<{ title: string; projectId: string; tab: TodoTab }>({
+    title: '',
+    projectId: '',
+    tab: 'today',
+  })
+  const todoTab = quickTodoDraft ? quickTodoDraft.tab : localQuickTodo.tab
+  const quickTodoTitle = quickTodoDraft ? quickTodoDraft.title : localQuickTodo.title
+  const quickTodoProjectId = quickTodoDraft ? quickTodoDraft.projectId : localQuickTodo.projectId
+  const setTodoTab = (tab: TodoTab) => {
+    const next = { title: quickTodoTitle, projectId: quickTodoProjectId, tab }
+    if (onQuickTodoDraftChange) onQuickTodoDraftChange(next)
+    else setLocalQuickTodo(next)
+  }
+  const setQuickTodoTitle = (title: string) => {
+    const next = { title, projectId: quickTodoProjectId, tab: todoTab }
+    if (onQuickTodoDraftChange) onQuickTodoDraftChange(next)
+    else setLocalQuickTodo(next)
+  }
+  const setQuickTodoProjectId = (projectId: string) => {
+    const next = { title: quickTodoTitle, projectId, tab: todoTab }
+    if (onQuickTodoDraftChange) onQuickTodoDraftChange(next)
+    else setLocalQuickTodo(next)
+  }
+  const [localAddingTodo, setLocalAddingTodo] = useState(false)
+  const addingTodo = quickTodoSaving || localAddingTodo
   const [projectTab, setProjectTab] = useState<ProjectTab>('attention')
+  const [creatingNote, setCreatingNote] = useState(false)
+  const [justCreatedNoteId, setJustCreatedNoteId] = useState<string | null>(null)
+  const awaitingNewNote = useRef(false)
+  const knownNoteIds = useRef<Set<string>>(new Set(state.notes.map(n => n.id)))
 
-  // Calendar state
-  const [calendarDate, setCalendarDate] = useState<string | null>(null)
-  const [calMonthExpanded, setCalMonthExpanded] = useState(false)
-  const selectedIso = calendarDate ?? todayIso
-  const calAnchor = useMemo(() => parseIsoDate(selectedIso), [selectedIso])
+  useEffect(() => {
+    if (awaitingNewNote.current) {
+      const added = state.notes.find(n => !knownNoteIds.current.has(n.id))
+      if (added) {
+        setJustCreatedNoteId(added.id)
+        awaitingNewNote.current = false
+      }
+    }
+    knownNoteIds.current = new Set(state.notes.map(n => n.id))
+  }, [state.notes])
 
   const stageMap = useMemo(() => {
     const map = new Map<string, HubStage>()
@@ -147,13 +164,22 @@ export function WorkbenchView({
     return map
   }, [state.projects])
 
-  // Todos segmented lists
+  const { linkedFoldersCount, linkedProjectsCount } = useMemo(() => {
+    let folders = 0
+    let projects = 0
+    for (const p of state.projects) {
+      if (p.folders.length > 0) {
+        folders += p.folders.length
+        projects += 1
+      }
+    }
+    return { linkedFoldersCount: folders, linkedProjectsCount: projects }
+  }, [state.projects])
+
   const { todayTodos, weekTodos, allOpenTodos } = useMemo(() => {
     const open = state.todos.filter(t => !t.completed)
     const todayList = open.filter(t => t.dueDate !== null && t.dueDate <= todayIso)
-    const weekList = open.filter(
-      t => t.dueDate !== null && t.dueDate <= weekBounds.endIso,
-    )
+    const weekList = open.filter(t => t.dueDate !== null && t.dueDate <= weekBounds.endIso)
     const sorter = (a: HubTodo, b: HubTodo) => {
       const aDue = a.dueDate ?? '9999-12-31'
       const bDue = b.dueDate ?? '9999-12-31'
@@ -170,7 +196,6 @@ export function WorkbenchView({
   const visibleTodos =
     todoTab === 'today' ? todayTodos : todoTab === 'week' ? weekTodos : allOpenTodos
 
-  // Projects segmented lists
   const { attentionProjects, activeProjects, recentProjects } = useMemo(() => {
     const attention = state.projects.filter(p =>
       isProjectNeedsAttention(p, state.todos, state.prefs.stages, todayIso),
@@ -198,52 +223,40 @@ export function WorkbenchView({
         ? activeProjects
         : recentProjects
 
-  // Sticky notes sorted (pinned first, then updatedAt desc)
-  const stripNotes = useMemo(() => {
-    return state.notes
+  const compactNotes = useMemo(() => {
+    const sorted = state.notes
       .slice()
       .sort((a, b) => {
+        if (a.id === justCreatedNoteId) return -1
+        if (b.id === justCreatedNoteId) return 1
         if (a.pinned !== b.pinned) return a.pinned ? -1 : 1
         return b.updatedAt - a.updatedAt
       })
-      .slice(0, 6)
-  }, [state.notes])
+    return sorted.slice(0, 3)
+  }, [state.notes, justCreatedNoteId])
 
-  // Calendar cells & event counts by date
-  const eventCountByIso = useMemo(() => {
-    const counts = new Map<string, number>()
+  const sevenDayCutoffIso = useMemo(() => {
+    const d = parseIsoDate(todayIso)
+    d.setDate(d.getDate() + 7)
+    return formatIsoDate(d)
+  }, [todayIso])
+
+  const nextSevenDaysEvents = useMemo(() => {
+    return metrics.upcomingEvents.filter(
+      ev => ev.kind !== 'start' && ev.date > todayIso && ev.date <= sevenDayCutoffIso,
+    )
+  }, [metrics.upcomingEvents, todayIso, sevenDayCutoffIso])
+
+  const todayScheduleItems = useMemo(() => {
+    const items: { id: string; title: string; kind: 'due' | 'todo'; projectId?: string }[] = []
     for (const p of state.projects) {
-      if (isProjectDone(p, state.prefs.stages)) continue
-      if (p.dueDate) counts.set(p.dueDate, (counts.get(p.dueDate) ?? 0) + 1)
-    }
-    for (const t of state.todos) {
-      if (!t.completed && t.dueDate) {
-        counts.set(t.dueDate, (counts.get(t.dueDate) ?? 0) + 1)
-      }
-    }
-    return counts
-  }, [state.projects, state.todos, state.prefs.stages])
-
-  const calendarCells = useMemo(() => {
-    if (calMonthExpanded) {
-      return getMonthGrid(calAnchor.getFullYear(), calAnchor.getMonth(), today)
-    }
-    return getWeekDays(calAnchor, today)
-  }, [calAnchor, calMonthExpanded, today])
-  const calendarFocus = useCalendarDayFocus(calendarCells, selectedIso, language)
-
-  const selectedDayInfo = useMemo(() => {
-    const d = parseIsoDate(selectedIso)
-    const lunar = getLunarDayInfo(d)
-    const dayItems: { id: string; title: string; kind: 'due' | 'todo'; projectId?: string }[] = []
-    for (const p of state.projects) {
-      if (!isProjectDone(p, state.prefs.stages) && p.dueDate === selectedIso) {
-        dayItems.push({ id: `p-${p.id}`, title: p.name, kind: 'due', projectId: p.id })
+      if (!isProjectDone(p, state.prefs.stages) && p.dueDate === todayIso) {
+        items.push({ id: `p-${p.id}`, title: p.name, kind: 'due', projectId: p.id })
       }
     }
     for (const t of state.todos) {
-      if (!t.completed && t.dueDate === selectedIso) {
-        dayItems.push({
+      if (!t.completed && t.dueDate === todayIso) {
+        items.push({
           id: `t-${t.id}`,
           title: t.title,
           kind: 'todo',
@@ -251,77 +264,69 @@ export function WorkbenchView({
         })
       }
     }
-    return { date: d, lunar, dayItems }
-  }, [selectedIso, state.projects, state.todos, state.prefs.stages])
-
-  const handleToggleNotesBtn = async () => {
-    const nextOpen = !notesStripOpen
-    setNotesStripOverride(nextOpen)
-    if (nextOpen && state.notes.length === 0 && !readOnly) {
-      await onUpsertNote({ content: '', color: 'yellow' })
-    }
-  }
+    return items
+  }, [todayIso, state.projects, state.todos, state.prefs.stages])
 
   const handleQuickAddSubmit = async () => {
     const trimmed = quickTodoTitle.trim()
     if (!trimmed || readOnly || addingTodo) return
-    setAddingTodo(true)
+    setLocalAddingTodo(true)
+    const submittedProject = quickTodoProjectId
     try {
       const submittedToday = refreshToday()
       const targetDue = todoTab === 'today' || todoTab === 'week' ? submittedToday : null
-      const targetProject = quickTodoProjectId || null
-      if (await onQuickAddTodo(trimmed, targetProject, targetDue)) setQuickTodoTitle('')
+      const targetProject = submittedProject || null
+      const ok = await onQuickAddTodo(trimmed, targetProject, targetDue)
+      // 受控模式由父组件安全比对后清空，避免延迟回执覆盖用户在切页后输入的新草稿。
+      if (ok && !onQuickTodoDraftChange) {
+        setLocalQuickTodo(prev =>
+          prev.title.trim() === trimmed && prev.projectId === submittedProject
+            ? { ...prev, title: '' }
+            : prev,
+        )
+      }
     } finally {
-      setAddingTodo(false)
+      setLocalAddingTodo(false)
     }
   }
 
-  const stepCalendar = (delta: number) => {
-    const next = calMonthExpanded
-      ? new Date(calAnchor.getFullYear(), calAnchor.getMonth() + delta, 1)
-      : new Date(calAnchor.getFullYear(), calAnchor.getMonth(), calAnchor.getDate() + delta * 7)
-    setCalendarDate(formatIsoDate(next))
+  const handleQuickNewNote = async () => {
+    if (readOnly || creatingNote) return
+    setCreatingNote(true)
+    awaitingNewNote.current = true
+    try {
+      const created = await onUpsertNote({ content: '', color: 'yellow' })
+      if (created === undefined) awaitingNewNote.current = false
+    } catch {
+      awaitingNewNote.current = false
+    } finally {
+      setCreatingNote(false)
+    }
   }
 
-  const jumpCalendarToday = () => {
-    refreshToday()
-    setCalendarDate(null)
-  }
-
-  // Greeting date line
   const dateSubtitle = useMemo(() => {
+    const yyyy = today.getFullYear()
     const mm = String(today.getMonth() + 1).padStart(2, '0')
     const dd = String(today.getDate()).padStart(2, '0')
     const weekday = FULL_WEEKDAY_ZH[today.getDay()] ?? ''
     if (!isZh) {
-      const enDate = today.toLocaleDateString('en-US', {
+      return today.toLocaleDateString('en-US', {
         weekday: 'short',
+        year: 'numeric',
         month: 'short',
         day: 'numeric',
       })
-      return todayLunar.solarTerm ? `${enDate} · ${todayLunar.solarTerm}` : enDate
     }
-    const base = `${mm}月${dd}日 ${weekday} · 农历${todayLunar.lunarFull}`
-    return todayLunar.solarTerm ? `${base} · ${todayLunar.solarTerm}` : base
-  }, [isZh, today, todayLunar])
-
-  // Stage bar chart max
-  const maxStageCount = useMemo(
-    () => Math.max(1, ...metrics.stageDistribution.map(s => s.count)),
-    [metrics.stageDistribution],
-  )
-
-  // Donut ring SVG geometry
-  const donutRadius = 35
-  const donutCircumference = 2 * Math.PI * donutRadius
-  const weekTotal = metrics.weekCompleted + metrics.weekPending + metrics.weekOverdue
-  const completedArc = weekTotal > 0 ? (metrics.weekCompleted / weekTotal) * donutCircumference : 0
-  const pendingArc = weekTotal > 0 ? (metrics.weekPending / weekTotal) * donutCircumference : 0
-  const overdueArc = weekTotal > 0 ? (metrics.weekOverdue / weekTotal) * donutCircumference : 0
+    return `${yyyy}年${mm}月${dd}日 ${weekday}`
+  }, [isZh, today])
 
   return (
-    <section data-search-dirty={!!quickTodoTitle} className="hub-page" aria-label={isZh ? '工作台' : 'Workbench'}>
-      {/* 顶部问候与快捷操作 */}
+    <section
+      data-search-dirty={!!quickTodoTitle}
+      className="hub-page hub-workbench-page"
+      aria-label={isZh ? '工作台' : 'Workbench'}
+    >
+      {/* 顶部精简页头：纯公历日期与核心操作，无节日胶囊 */}
       <header className="hub-topbar">
         <div className="hub-topbar-left">
           <div className="hub-topbar-title-row">
@@ -331,27 +336,10 @@ export function WorkbenchView({
         </div>
 
         <div className="hub-topbar-actions">
-          {state.prefs.showHolidayCountdown && holiday && (
-            <div className="hub-holiday-pill" title={`${holiday.name} ${holiday.rangeText}`}>
-              <span className="hub-holiday-days">
-                {holiday.daysUntil === 0
-                  ? (isZh ? '假期中' : 'On Holiday')
-                  : (isZh ? `${holiday.daysUntil} 天` : `${holiday.daysUntil}d`)}
-              </span>
-              <span className="hub-holiday-sep" aria-hidden="true" />
-              <span className="hub-holiday-desc">
-                {isZh
-                  ? `距${holiday.name} ${holiday.rangeText} · 放 ${holiday.offDays} 天`
-                  : `${holiday.name} ${holiday.rangeText} · ${holiday.offDays}d off`}
-              </span>
-            </div>
-          )}
-
           <button
             type="button"
-            className={`hub-btn${notesStripOpen ? ' hub-btn--active' : ''}`}
-            aria-pressed={notesStripOpen}
-            onClick={() => void handleToggleNotesBtn()}
+            className="hub-btn"
+            onClick={() => onNavigate('notes')}
           >
             <StickyNote />
             <span>{isZh ? '便签' : 'Notes'}</span>
@@ -370,186 +358,205 @@ export function WorkbenchView({
         </div>
       </header>
 
-      {state.libraryItems.some(item => item.expiryDate || item.validity === 'superseded' || item.validity === 'obsolete') &&
-        <StandardReminders key={state.revision} state={state} session={session} open={openLibrary} zh={isZh} stale={stale} />}
-
-      {/* 三张核心 KPI 卡片 */}
-      <div className="hub-kpi-grid">
+      {/* 工作空间状态总览条（单行 4 格等宽紧凑指标） */}
+      <div className="hub-metrics-strip" role="region" aria-label={isZh ? '工作空间概览' : 'Workspace summary'}>
         <button
           type="button"
-          className="hub-kpi-card"
+          className="hub-metric-cell"
           onClick={() => onNavigate('projects', 'active')}
         >
-          <div className="hub-kpi-info">
-            <span className="hub-kpi-label">{isZh ? '进行中项目' : 'Active Projects'}</span>
-            <div className="hub-kpi-value-row">
-              <span className="hub-kpi-value">{metrics.activeProjectsCount}</span>
-              <span className="hub-kpi-unit">{isZh ? '个' : ''}</span>
-            </div>
-            <span className="hub-kpi-sub">
-              {isZh
-                ? `其中 ${metrics.attentionProjectsCount} 个需要关注`
-                : `${metrics.attentionProjectsCount} need attention`}
-            </span>
+          <span className="hub-metric-label">{isZh ? '进行中项目' : 'Active Projects'}</span>
+          <div className="hub-metric-value-row">
+            <strong className="hub-metric-value">{metrics.activeProjectsCount}</strong>
+            <span className="hub-metric-unit">{isZh ? '个' : ''}</span>
           </div>
-          <div className="hub-kpi-visual" aria-hidden="true">
-            <div className="hub-kpi-bars">
-              {metrics.stageDistribution.map(item => {
-                const heightPx =
-                  item.count === 0 ? 5 : Math.max(8, Math.round((item.count / maxStageCount) * 36))
-                return (
-                  <span
-                    key={item.stageId}
-                    className="hub-kpi-bar"
-                    title={`${item.name}: ${item.count}`}
-                    style={{
-                      height: `${heightPx}px`,
-                      backgroundColor: item.count > 0 ? item.color : 'var(--dot, var(--line))',
-                    }}
-                  />
-                )
-              })}
-            </div>
-          </div>
+          <span className="hub-metric-sub">
+            {isZh
+              ? `其中 ${metrics.attentionProjectsCount} 个需要关注`
+              : `${metrics.attentionProjectsCount} need attention`}
+          </span>
         </button>
 
         <button
           type="button"
-          className="hub-kpi-card"
+          className="hub-metric-cell"
           onClick={() => onNavigate('projects', 'attention')}
         >
-          <div className="hub-kpi-info">
-            <span className="hub-kpi-label">{isZh ? '需要关注' : 'Needs Attention'}</span>
-            <div className="hub-kpi-value-row">
-              <span className="hub-kpi-value">{metrics.attentionProjectsCount}</span>
-              <span className="hub-kpi-unit">{isZh ? '个' : ''}</span>
-            </div>
-            <span className="hub-kpi-sub">
-              {isZh
-                ? `两周内 ${metrics.dueWithin14DaysCount} 项到期`
-                : `${metrics.dueWithin14DaysCount} due in 14d`}
-            </span>
+          <span className="hub-metric-label">{isZh ? '需要关注' : 'Needs Attention'}</span>
+          <div className="hub-metric-value-row">
+            <strong className="hub-metric-value">{metrics.attentionProjectsCount}</strong>
+            <span className="hub-metric-unit">{isZh ? '个' : ''}</span>
           </div>
-          <div className="hub-kpi-visual" aria-hidden="true">
-            <div className="hub-kpi-dots14">
-              {metrics.fourteenDayDots.map((dot, idx) => (
-                <span
-                  key={dot.date}
-                  title={`${dot.date}: ${dot.count}`}
-                  className={
-                    dot.hasDue
-                      ? idx <= 2 || dot.count > 1
-                        ? 'hub-kpi-dot14 hub-kpi-dot14--urgent'
-                        : 'hub-kpi-dot14 hub-kpi-dot14--due'
-                      : 'hub-kpi-dot14'
-                  }
-                />
-              ))}
-            </div>
-          </div>
+          <span className="hub-metric-sub">
+            {isZh
+              ? `两周内 ${metrics.dueWithin14DaysCount} 项到期`
+              : `${metrics.dueWithin14DaysCount} due in 14d`}
+          </span>
         </button>
 
         <button
           type="button"
-          className="hub-kpi-card"
+          className="hub-metric-cell"
           onClick={() => onNavigate('todos')}
         >
-          <div className="hub-kpi-info">
-            <span className="hub-kpi-label">{isZh ? '待办' : 'Todos'}</span>
-            <div className="hub-kpi-value-row">
-              <span className="hub-kpi-value">{metrics.openTodosCount}</span>
-              <span className="hub-kpi-unit">{isZh ? '项' : ''}</span>
-            </div>
-            <span className="hub-kpi-sub">
-              {isZh
-                ? `今天 ${metrics.todayTodosCount} · 逾期 ${metrics.overdueTodosCount} · 本周完成 ${metrics.weekCompletedCount}`
-                : `Today ${metrics.todayTodosCount} · Overdue ${metrics.overdueTodosCount} · Done ${metrics.weekCompletedCount}`}
-            </span>
+          <span className="hub-metric-label">{isZh ? '待办' : 'Todos'}</span>
+          <div className="hub-metric-value-row">
+            <strong className="hub-metric-value">{metrics.openTodosCount}</strong>
+            <span className="hub-metric-unit">{isZh ? '项' : ''}</span>
           </div>
-          <div className="hub-kpi-visual" aria-hidden="true">
-            <div className="hub-kpi-dots7">
-              {metrics.sevenDayDots.map(dot => (
-                <span
-                  key={dot.date}
-                  title={`${dot.date}: ${dot.completedCount}`}
-                  className={
-                    dot.completedCount >= 3
-                      ? 'hub-kpi-dot7 hub-kpi-dot7--strong'
-                      : dot.completedCount > 0
-                        ? 'hub-kpi-dot7 hub-kpi-dot7--active'
-                        : 'hub-kpi-dot7'
-                  }
-                />
-              ))}
-            </div>
+          <span className="hub-metric-sub">
+            {isZh
+              ? `今天 ${metrics.todayTodosCount} · 逾期 ${metrics.overdueTodosCount} · 本周完成 ${metrics.weekCompletedCount}`
+              : `Today ${metrics.todayTodosCount} · Overdue ${metrics.overdueTodosCount} · Done ${metrics.weekCompletedCount}`}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className="hub-metric-cell"
+          onClick={() => onNavigate('projects')}
+        >
+          <span className="hub-metric-label">{isZh ? '已绑定目录' : 'Linked Folders'}</span>
+          <div className="hub-metric-value-row">
+            <strong className="hub-metric-value">{linkedFoldersCount}</strong>
+            <span className="hub-metric-unit">{isZh ? '处' : ''}</span>
           </div>
+          <span className="hub-metric-sub">
+            {isZh
+              ? `覆盖 ${linkedProjectsCount} / ${state.projects.length} 个项目`
+              : `Across ${linkedProjectsCount} of ${state.projects.length} projects`}
+          </span>
         </button>
       </div>
 
-      {/* 可折叠随手记纸质便签条 */}
-      {notesStripOpen && (
-        <section className="hub-notes-strip" aria-label={isZh ? '随手记' : 'Sticky Notes'}>
-          <div className="hub-notes-strip-header">
-            <div className="hub-notes-strip-left">
-              <button
-                type="button"
-                className="hub-notes-strip-toggle"
-                onClick={() => setNotesStripOverride(false)}
-              >
-                <ChevronDown size={15} />
-                <span>{isZh ? '随手记' : 'Sticky Notes'}</span>
-              </button>
-              <button
-                type="button"
-                className="hub-btn hub-btn--ghost hub-btn--sm hub-btn--icon"
-                disabled={readOnly}
-                title={isZh ? '新建便签' : 'New note'}
-                aria-label={isZh ? '新建便签' : 'New note'}
-                onClick={() => void onUpsertNote({ content: '', color: 'yellow' })}
-              >
-                <Plus />
-              </button>
-            </div>
-            <button
-              type="button"
-              className="hub-link-btn"
-              onClick={() => onNavigate('notes')}
-            >
-              <span>
-                {isZh ? `全部 ${state.notes.length} 张` : `All ${state.notes.length} notes`}
-              </span>
-              <ArrowRight />
-            </button>
-          </div>
-
-          {stripNotes.length === 0 ? (
-            <div className="hub-empty" style={{ padding: '12px 0' }}>
-              <span>{isZh ? '点击上方 + 记下第一张随手便签' : 'Click + to jot a quick note'}</span>
-            </div>
-          ) : (
-            <div className="hub-notes-wrap">
-              {stripNotes.map((note, idx) => (
-                <StickyNoteCard
-                  key={note.id}
-                  note={note}
-                  readOnly={readOnly}
-                  language={language}
-                  autoFocus={idx === 0 && note.content === ''}
-                  onUpsertNote={onUpsertNote}
-                  onDeleteNote={onDeleteNote}
-                  onNoteToTodo={onNoteToTodo}
-                />
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* 主两列内容区 */}
+      {/* 非对称主两列：左主栏（项目档案 + 待办清单）/ 右辅栏（近期日程 + 速记便笺） */}
       <div className="hub-wb-main">
-        {/* 左列：待办 + 项目 */}
         <div className="hub-wb-col">
-          {/* 左上：待办卡片 */}
+          {/* 左上：项目档案速览 */}
+          <article className="hub-card">
+            <header className="hub-card-header">
+              <div className="hub-card-title-group">
+                <h2 className="hub-card-title">{isZh ? '项目' : 'Projects'}</h2>
+                <div className="hub-inline-tabs" role="group" aria-label={isZh ? '项目筛选' : 'Project filter'}>
+                  <button
+                    type="button"
+                    className="hub-inline-tab"
+                    aria-pressed={projectTab === 'attention'}
+                    onClick={() => setProjectTab('attention')}
+                  >
+                    {isZh
+                      ? `需要关注 ${attentionProjects.length}`
+                      : `Attention ${attentionProjects.length}`}
+                  </button>
+                  <button
+                    type="button"
+                    className="hub-inline-tab"
+                    aria-pressed={projectTab === 'active'}
+                    onClick={() => setProjectTab('active')}
+                  >
+                    {isZh
+                      ? `进行中 ${activeProjects.length}`
+                      : `Active ${activeProjects.length}`}
+                  </button>
+                  <button
+                    type="button"
+                    className="hub-inline-tab"
+                    aria-pressed={projectTab === 'recent'}
+                    onClick={() => setProjectTab('recent')}
+                  >
+                    {isZh ? '最近更新' : 'Recent'}
+                  </button>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="hub-link-btn"
+                onClick={() => onNavigate('projects')}
+              >
+                <span>{isZh ? '全部' : 'All'}</span>
+                <ArrowRight />
+              </button>
+            </header>
+
+            <div className="hub-card-body">
+              {visibleProjects.length === 0 ? (
+                <div className="hub-empty">
+                  <FolderKanban />
+                  <span>
+                    {projectTab === 'attention'
+                      ? (isZh ? '当前没有需要特别关注的项目' : 'No projects currently need attention')
+                      : (isZh ? '暂无项目，点击右上角新建项目' : 'No projects yet')}
+                  </span>
+                </div>
+              ) : (
+                <div>
+                  <div className="hub-proj-table-head">
+                    <span>{isZh ? '项目与目录' : 'Project & Folders'}</span>
+                    <span>{isZh ? '截止' : 'Due'}</span>
+                    <span>{isZh ? '进度' : 'Progress'}</span>
+                  </div>
+                  {visibleProjects.slice(0, 7).map(project => {
+                    const stage = stageMap.get(project.stageId)
+                    const dueTone = getDueTone(project.dueDate, todayIso)
+                    const hasFolder = project.folders.length > 0
+                    return (
+                      <button
+                        key={project.id}
+                        type="button"
+                        className="hub-proj-table-row"
+                        onClick={() => onOpenProject(project.id)}
+                      >
+                        <div className="hub-proj-name-cell">
+                          <span
+                            className={`hub-proj-bind-icon ${hasFolder ? 'hub-proj-bind-icon--linked' : ''}`}
+                            aria-hidden="true"
+                          >
+                            {hasFolder ? <Folder size={14} /> : <FileText size={14} />}
+                          </span>
+                          <div className="hub-proj-name-text">
+                            <span className="hub-proj-name-main">{project.name}</span>
+                            <span className="hub-proj-stage-sub">
+                              {stage?.name ?? (isZh ? '未分阶段' : 'Unstaged')}
+                              {hasFolder
+                                ? (isZh ? ` · ${project.folders.length} 个目录` : ` · ${project.folders.length} folder${project.folders.length > 1 ? 's' : ''}`)
+                                : (isZh ? ' · 未绑定目录' : ' · Unlinked')}
+                            </span>
+                          </div>
+                        </div>
+                        <span
+                          className={`hub-proj-due${
+                            dueTone === 'overdue'
+                              ? ' hub-proj-due--overdue'
+                              : dueTone === 'soon'
+                                ? ' hub-proj-due--soon'
+                                : ''
+                          }`}
+                        >
+                          {project.dueDate ? formatShortMd(project.dueDate) : '—'}
+                        </span>
+                        <div className="hub-progress-cell">
+                          <div className="hub-progress-track">
+                            <div
+                              className="hub-progress-fill"
+                              style={{
+                                width: `${Math.min(100, Math.max(0, project.progress))}%`,
+                                backgroundColor: project.color ?? stage?.color ?? 'var(--accent)',
+                              }}
+                            />
+                          </div>
+                          <span className="hub-progress-pct" title={progressBasis(project, isZh)}>
+                            {project.progress}%
+                          </span>
+                        </div>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          </article>
+
+          {/* 左下：待办快速清单（含本周待办摘要） */}
           <article className="hub-card">
             <header className="hub-card-header">
               <div className="hub-card-title-group">
@@ -590,6 +597,18 @@ export function WorkbenchView({
                 <ArrowRight />
               </button>
             </header>
+
+            <div className="hub-week-summary-bar">
+              <span className="hub-week-summary-label">
+                <span>{isZh ? '本周待办' : 'This Week'}</span>
+                <span className="hub-num"> · {metrics.weekRangeLabel}</span>
+              </span>
+              <span className="hub-week-summary-stats hub-num">
+                {isZh
+                  ? `已完成 ${metrics.weekCompleted} · 待完成 ${metrics.weekPending} · 逾期 ${metrics.weekOverdue}`
+                  : `Done ${metrics.weekCompleted} · Open ${metrics.weekPending} · Overdue ${metrics.weekOverdue}`}
+              </span>
+            </div>
 
             <div className="hub-card-body">
               {visibleTodos.length === 0 ? (
@@ -682,246 +701,58 @@ export function WorkbenchView({
               </select>
             </footer>
           </article>
+        </div>
 
-          {/* 左下：项目卡片 */}
+        {/* 右辅栏：资料规范提醒 + 近期日程摘要（今天及未来 7 天，无农历网格） + 速记便笺 */}
+        <div className="hub-wb-col">
+          {state.libraryItems.some(
+            item => item.expiryDate || item.validity === 'superseded' || item.validity === 'obsolete',
+          ) && (
+            <StandardReminders
+              key={state.revision}
+              state={state}
+              session={session}
+              open={openLibrary}
+              zh={isZh}
+              stale={stale}
+            />
+          )}
+
           <article className="hub-card">
             <header className="hub-card-header">
               <div className="hub-card-title-group">
-                <h2 className="hub-card-title">{isZh ? '项目' : 'Projects'}</h2>
-                <div className="hub-inline-tabs" role="group" aria-label={isZh ? '项目筛选' : 'Project filter'}>
-                  <button
-                    type="button"
-                    className="hub-inline-tab"
-                    aria-pressed={projectTab === 'attention'}
-                    onClick={() => setProjectTab('attention')}
-                  >
-                    {isZh
-                      ? `需要关注 ${attentionProjects.length}`
-                      : `Attention ${attentionProjects.length}`}
-                  </button>
-                  <button
-                    type="button"
-                    className="hub-inline-tab"
-                    aria-pressed={projectTab === 'active'}
-                    onClick={() => setProjectTab('active')}
-                  >
-                    {isZh
-                      ? `进行中 ${activeProjects.length}`
-                      : `Active ${activeProjects.length}`}
-                  </button>
-                  <button
-                    type="button"
-                    className="hub-inline-tab"
-                    aria-pressed={projectTab === 'recent'}
-                    onClick={() => setProjectTab('recent')}
-                  >
-                    {isZh ? '最近更新' : 'Recent'}
-                  </button>
-                </div>
+                <h2 className="hub-card-title">
+                  <CalendarIcon />
+                  <span>{isZh ? '近期日程' : 'Upcoming Schedule'}</span>
+                </h2>
               </div>
               <button
                 type="button"
                 className="hub-link-btn"
-                onClick={() => onNavigate('projects')}
+                onClick={() => onNavigate('todoCalendar')}
               >
-                <span>{isZh ? '全部' : 'All'}</span>
-                <ArrowRight />
+                <span>{isZh ? '去日历' : 'Calendar'}</span>
+                <ChevronRight />
               </button>
             </header>
 
             <div className="hub-card-body">
-              {visibleProjects.length === 0 ? (
-                <div className="hub-empty">
-                  <FolderKanban />
-                  <span>
-                    {projectTab === 'attention'
-                      ? (isZh ? '当前没有需要特别关注的项目' : 'No projects currently need attention')
-                      : (isZh ? '暂无项目，点击右上角新建项目' : 'No projects yet')}
-                  </span>
-                </div>
-              ) : (
-                <div>
-                  <div className="hub-proj-table-head">
-                    <span>{isZh ? '项目' : 'Project'}</span>
-                    <span>{isZh ? '截止' : 'Due'}</span>
-                    <span>{isZh ? '进度' : 'Progress'}</span>
-                  </div>
-                  {visibleProjects.slice(0, 7).map(project => {
-                    const stage = stageMap.get(project.stageId)
-                    const dueTone = getDueTone(project.dueDate, todayIso)
-                    return (
-                      <button
-                        key={project.id}
-                        type="button"
-                        className="hub-proj-table-row"
-                        onClick={() => onOpenProject(project.id)}
-                      >
-                        <div className="hub-proj-name-cell">
-                          <span
-                            className="hub-stage-ring"
-                            style={{ borderColor: project.color ?? stage?.color ?? 'var(--accent)' }}
-                            aria-hidden="true"
-                          />
-                          <div className="hub-proj-name-text">
-                            <span className="hub-proj-name-main">{project.name}</span>
-                            <span className="hub-proj-stage-sub">
-                              {stage?.name ?? (isZh ? '未分阶段' : 'Unstaged')}
-                            </span>
-                          </div>
-                        </div>
-                        <span
-                          className={`hub-proj-due${
-                            dueTone === 'overdue'
-                              ? ' hub-proj-due--overdue'
-                              : dueTone === 'soon'
-                                ? ' hub-proj-due--soon'
-                                : ''
-                          }`}
-                        >
-                          {project.dueDate ? formatShortMd(project.dueDate) : '—'}
-                        </span>
-                        <div className="hub-progress-cell">
-                          <div className="hub-progress-track">
-                            <div
-                              className="hub-progress-fill"
-                              style={{
-                                width: `${Math.min(100, Math.max(0, project.progress))}%`,
-                                backgroundColor: project.color ?? stage?.color ?? 'var(--accent)',
-                              }}
-                            />
-                          </div>
-                          <span className="hub-progress-pct" title={progressBasis(project, isZh)}>{project.progress}%</span>
-                        </div>
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
-          </article>
-        </div>
-
-        {/* 右列：日历 + 近期日程 & 本周待办环形统计 */}
-        <div className="hub-wb-col">
-          {/* 右上：日历 + 近期日程 */}
-          <article className="hub-card">
-            <header className="hub-card-header">
-              <div className="hub-card-title-group">
-                <h2 className="hub-card-title hub-num">
-                  <CalendarIcon />
-                  <span>
-                    {isZh
-                      ? `${calAnchor.getFullYear()}年${calAnchor.getMonth() + 1}月`
-                      : `${calAnchor.getFullYear()}-${String(calAnchor.getMonth() + 1).padStart(2, '0')}`}
-                  </span>
-                </h2>
-              </div>
-              <div className="hub-cal-controls">
-                <button
-                  type="button"
-                  className="hub-btn hub-btn--ghost hub-btn--sm hub-btn--icon"
-                  aria-label={isZh ? '上一周期' : 'Previous'}
-                  onClick={() => stepCalendar(-1)}
-                >
-                  <ChevronLeft />
-                </button>
-                <button
-                  type="button"
-                  className="hub-btn hub-btn--ghost hub-btn--sm"
-                  onClick={jumpCalendarToday}
-                >
-                  {isZh ? '今天' : 'Today'}
-                </button>
-                <button
-                  type="button"
-                  className="hub-btn hub-btn--ghost hub-btn--sm hub-btn--icon"
-                  aria-label={isZh ? '下一周期' : 'Next'}
-                  onClick={() => stepCalendar(1)}
-                >
-                  <ChevronRight />
-                </button>
-                <button
-                  type="button"
-                  className="hub-btn hub-btn--sm"
-                  aria-pressed={calMonthExpanded}
-                  onClick={() => setCalMonthExpanded(v => !v)}
-                >
-                  {calMonthExpanded
-                    ? (isZh ? '收起整月' : 'Week')
-                    : (isZh ? '展开整月' : 'Month')}
-                </button>
-              </div>
-            </header>
-
-            <div className="hub-card-body">
-              <div className="hub-cal-weekdays" aria-hidden="true">
-                {(isZh ? WEEKDAYS_ZH : WEEKDAYS_EN).map(wd => (
-                  <span key={wd}>{wd}</span>
-                ))}
-              </div>
-
-              <div className="hub-cal-grid" ref={calendarFocus.gridRef} role="group" aria-label={isZh ? '选择日期' : 'Choose a date'}>
-                {calendarCells.map(cell => {
-                  const hasEvent = (eventCountByIso.get(cell.iso) ?? 0) > 0
-                  const isSelected = cell.iso === selectedIso
-                  const classes = [
-                    'hub-cal-cell',
-                    !cell.inMonth && calMonthExpanded ? 'hub-cal-cell--outside' : '',
-                    cell.isWeekend ? 'hub-cal-cell--weekend' : '',
-                    cell.isToday ? 'hub-cal-cell--today' : '',
-                    isSelected ? 'hub-cal-cell--selected' : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')
-
-                  return (
-                    <button
-                      key={cell.iso}
-                      type="button"
-                      className={classes}
-                      {...calendarFocus.dayProps(cell)}
-                      onClick={() => setCalendarDate(cell.iso)}
-                    >
-                      <span className="hub-cal-day">{cell.day}</span>
-                      <span
-                        className={`hub-cal-lunar${cell.solarTerm ? ' hub-cal-lunar--term' : ''}`}
-                      >
-                        {cell.lunarShort}
-                      </span>
-                      {hasEvent && <span className="hub-cal-dot" aria-hidden="true" />}
-                    </button>
-                  )
-                })}
-              </div>
-
-              <div className="hub-cal-selected-bar">
-                <span>
-                  {formatShortMd(selectedIso)}
-                  {isZh && selectedDayInfo.lunar.lunarFull
-                    ? ` · ${selectedDayInfo.lunar.lunarFull}`
-                    : ''}
-                  {selectedDayInfo.lunar.solarTerm ? ` · ${selectedDayInfo.lunar.solarTerm}` : ''}
+              <div className="hub-schedule-today-bar">
+                <span className="hub-num">
+                  {formatShortMd(todayIso)} ·{' '}
                   {isZh
-                    ? ` · ${selectedDayInfo.dayItems.length} 项日程`
-                    : ` · ${selectedDayInfo.dayItems.length} item${selectedDayInfo.dayItems.length === 1 ? '' : 's'}`}
+                    ? `今日 ${todayScheduleItems.length} 项日程`
+                    : `${todayScheduleItems.length} due today`}
                 </span>
-                <button
-                  type="button"
-                  className="hub-link-btn"
-                  onClick={() => onNavigate('todoCalendar')}
-                >
-                  <span>{isZh ? '去日历' : 'Calendar'}</span>
-                  <ChevronRight />
-                </button>
               </div>
 
-              {selectedDayInfo.dayItems.length > 0 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  {selectedDayInfo.dayItems.slice(0, 3).map(item => (
+              {todayScheduleItems.length > 0 && (
+                <div className="hub-schedule-list">
+                  {todayScheduleItems.slice(0, 4).map(item => (
                     <button
                       key={item.id}
-                      data-todo-row={item.kind==='todo' ? item.id.slice(2) : undefined}
-                      data-todo-open={item.kind==='todo' ? '' : undefined}
+                      data-todo-row={item.kind === 'todo' ? item.id.slice(2) : undefined}
+                      data-todo-open={item.kind === 'todo' ? '' : undefined}
                       type="button"
                       className="hub-upcoming-item"
                       onClick={() => {
@@ -937,8 +768,8 @@ export function WorkbenchView({
                         }
                       >
                         {item.kind === 'due'
-                          ? (isZh ? '截止' : 'Due')
-                          : (isZh ? '待办' : 'Todo')}
+                          ? (isZh ? '今日截止' : 'Due')
+                          : (isZh ? '今日待办' : 'Todo')}
                       </span>
                       <span className="hub-upcoming-title">{item.title}</span>
                     </button>
@@ -948,19 +779,19 @@ export function WorkbenchView({
 
               <div className="hub-upcoming-section">
                 <span className="hub-upcoming-heading">
-                  {isZh ? '近期日程' : 'Upcoming (30d)'}
+                  {isZh ? '未来 7 天节点' : 'Next 7 Days'}
                 </span>
-                {metrics.upcomingEvents.length === 0 ? (
+                {nextSevenDaysEvents.length === 0 ? (
                   <div className="hub-subtitle" style={{ padding: '4px 0' }}>
-                    {isZh ? '30 天内没有项目截止和审查' : 'No deadlines in the next 30 days'}
+                    {isZh ? '未来 7 天内没有新增截止或待办' : 'No upcoming deadlines in the next 7 days'}
                   </div>
                 ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                    {metrics.upcomingEvents.slice(0, 5).map(ev => (
+                  <div className="hub-schedule-list">
+                    {nextSevenDaysEvents.slice(0, 6).map(ev => (
                       <button
                         key={ev.id}
-                        data-todo-row={ev.kind==='todo' ? ev.id.slice('todo:'.length) : undefined}
-                        data-todo-open={ev.kind==='todo' ? '' : undefined}
+                        data-todo-row={ev.kind === 'todo' ? ev.id.slice('todo:'.length) : undefined}
+                        data-todo-open={ev.kind === 'todo' ? '' : undefined}
                         type="button"
                         className="hub-upcoming-item"
                         onClick={() => {
@@ -973,16 +804,12 @@ export function WorkbenchView({
                           className={
                             ev.kind === 'due'
                               ? 'hub-badge hub-badge--warning'
-                              : ev.kind === 'start'
-                                ? 'hub-badge hub-badge--success'
-                                : 'hub-badge hub-badge--accent'
+                              : 'hub-badge hub-badge--accent'
                           }
                         >
                           {ev.kind === 'due'
                             ? (isZh ? '截止' : 'Due')
-                            : ev.kind === 'start'
-                              ? (isZh ? '启动' : 'Start')
-                              : (isZh ? '待办' : 'Todo')}
+                            : (isZh ? '待办' : 'Todo')}
                         </span>
                         <span className="hub-upcoming-title">{ev.title}</span>
                       </button>
@@ -993,98 +820,60 @@ export function WorkbenchView({
             </div>
           </article>
 
-          {/* 右下：本周待办环形统计 */}
+          {/* 右下：平面速记便笺卡（无拟真图钉） */}
           <article className="hub-card">
             <header className="hub-card-header">
-              <h2 className="hub-card-title">{isZh ? '本周待办' : 'This Week'}</h2>
-              <span className="hub-subtitle hub-num">{metrics.weekRangeLabel}</span>
+              <div className="hub-card-title-group">
+                <h2 className="hub-card-title">
+                  <StickyNote />
+                  <span>{isZh ? '速记便笺' : 'Quick Notes'}</span>
+                </h2>
+                <button
+                  type="button"
+                  className="hub-btn hub-btn--ghost hub-btn--sm hub-btn--icon"
+                  disabled={readOnly || creatingNote}
+                  title={isZh ? '新建便签' : 'New note'}
+                  aria-label={isZh ? '新建便签' : 'New note'}
+                  onClick={() => void handleQuickNewNote()}
+                >
+                  <Plus />
+                </button>
+              </div>
+              <button
+                type="button"
+                className="hub-link-btn"
+                onClick={() => onNavigate('notes')}
+              >
+                <span>{isZh ? `全部 ${state.notes.length} 条` : `All ${state.notes.length}`}</span>
+                <ArrowRight />
+              </button>
             </header>
 
             <div className="hub-card-body">
-              <div className="hub-donut-wrap">
-                <div className="hub-donut-svg-box">
-                  <svg width="92" height="92" viewBox="0 0 92 92" aria-hidden="true">
-                    <circle
-                      cx="46"
-                      cy="46"
-                      r={donutRadius}
-                      fill="none"
-                      stroke="var(--line)"
-                      strokeWidth="9"
+              {compactNotes.length === 0 ? (
+                <div className="hub-empty" style={{ padding: '14px 0' }}>
+                  <span>
+                    {isZh
+                      ? '暂无速记，点击右上角 + 记录项目备忘'
+                      : 'No notes yet. Click + to jot down a project memo'}
+                  </span>
+                </div>
+              ) : (
+                <div className="hub-notes-compact-list">
+                  {compactNotes.map(note => (
+                    <StickyNoteCard
+                      key={note.id}
+                      note={note}
+                      readOnly={readOnly}
+                      language={language}
+                      autoFocus={note.id === justCreatedNoteId}
+                      onUpsertNote={onUpsertNote}
+                      onDeleteNote={onDeleteNote}
+                      onNoteToTodo={onNoteToTodo}
                     />
-                    {weekTotal > 0 && (
-                      <>
-                        <circle
-                          cx="46"
-                          cy="46"
-                          r={donutRadius}
-                          fill="none"
-                          stroke="var(--success)"
-                          strokeWidth="9"
-                          strokeDasharray={`${completedArc} ${donutCircumference}`}
-                          strokeDashoffset={0}
-                          transform="rotate(-90 46 46)"
-                        />
-                        <circle
-                          cx="46"
-                          cy="46"
-                          r={donutRadius}
-                          fill="none"
-                          stroke="var(--blue, var(--accent))"
-                          strokeWidth="9"
-                          strokeDasharray={`${pendingArc} ${donutCircumference}`}
-                          strokeDashoffset={-completedArc}
-                          transform="rotate(-90 46 46)"
-                        />
-                        <circle
-                          cx="46"
-                          cy="46"
-                          r={donutRadius}
-                          fill="none"
-                          stroke="var(--danger)"
-                          strokeWidth="9"
-                          strokeDasharray={`${overdueArc} ${donutCircumference}`}
-                          strokeDashoffset={-(completedArc + pendingArc)}
-                          transform="rotate(-90 46 46)"
-                        />
-                      </>
-                    )}
-                  </svg>
-                  <div className="hub-donut-center">
-                    <span className="hub-donut-pct">
-                      {metrics.weekCompletionRate !== null ? `${metrics.weekCompletionRate}%` : '—'}
-                    </span>
-                    <span className="hub-donut-lbl">{isZh ? '已完成' : 'Done'}</span>
-                  </div>
+                  ))}
                 </div>
-
-                <div className="hub-donut-legend">
-                  <div className="hub-donut-legend-row">
-                    <span className="hub-donut-legend-left">
-                      <span className="hub-legend-dot" style={{ background: 'var(--success)' }} />
-                      <span>{isZh ? '已完成' : 'Completed'}</span>
-                    </span>
-                    <span className="hub-donut-legend-val">{metrics.weekCompleted}</span>
-                  </div>
-                  <div className="hub-donut-legend-row">
-                    <span className="hub-donut-legend-left">
-                      <span
-                        className="hub-legend-dot"
-                        style={{ background: 'var(--blue, var(--accent))' }}
-                      />
-                      <span>{isZh ? '待完成' : 'Pending'}</span>
-                    </span>
-                    <span className="hub-donut-legend-val">{metrics.weekPending}</span>
-                  </div>
-                  <div className="hub-donut-legend-row">
-                    <span className="hub-donut-legend-left">
-                      <span className="hub-legend-dot" style={{ background: 'var(--danger)' }} />
-                      <span>{isZh ? '已逾期' : 'Overdue'}</span>
-                    </span>
-                    <span className="hub-donut-legend-val">{metrics.weekOverdue}</span>
-                  </div>
-                </div>
-              </div>
+              )}
             </div>
           </article>
         </div>
