@@ -401,6 +401,103 @@ describe('HubShell', () => {
       expect(restoredInput.value).toBe('')
     })
   })
+
+  it('focuses the newly created note only on clean single-revision creation and skips autofocus on multi-revision concurrent receipt', async () => {
+    const baseImpl = invokeMock.getMockImplementation()!
+    let mode: 'single' | 'concurrent' = 'single'
+    invokeMock.mockImplementation(async (cmd, rawArgs) => {
+      if (cmd === 'hub_note_upsert') {
+        const now = Math.floor(Date.now() / 1000)
+        if (mode === 'single') {
+          mockState.notes.unshift({
+            id: 'note-local-clean',
+            content: '',
+            color: 'yellow',
+            pinned: false,
+            convertedTodoId: null,
+            createdAt: now,
+            updatedAt: now,
+          })
+          mockState.revision += 1
+        } else {
+          // 模拟幂等重试跨多修订返回：本窗新建已被删，外窗新增另一条同色空便笺，绝不能误聚焦外窗便笺
+          mockState.notes.unshift({
+            id: 'note-external-only',
+            content: '',
+            color: 'yellow',
+            pinned: false,
+            convertedTodoId: null,
+            createdAt: now,
+            updatedAt: now,
+          })
+          mockState.revision += 2
+        }
+        return structuredClone(mockState)
+      }
+      return baseImpl(cmd, rawArgs)
+    })
+
+    render(<App language="zh" connect={hubHost} />)
+    await screen.findByText('进行中项目')
+
+    const createBtn = screen.getByRole('button', { name: '新建便签' })
+    fireEvent.click(createBtn)
+    await waitFor(() => {
+      const textareas = screen.getAllByLabelText('便签内容') as HTMLTextAreaElement[]
+      expect(textareas).toHaveLength(1)
+      expect(document.activeElement).toBe(textareas[0])
+    })
+
+    mode = 'concurrent'
+    createBtn.focus()
+    fireEvent.click(createBtn)
+    await waitFor(() => {
+      expect(screen.getAllByLabelText('便签内容')).toHaveLength(2)
+    })
+    expect(document.activeElement?.tagName).not.toBe('TEXTAREA')
+  })
+
+  it('does not autofocus an ambiguous note when two identical empty yellow notes arrive in the same receipt', async () => {
+    const baseImpl = invokeMock.getMockImplementation()!
+    invokeMock.mockImplementation(async (cmd, rawArgs) => {
+      if (cmd === 'hub_note_upsert') {
+        const now = Math.floor(Date.now() / 1000)
+        // 模拟幂等重试同时返回本窗与外窗两条完全同色的空便笺，无法唯一归属时绝不误抢焦点
+        mockState.notes.unshift({
+          id: 'note-local',
+          content: '',
+          color: 'yellow',
+          pinned: false,
+          convertedTodoId: null,
+          createdAt: now - 1,
+          updatedAt: now - 1,
+        })
+        mockState.notes.unshift({
+          id: 'note-other-window',
+          content: '',
+          color: 'yellow',
+          pinned: false,
+          convertedTodoId: null,
+          createdAt: now,
+          updatedAt: now,
+        })
+        mockState.revision += 1
+        return structuredClone(mockState)
+      }
+      return baseImpl(cmd, rawArgs)
+    })
+
+    render(<App language="zh" connect={hubHost} />)
+    await screen.findByText('进行中项目')
+
+    const createBtn = screen.getByRole('button', { name: '新建便签' })
+    createBtn.focus()
+    fireEvent.click(createBtn)
+    await waitFor(() => {
+      expect(screen.getAllByLabelText('便签内容')).toHaveLength(2)
+    })
+    expect(document.activeElement?.tagName).not.toBe('TEXTAREA')
+  })
 })
 
 it('快速开始取消选择留在原工作台，跳过后可从常驻入口再次打开', async () => {

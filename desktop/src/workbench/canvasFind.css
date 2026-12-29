@@ -17,10 +17,13 @@
 .hub-find-file > span { min-width: 0; text-overflow: ellipsis; overflow: hidden; }
 .hub-find-file > span + span { flex: none; max-width: 60%; }
 .hub-find-count { padding: 0 4px; font-variant-numeric: tabular-nums; }
-.hub-pcanvas-viewport [data-canvas-node-key][data-find-current] {
+.hub-pcanvas-stage [data-canvas-node-key][data-find-current] {
   outline: 3px solid var(--accent);
-  outline-offset: 3px;
+  outline-offset: 2px;
   z-index: 3;
+}
+.hub-pcanvas-viewport [data-canvas-node-key][data-find-current] {
+  outline-offset: 3px;
 }
 .hub-relation-wires [data-find-current] > rect {
   stroke: var(--accent);

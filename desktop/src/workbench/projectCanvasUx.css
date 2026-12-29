@@ -1,5 +1,5 @@
 /* 关联操作不随画布缩放，适屏后仍可直接点击。 */
-.hub-pcanvas-stage > .hub-canvas-quick-actions {
+.hub-pcanvas-canvas-area > .hub-canvas-quick-actions {
   position: absolute;
   top: 14px;
   right: 14px;
@@ -10,12 +10,12 @@
   gap: 8px;
   max-width: calc(100% - 250px);
 }
-.hub-pcanvas-stage > .hub-canvas-quick-actions > .hub-btn {
+.hub-pcanvas-canvas-area > .hub-canvas-quick-actions > .hub-btn {
   min-height: 36px;
   white-space: nowrap;
 }
-.hub-pcanvas-stage > .hub-pcanvas-outline { max-height: calc(100% - 84px); }
-.hub-pcanvas-stage > .hub-pcanvas-viewport { transition: none; }
+.hub-pcanvas-canvas-area > .hub-pcanvas-outline { max-height: calc(100% - 84px); }
+.hub-pcanvas-canvas-area > .hub-pcanvas-viewport { transition: none; }
 .hub-pcanvas-stage .hub-pcanvas-center-title { overflow-wrap: anywhere; }
 
 .hub-pcanvas-workspace[data-preview-only] > :not(.hub-preview-drawer) {

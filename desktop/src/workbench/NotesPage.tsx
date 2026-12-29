@@ -183,19 +183,6 @@ export function NotesPage({
   const [query, setQuery] = useState('')
   const [creating, setCreating] = useState(false)
   const [justCreatedId, setJustCreatedId] = useState<string | null>(null)
-  const awaitingCreate = useRef(false)
-  const knownIds = useRef<Set<string>>(new Set(notes.map(n => n.id)))
-
-  useEffect(() => {
-    if (awaitingCreate.current) {
-      const added = notes.find(n => !knownIds.current.has(n.id))
-      if (added) {
-        setJustCreatedId(added.id)
-        awaitingCreate.current = false
-      }
-    }
-    knownIds.current = new Set(notes.map(n => n.id))
-  }, [notes])
 
   useSearchSelection(selection)
   useEffect(() => { if (selection) setQuery('') }, [selection])
@@ -214,12 +201,10 @@ export function NotesPage({
     if (readOnly || creating) return
     setCreating(true)
     setQuery('')
-    awaitingCreate.current = true
     try {
-      const created = await onUpsertNote({ content: '', color: 'yellow' })
-      if (created === undefined) awaitingCreate.current = false
-    } catch {
-      awaitingCreate.current = false
+      await onUpsertNote({ content: '', color: 'yellow' }, undefined, noteId => {
+        setJustCreatedId(noteId)
+      })
     } finally {
       setCreating(false)
     }

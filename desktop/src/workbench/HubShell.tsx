@@ -1083,20 +1083,35 @@ function WorkspaceHub({
   )
 
   const handleUpsertNote = useCallback(
-    async (input: HubNoteInput, revision = state.revision) => {
+    async (input: HubNoteInput, revision = state.revision, onCreated?: (noteId: string) => void) => {
       let savedRevision: number | undefined
+      let createdId: string | undefined
+      const prevIds = !input.id ? new Set(state.notes.map(n => n.id)) : null
       const ok = await runGuarded(revision, async guard => {
         const next = await hubNoteUpsert(session, input, guard)
         // 幂等重试可返回更新的工作台。转换前仍须核实原便签及正文。
         if (!input.id || next.notes.some(n => n.id === input.id && (input.content === undefined || n.content === input.content))) {
           savedRevision = next.revision
         }
+        if (prevIds && next.revision <= revision + 1) {
+          const added = next.notes.filter(n => !prevIds.has(n.id))
+          const exact = added.filter(
+            n =>
+              (input.content === undefined || n.content === input.content) &&
+              (input.color === undefined || n.color === input.color),
+          )
+          // 仅在未跨多修订且唯一新增一条匹配便笺时自动聚焦；跨修订或并发场景不猜测、不误抢焦点。
+          if (added.length === 1 && exact.length === 1) {
+            createdId = exact[0]!.id
+          }
+        }
         return next
       })
       if (ok && savedRevision === undefined) setIssue('stale')
+      if (ok && createdId && onCreated) onCreated(createdId)
       return ok ? savedRevision : undefined
     },
-    [runGuarded, session, state.revision],
+    [runGuarded, session, state.revision, state.notes],
   )
 
   const handleDeleteNote = useCallback(

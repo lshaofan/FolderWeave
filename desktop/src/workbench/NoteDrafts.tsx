@@ -29,7 +29,7 @@ export function NoteDrafts({children,notes,revision,visible,zh}:{
   </DraftContext.Provider>
 }
 
-export type SaveNote = (input:HubNoteInput,revision?:number)=>Promise<number | undefined>
+export type SaveNote = (input:HubNoteInput,revision?:number,onCreated?:(noteId:string)=>void)=>Promise<number | undefined>
 export function useNoteDraft(note:HubStickyNote, readOnly:boolean, save:SaveNote) {
   const {drafts,revision,update}=useContext(DraftContext)!
   const draft=drafts.get(note.id)

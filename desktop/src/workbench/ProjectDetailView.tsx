@@ -1063,7 +1063,8 @@ export function ProjectDetailView({
 
   const viewportPoint = (clientX?: number, clientY?: number) => {
     const rect = viewportRef.current?.getBoundingClientRect()
-    const stage = stageRef.current?.getBoundingClientRect()
+    const canvasArea = stageRef.current?.querySelector('.hub-pcanvas-canvas-area')?.getBoundingClientRect()
+    const stage = canvasArea?.width && canvasArea?.height ? canvasArea : stageRef.current?.getBoundingClientRect()
     const spread = (canvasMeta.freeCards.length % 5) * 24
     const scale = liveZoomRef.current
     return {
@@ -1097,10 +1098,13 @@ export function ProjectDetailView({
     showCanvas: () => { setViewMode('canvas'); setPreviewMode('closed'); setOutlineOpen(false) },
   })
   const capture = useInboxCapture(inbox, draggingItems, finishDrag, references.pendingSources)
-  // 画布图层本身不接收指针。只认空白舞台，绝不接管子控件或外部拖放。
+  // 画布图层本身不接收指针。只认空白画布舞台（外层 stage 或内部 canvas-area），绝不接管档案带、子控件或外部拖放。
+  const isCanvasBlankTarget = (e: React.DragEvent) =>
+    e.target === e.currentTarget ||
+    (e.target instanceof HTMLElement && e.target.classList.contains('hub-pcanvas-canvas-area'))
   const [pageDrag, dragPage] = useState<{id:string;token:string}>()
   const knowledgeType = 'application/x-folderweave-knowledge'
-  const canDropPage = (e: React.DragEvent) => e.target === e.currentTarget && !scope && !find.open &&
+  const canDropPage = (e: React.DragEvent) => isCanvasBlankTarget(e) && !scope && !find.open &&
     actionModal?.kind === 'pickKnowledge' && !busy && !readOnly && !subpage && !history.restoring &&
     !relations.draft && !!pageDrag && knowledge.has(pageDrag.id)
   const pinPage = async (page: HubState['knowledgePages'][number], x:number, y:number) => {
@@ -1110,7 +1114,7 @@ export function ProjectDetailView({
     showToast(isZh ? `已关联知识库页面「${page.title}」` : `Pinned "${page.title}"`)
     return true
   }
-  const blankReference = (e: React.DragEvent) => e.target === e.currentTarget && !scope && !find.open &&
+  const blankReference = (e: React.DragEvent) => isCanvasBlankTarget(e) && !scope && !find.open &&
     !busy && !readOnly && !actionModal && !relations.draft && !subpage && !history.restoring &&
     !!references.pendingSources()?.valid()
   const topicDrop = (key: string) => {
@@ -1169,8 +1173,13 @@ export function ProjectDetailView({
     const { left, bottom } = trigger.getBoundingClientRect()
     const sources = selectedItems.length > 1 && selectedKeySet.has(item.key) ? selectedItems : [item]
     const stage = stageRef.current
-    const focusScroll = stage?.contains(trigger) && (stage.scrollLeft || stage.scrollTop)
-      ? { stage, left: stage.scrollLeft, top: stage.scrollTop } : undefined
+    const canvasArea = stage?.querySelector<HTMLElement>('.hub-pcanvas-canvas-area')
+    const scroller = canvasArea && canvasArea.contains(trigger) && (canvasArea.scrollLeft || canvasArea.scrollTop)
+      ? canvasArea
+      : stage?.contains(trigger) && (stage.scrollLeft || stage.scrollTop)
+        ? stage
+        : null
+    const focusScroll = scroller ? { stage: scroller, left: scroller.scrollLeft, top: scroller.scrollTop } : undefined
     setCtxMenu({ trigger, focusScroll, x: left, y: bottom, items: buildReferenceChoices(sources, ctxHandlers) })
   }
   const referenceCount = (id: string) => canvasMeta.freeCards.filter(c =>
@@ -2103,6 +2112,7 @@ export function ProjectDetailView({
           const target = canvasKey.startsWith('card:') ? el : el.querySelector<HTMLButtonElement>('button') ?? el
           target.focus({ preventScroll: true })
         }
+        if (viewportRef.current && !viewportRef.current.contains(el)) return
         const stageRect = stage.getBoundingClientRect()
         const elRect = el.getBoundingClientRect()
         if (revealOnly) {
@@ -2116,9 +2126,11 @@ export function ProjectDetailView({
           if (delta.x || delta.y) setPan(prev => ({ x: prev.x + delta.x, y: prev.y + delta.y }))
           return
         }
+        const ledger = stage.querySelector('.hub-pcanvas-ledger')?.getBoundingClientRect()
+        const topGuard = ledger?.height ? ledger.height : 0
         const leftGuard = outlineOpen ? 236 : 24
         const visibleCenterX = stageRect.left + leftGuard + (stageRect.width - leftGuard) / 2
-        const visibleCenterY = stageRect.top + stageRect.height / 2
+        const visibleCenterY = stageRect.top + topGuard + (stageRect.height - topGuard) / 2
         const dx = visibleCenterX - (elRect.left + elRect.width / 2)
         const dy = visibleCenterY - (elRect.top + elRect.height / 2)
         setPan(prev => ({
@@ -2802,9 +2814,10 @@ export function ProjectDetailView({
       <UserPlus size={13} />{isZh ? '从通讯录指派' : 'Assign contact'}
     </button>
   )
-  const compactContacts = viewMode === 'canvas' && zoom < 1 && !scope
+  // 人员档案区已提升至画布顶部非缩放档案带，不再随画布缩放而缩小。
+  const compactContacts = false
   const projectContacts = <div className="hub-project-contacts">
-    {!compactContacts && assignContact}
+    {assignContact}
     {people.map(c => <button type="button" key={c.id} data-canvas-node-key={'contact:' + c.id}
       className="hub-btn hub-btn--sm" onClick={() => onContacts(c.id)}>
       {[c.name, c.org, ...new Set(assigned.filter(a => a.contactId === c.id).map(a => a.role))].filter(Boolean).join(' · ')}
@@ -2927,16 +2940,36 @@ export function ProjectDetailView({
     return isZh ? '联系人' : 'Contact'
   }
 
+  const ledgerFocusRafRef = useRef<number | null>(null)
+  useEffect(() => () => {
+    if (ledgerFocusRafRef.current !== null) cancelAnimationFrame(ledgerFocusRafRef.current)
+  }, [])
+
   const focusNode = (card: string) => {
-    if ((card === 'todos' || card === 'info' || card === 'members') && !showLeftCards) {
-      setShowLeftCards(true)
+    if (card === 'todos' || card === 'info' || card === 'members') {
+      if (!showLeftCards) setShowLeftCards(true)
+      setFocusedCard(card)
+      if (ledgerFocusRafRef.current !== null) cancelAnimationFrame(ledgerFocusRafRef.current)
+      const beforeActive = document.activeElement
+      ledgerFocusRafRef.current = requestAnimationFrame(() => {
+        ledgerFocusRafRef.current = null
+        const pane = stageRef.current?.querySelector<HTMLElement>(`[data-ledger-pane="${card}"]`)
+        if (!pane) return
+        if (typeof pane.scrollIntoView === 'function') {
+          pane.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        }
+        // 若用户在同一帧已切换到其他输入控件（包括同面板内的后续字段），绝不抢回焦点。
+        const currentActive = document.activeElement
+        if (currentActive && currentActive !== beforeActive && currentActive !== document.body) {
+          return
+        }
+        const focusable = pane.querySelector<HTMLElement>('input:not(:disabled), textarea:not(:disabled), button:not(:disabled)')
+        ;(focusable ?? pane).focus({ preventScroll: true })
+      })
+      return
     }
     setFocusedCard(card)
-    if (card === 'todos' || card === 'info' || card === 'members') {
-      setPan({ x: 80, y: 0 })
-    } else {
-      setPan({ x: -80, y: 0 })
-    }
+    setPan({ x: -80, y: 0 })
   }
 
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -2944,7 +2977,7 @@ export function ProjectDetailView({
     const target = e.target as HTMLElement
     if (
       target.closest(
-        'button, input, textarea, select, a, .hub-free-card, .hub-pcanvas-card, .hub-pcanvas-center, .hub-page-child, .hub-pcanvas-folder-root, .hub-pcanvas-node-pill, .hub-pcanvas-outline, .hub-pcanvas-zoombar, .hub-preview-minimized-pill',
+        'button, input, textarea, select, a, .hub-pcanvas-ledger, .hub-free-card, .hub-pcanvas-card, .hub-pcanvas-center, .hub-page-child, .hub-pcanvas-folder-root, .hub-pcanvas-node-pill, .hub-pcanvas-outline, .hub-pcanvas-zoombar, .hub-preview-minimized-pill',
       )
     ) {
       return
@@ -3009,6 +3042,7 @@ export function ProjectDetailView({
 
     const onWheel = (e: WheelEvent) => {
       const target = e.target as HTMLElement | null
+      if (target?.closest('.hub-pcanvas-ledger')) return
       const scrollable = target?.closest('.hub-reference-entries, .hub-pcanvas-card-body, .hub-pcanvas-outline, .hub-pcanvas-file-bar') as HTMLElement | null
       if (!e.ctrlKey && !e.metaKey && canInnerScroll(scrollable, e.deltaX, e.deltaY)) {
         return
@@ -3489,7 +3523,7 @@ export function ProjectDetailView({
       {viewMode !== 'detail' ? (
       <div className="hub-pcanvas-workspace" ref={workspace} data-preview-only={exclusive || undefined}>
       {viewMode === 'canvas' ? (
-        /* ==================== 点阵交互画布（默认） ==================== */
+        /* ==================== 织档经纬档案画布（默认） ==================== */
         <div
           ref={stageRef}
           inert={exclusive}
@@ -3499,6 +3533,7 @@ export function ProjectDetailView({
           }`}
           data-focus-mode={scope ? 'true' : undefined}
           data-layout={navigation.both ? 'mindMap' : 'tree'}
+          data-low-zoom={zoom < 0.45 ? 'true' : undefined}
           onPointerDownCapture={navigation.pointerDown}
           onClickCapture={navigation.click}
           onDoubleClickCapture={navigation.double}
@@ -3515,7 +3550,7 @@ export function ProjectDetailView({
             setDropTargetKey(null)
             transfer.hint(e, isZh ? '引用到画布' : 'Reference on canvas')
           }}
-          onDragLeave={e => { if (e.target === e.currentTarget) transfer.leave() }}
+          onDragLeave={e => { if (isCanvasBlankTarget(e)) transfer.leave() }}
           onDrop={e => {
             if (canDropPage(e) && pageDrag && e.dataTransfer.getData(knowledgeType) === pageDrag.token) {
               e.preventDefault()
@@ -3543,7 +3578,7 @@ export function ProjectDetailView({
             if (
               readOnly || scope ||
               target.closest(
-                'button, input, textarea, select, a, .hub-free-card, .hub-pcanvas-card, .hub-pcanvas-center, .hub-page-child, .hub-pcanvas-folder-root, .hub-pcanvas-pill-wrap, .hub-pcanvas-outline, .hub-pcanvas-zoombar, .hub-free-card',
+                'button, input, textarea, select, a, .hub-pcanvas-ledger, .hub-free-card, .hub-pcanvas-card, .hub-pcanvas-center, .hub-page-child, .hub-pcanvas-folder-root, .hub-pcanvas-pill-wrap, .hub-pcanvas-outline, .hub-pcanvas-zoombar',
               )
             ) {
               return
@@ -3555,7 +3590,7 @@ export function ProjectDetailView({
             const target = e.target as HTMLElement
             if (
               target.closest(
-                '.hub-pcanvas-folder-root, .hub-pcanvas-pill-wrap, .hub-pcanvas-outline, .hub-free-card, input, textarea',
+                '.hub-pcanvas-ledger, .hub-pcanvas-folder-root, .hub-pcanvas-pill-wrap, .hub-pcanvas-outline, .hub-free-card, input, textarea',
               )
             ) {
               return
@@ -3570,6 +3605,311 @@ export function ProjectDetailView({
             })
           }}
         >
+          {/* 顶部紧凑项目档案摘要带 + 可折叠三栏抽屉面板（替代左侧彩色分支卡） */}
+          {(() => {
+            const showLedger = !scope || (onlyTodosMode && !find.open)
+            const ledgerForcedOpen = !!find.hit?.left || (onlyTodosMode && !find.open)
+            const ledgerExpanded = showLeftCards || ledgerForcedOpen
+            if (!showLedger) return null
+            const toggleLabel = ledgerExpanded
+              ? (isZh ? '收起档案带' : 'Collapse project strip')
+              : (isZh ? '展开档案带' : 'Expand project strip')
+            const handleToggleLedger = () => {
+              if (ledgerExpanded) {
+                setShowLeftCards(false)
+                if (onlyTodosMode) setOnlyTodosMode(false)
+              } else {
+                setShowLeftCards(true)
+              }
+            }
+            return (
+            <section className="hub-pcanvas-ledger" aria-label={isZh ? '项目档案带' : 'Project ledger'}>
+              <div className="hub-pcanvas-ledger-bar">
+                <div className="hub-pcanvas-ledger-tabs">
+                  <button
+                    type="button"
+                    className={`hub-ledger-chip ${focusedCard === 'todos' ? 'hub-ledger-chip--active' : ''}`}
+                    onClick={() => focusNode('todos')}
+                  >
+                    <ListTodo size={13} />
+                    <span>{isZh ? '待办' : 'Todos'}</span>
+                    <span className="hub-num">{openTodos.length}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`hub-ledger-chip ${focusedCard === 'info' ? 'hub-ledger-chip--active' : ''}`}
+                    onClick={() => focusNode('info')}
+                  >
+                    <Info size={13} />
+                    <span>{isZh ? '项目信息' : 'Info'}</span>
+                  </button>
+                  {membersField.visible && (
+                    <button
+                      type="button"
+                      className={`hub-ledger-chip ${focusedCard === 'members' ? 'hub-ledger-chip--active' : ''}`}
+                      onClick={() => focusNode('members')}
+                    >
+                      <Users size={13} />
+                      <span>{membersField.label}</span>
+                      <span className="hub-num">{peopleCount}</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="hub-pcanvas-ledger-meta">
+                  <span
+                    className={`hub-badge ${canManageOriginals ? 'hub-badge--warning' : 'hub-badge--success'}`}
+                    title={
+                      canManageOriginals
+                        ? (isZh ? '文件管理模式已开启，支持显式目录操作' : 'Original file actions enabled')
+                        : (isZh ? '默认资料整理模式，不会改动本地原件' : 'Default archive mode preserves original files')
+                    }
+                  >
+                    <ShieldCheck size={12} />
+                    <span>
+                      {readOnly
+                        ? (isZh ? '只读浏览' : 'Read-only')
+                        : canManageOriginals
+                          ? (isZh ? '可管理原件' : 'Originals writable')
+                          : (isZh ? '原件只读保护' : 'Originals protected')}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    className="hub-btn hub-btn--ghost hub-btn--sm"
+                    aria-expanded={ledgerExpanded}
+                    disabled={!!find.hit?.left}
+                    title={toggleLabel}
+                    onClick={handleToggleLedger}
+                  >
+                    {ledgerExpanded ? <ChevronDown size={13} style={{ transform: 'rotate(180deg)' }} /> : <ChevronDown size={13} />}
+                    <span>{ledgerExpanded ? (isZh ? '收起档案带' : 'Collapse') : (isZh ? '展开档案带' : 'Expand')}</span>
+                  </button>
+                </div>
+              </div>
+
+              {ledgerExpanded && (
+                <div className="hub-pcanvas-ledger-grid">
+                  {/* 1. 待办栏 */}
+                  <section
+                    tabIndex={-1}
+                    data-ledger-pane="todos"
+                    className={`hub-pcanvas-ledger-pane hub-pcanvas-card--amber ${focusedCard === 'todos' ? 'hub-pcanvas-card--focused' : ''}`}
+                    onPointerDown={() => setFocusedCard('todos')}
+                    onFocusCapture={() => setFocusedCard('todos')}
+                  >
+                    <div className="hub-pcanvas-ledger-pane-head">
+                      <span className="hub-pcanvas-ledger-pane-title">
+                        <ListTodo size={13} />
+                        <span>{isZh ? '待办' : 'Todos'}</span>
+                        <span className="hub-num hub-pcanvas-ledger-count">{openTodos.length}</span>
+                      </span>
+                    </div>
+                    <div className="hub-pcanvas-ledger-pane-body">
+                      {openTodos.length === 0 ? (
+                        <div className="hub-pcanvas-ledger-empty">
+                          {isZh ? '没有待办，在下方直接添加' : 'No todos yet'}
+                        </div>
+                      ) : (
+                        <div className="hub-pcanvas-ledger-todos">
+                          {openTodos.slice(0, 6).map(todo => {
+                            const overdue = Boolean(todo.dueDate && todo.dueDate < todayIso)
+                            return (
+                              <div key={todo.id} {...todoRow(todo.id)} className="hub-pcanvas-ledger-todo-row">
+                                <button
+                                  type="button"
+                                  className="hub-check"
+                                  disabled={readOnly}
+                                  aria-label={isZh ? '完成待办' : 'Complete'}
+                                  onClick={() => void onUpsertTodo({ id: todo.id, completed: true })}
+                                />
+                                <span className="hub-pcanvas-ledger-todo-title">{todo.title}</span>
+                                <TodoEntry todo={todo} zh={isZh} />
+                                {todo.dueDate && (
+                                  <span className={`hub-num ${overdue ? 'hub-ledger-overdue' : 'hub-ledger-date'}`}>
+                                    {todo.dueDate.slice(5)}
+                                  </span>
+                                )}
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )}
+                      <div className="hub-pcanvas-ledger-input-row">
+                        <input
+                          className="hub-input"
+                          value={newTodoTitle}
+                          disabled={readOnly || addingTodo}
+                          placeholder={isZh ? '+ 添加待办，回车保存' : '+ Add todo'}
+                          onChange={e => setNewTodoTitle(e.target.value)}
+                          onKeyDown={e => {
+                            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                              e.preventDefault()
+                              void handleAddTodo()
+                            }
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </section>
+
+                  {/* 2. 项目信息栏 */}
+                  <section
+                    tabIndex={-1}
+                    data-ledger-pane="info"
+                    data-canvas-node-key="project-notes"
+                    className={`hub-pcanvas-ledger-pane hub-pcanvas-card--indigo ${focusedCard === 'info' ? 'hub-pcanvas-card--focused' : ''}`}
+                    onPointerDown={() => setFocusedCard('info')}
+                    onFocusCapture={() => setFocusedCard('info')}
+                  >
+                    <div className="hub-pcanvas-ledger-pane-head">
+                      <span className="hub-pcanvas-ledger-pane-title">
+                        <Info size={13} />
+                        <span>{isZh ? '项目信息' : 'Project Info'}</span>
+                      </span>
+                    </div>
+                    <div className="hub-pcanvas-ledger-pane-body">
+                      {(departmentField.visible || codeField.visible) && (
+                        <div className="hub-pcanvas-info-fields">
+                          {departmentField.visible && (
+                            <input
+                              className="hub-input"
+                              {...text.field('department')}
+                              disabled={readOnly}
+                              aria-label={departmentField.label}
+                              placeholder={departmentField.label}
+                            />
+                          )}
+                          {codeField.visible && (
+                            <input
+                              className="hub-input"
+                              {...text.field('code')}
+                              disabled={readOnly}
+                              aria-label={codeField.label}
+                              placeholder={codeField.label}
+                            />
+                          )}
+                        </div>
+                      )}
+                      <input
+                        className="hub-input"
+                        {...text.field('location')}
+                        maxLength={512}
+                        disabled={readOnly}
+                        aria-label={isZh ? '地点' : 'Location'}
+                        title={isZh ? '按地区查询请填省 / 市 / 区县' : 'For location filters use Province / City / District'}
+                        placeholder={isZh ? '地点 · 省 / 市 / 区县' : 'Province / City / District'}
+                      />
+                      {notesField.visible && (
+                        <textarea
+                          className="hub-textarea"
+                          {...text.field('notes')}
+                          disabled={readOnly}
+                          aria-label={notesField.label}
+                          placeholder={`${notesField.label}…`}
+                        />
+                      )}
+                    </div>
+                  </section>
+
+                  {/* 3. 人员与指派栏 */}
+                  {membersField.visible && (
+                    <section
+                      tabIndex={-1}
+                      data-ledger-pane="members"
+                      className={`hub-pcanvas-ledger-pane hub-pcanvas-card--emerald ${focusedCard === 'members' ? 'hub-pcanvas-card--focused' : ''}`}
+                      onPointerDown={() => setFocusedCard('members')}
+                      onFocusCapture={() => setFocusedCard('members')}
+                    >
+                      <div className="hub-pcanvas-ledger-pane-head">
+                        <span className="hub-pcanvas-ledger-pane-title">
+                          <Users size={13} />
+                          <span>{membersField.label}</span>
+                          <span className="hub-num hub-pcanvas-ledger-count">{peopleCount}</span>
+                        </span>
+                        <button
+                          type="button"
+                          className="hub-btn hub-btn--ghost hub-btn--sm"
+                          style={{ height: 22, padding: '0 6px', fontSize: 11.5 }}
+                          disabled={readOnly}
+                          onClick={() => setShowMemberForm(v => !v)}
+                        >
+                          <UserPlus size={12} />
+                          <span>{isZh ? '+ 成员' : '+ Add'}</span>
+                        </button>
+                      </div>
+                      <div className="hub-pcanvas-ledger-pane-body">
+                        {projectContacts}
+                        {peopleCount === 0 ? (
+                          <div className="hub-pcanvas-ledger-empty">
+                            {isZh ? '还没有负责人、参与人和联系人' : 'No project members yet'}
+                          </div>
+                        ) : (
+                          <div className="hub-pcanvas-ledger-members">
+                            {project.members.map(m => (
+                              <span key={m.id} data-canvas-node-key={'member:' + m.id} className="hub-pill" style={{ gap: 5 }}>
+                                <strong>{m.name}</strong>
+                                <span style={{ opacity: 0.78 }}>{roleLabel(m.role)}</span>
+                                {!readOnly && (
+                                  <button
+                                    type="button"
+                                    style={{ padding: 0, width: 14, height: 14, fontSize: 11 }}
+                                    aria-label={isZh ? '移除人员' : 'Remove member'}
+                                    onClick={() => void handleRemoveMember(m.id)}
+                                  >
+                                    ×
+                                  </button>
+                                )}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {showMemberForm && !readOnly && (
+                          <div style={{ display: 'flex', gap: 5 }}>
+                            <input
+                              className="hub-input"
+                              style={{ flex: 1, height: 26, fontSize: 12, padding: '0 8px' }}
+                              value={memberName}
+                              placeholder={isZh ? '姓名' : 'Name'}
+                              onChange={e => { memberRevision.current ??= state.revision; setMemberName(e.target.value) }}
+                              onKeyDown={e => {
+                                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                                  e.preventDefault()
+                                  void handleAddMember()
+                                }
+                              }}
+                            />
+                            <select
+                              className="hub-select hub-select--sm"
+                              style={{ height: 26, fontSize: 11.5 }}
+                              value={memberRole}
+                              onChange={e => { memberRevision.current ??= state.revision; setMemberRole(e.target.value as HubMemberRole) }}
+                            >
+                              <option value="owner">{isZh ? '负责人' : 'Owner'}</option>
+                              <option value="participant">{isZh ? '参与人' : 'Participant'}</option>
+                              <option value="contact">{isZh ? '联系人' : 'Contact'}</option>
+                            </select>
+                            <button
+                              type="button"
+                              className="hub-btn hub-btn--primary hub-btn--sm"
+                              style={{ height: 26 }}
+                              disabled={!memberName.trim()}
+                              onClick={() => void handleAddMember()}
+                            >
+                              {isZh ? '加' : '+'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </section>
+                  )}
+                </div>
+              )}
+            </section>
+            )
+          })()}
+
+          <div className="hub-pcanvas-canvas-area">
           {/* 模式提示条：只看要做的 / 正在连线 / 快捷反馈 Toast */}
           {(onlyTodosMode || canvasToast || activeTopicId) && (
             <div className="hub-pcanvas-banners">
@@ -3643,10 +3983,28 @@ export function ProjectDetailView({
                       type="button"
                       className="hub-icon-btn"
                       style={{ width: 22, height: 22 }}
-                      title={showLeftCards ? (isZh ? '隐藏左侧卡片' : 'Hide left cards') : (isZh ? '显示左侧卡片' : 'Show left cards')}
-                      onClick={() => setShowLeftCards(v => !v)}
+                      disabled={!!find.hit?.left}
+                      aria-expanded={showLeftCards || !!find.hit?.left || (onlyTodosMode && !find.open)}
+                      aria-label={
+                        showLeftCards || !!find.hit?.left || (onlyTodosMode && !find.open)
+                          ? (isZh ? '收起档案带' : 'Collapse project strip')
+                          : (isZh ? '展开档案带' : 'Expand project strip')
+                      }
+                      title={
+                        showLeftCards || !!find.hit?.left || (onlyTodosMode && !find.open)
+                          ? (isZh ? '收起档案带' : 'Collapse project strip')
+                          : (isZh ? '展开档案带' : 'Expand project strip')
+                      }
+                      onClick={() => {
+                        if (showLeftCards || (onlyTodosMode && !find.open)) {
+                          setShowLeftCards(false)
+                          if (onlyTodosMode) setOnlyTodosMode(false)
+                        } else {
+                          setShowLeftCards(true)
+                        }
+                      }}
                     >
-                      {showLeftCards ? <Eye size={13} /> : <EyeOff size={13} />}
+                      {showLeftCards || !!find.hit?.left || (onlyTodosMode && !find.open) ? <Eye size={13} /> : <EyeOff size={13} />}
                     </button>
                   </div>
                   <button
@@ -3655,10 +4013,10 @@ export function ProjectDetailView({
                     onClick={() => focusNode('todos')}
                   >
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-                      <ListTodo size={14} style={{ color: '#f59e0b' }} />
+                      <ListTodo size={14} style={{ color: 'var(--warning)' }} />
                       {isZh ? '待办' : 'Todos'}
                     </span>
-                    <span style={{ color: 'var(--muted)', fontSize: 11.5 }}>{openTodos.length}</span>
+                    <span className="hub-num" style={{ color: 'var(--muted)', fontSize: 11.5 }}>{openTodos.length}</span>
                   </button>
                   <button
                     type="button"
@@ -3676,10 +4034,10 @@ export function ProjectDetailView({
                     onClick={() => focusNode('members')}
                   >
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-                      <Users size={14} style={{ color: '#10b981' }} />
+                      <Users size={14} style={{ color: 'var(--success)' }} />
                       {membersField.label}
                     </span>
-                    <span style={{ color: 'var(--muted)', fontSize: 11.5 }}>{peopleCount}</span>
+                    <span className="hub-num" style={{ color: 'var(--muted)', fontSize: 11.5 }}>{peopleCount}</span>
                   </button>}
                 </div>
 
@@ -3693,7 +4051,7 @@ export function ProjectDetailView({
                     onClick={inbox.show}
                   >
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-                      <Inbox size={14} style={{ color: '#38bdf8' }} />
+                      <Inbox size={14} style={{ color: 'var(--accent)' }} />
                       {isZh ? '收集箱' : 'Inbox'}
                     </span>
                   </button>
@@ -3801,223 +4159,19 @@ export function ProjectDetailView({
             {!scope && visibleLinks.length > 0 && <CanvasWires links={visibleLinks} viewport={viewportRef}
               keys={relationTargets.keys} edit={relations.edit} selected={relations.draft?.link.id} zh={isZh} />}
             <div className="hub-pcanvas-graph">
-              {/* 左侧三张必在卡片：待办、项目信息、人员 */}
-              {(showLeftCards || find.hit?.left || (navigation.both && project.folders.length > 1)) && (
+              {/* 双侧展开模式下的左翼目录分支（默认左根右枝单向展开，不出现左侧三彩卡） */}
+              {navigation.both && !scope && project.folders.length > 1 && (
                 <>
                   <div className="hub-branch-left">
-                  {(showLeftCards || find.hit?.left) && <div className="hub-pcanvas-left">
-                    {/* 1. 待办卡 */}
-                    <section
-                      className={`hub-pcanvas-card hub-pcanvas-card--amber ${focusedCard === 'todos' ? 'hub-pcanvas-card--focused' : ''}`}
-                      onPointerDown={() => setFocusedCard('todos')}
-                      onFocusCapture={() => setFocusedCard('todos')}
-                    >
-                      <div className="hub-pcanvas-card-head">
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                          <ListTodo size={14} />
-                          <span>{isZh ? '待办' : 'Todos'}</span>
-                          <span style={{ opacity: 0.75 }}>{openTodos.length}</span>
-                        </span>
-                      </div>
-                      <div className="hub-pcanvas-card-body">
-                        {openTodos.length === 0 ? (
-                          <div style={{ color: 'var(--muted)', fontSize: 12 }}>
-                            {isZh ? '没有待办，在下方直接添加' : 'No todos yet'}
-                          </div>
-                        ) : (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 5, maxHeight: 132, overflowY: 'auto' }}>
-                            {openTodos.slice(0, 6).map(todo => {
-                              const overdue = Boolean(todo.dueDate && todo.dueDate < todayIso)
-                              return (
-                                <div key={todo.id} {...todoRow(todo.id)} style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                                  <button
-                                    type="button"
-                                    className="hub-check"
-                                    disabled={readOnly}
-                                    aria-label={isZh ? '完成待办' : 'Complete'}
-                                    onClick={() => void onUpsertTodo({ id: todo.id, completed: true })}
-                                  />
-                                  <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                    {todo.title}
-                                  </span>
-                        <TodoEntry todo={todo} zh={isZh} />
-                                  {todo.dueDate && (
-                                    <span style={{ fontSize: 11, color: overdue ? 'var(--danger)' : 'var(--muted)' }}>
-                                      {todo.dueDate.slice(5)}
-                                    </span>
-                                  )}
-                                </div>
-                              )
-                            })}
-                          </div>
-                        )}
-                        <div style={{ display: 'flex', gap: 5 }}>
-                          <input
-                            className="hub-input"
-                            style={{ flex: 1, height: 28, fontSize: 12, padding: '0 8px' }}
-                            value={newTodoTitle}
-                            disabled={readOnly || addingTodo}
-                            placeholder={isZh ? '+ 添加待办，回车保存' : '+ Add todo'}
-                            onChange={e => setNewTodoTitle(e.target.value)}
-                            onKeyDown={e => {
-                              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                                e.preventDefault()
-                                void handleAddTodo()
-                              }
-                            }}
-                          />
-                        </div>
-                      </div>
-                    </section>
-
-                    {/* 2. 项目信息卡 */}
-                    <section
-                      data-canvas-node-key="project-notes"
-                      className={`hub-pcanvas-card hub-pcanvas-card--indigo ${focusedCard === 'info' ? 'hub-pcanvas-card--focused' : ''}`}
-                      onPointerDown={() => setFocusedCard('info')}
-                      onFocusCapture={() => setFocusedCard('info')}
-                    >
-                      <div className="hub-pcanvas-card-head">
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                          <Info size={14} />
-                          <span>{isZh ? '项目信息' : 'Project Info'}</span>
-                        </span>
-                      </div>
-                      <div className="hub-pcanvas-card-body">
-                        {(departmentField.visible || codeField.visible) && <div className="hub-pcanvas-info-fields">
-                          {departmentField.visible && <input
-                            className="hub-input"
-                            style={{ height: 28, fontSize: 12, padding: '0 8px' }}
-                            {...text.field('department')}
-                            disabled={readOnly}
-                            aria-label={departmentField.label}
-                            placeholder={departmentField.label}
-                          />}
-                          {codeField.visible && <input
-                            className="hub-input"
-                            style={{ height: 28, fontSize: 12, padding: '0 8px' }}
-                            {...text.field('code')}
-                            disabled={readOnly}
-                            aria-label={codeField.label}
-                            placeholder={codeField.label}
-                          />}
-                        </div>}
-                        <input className="hub-input" style={{ minHeight: 28, fontSize: 12 }}
-                          {...text.field('location')} maxLength={512} disabled={readOnly}
-                          aria-label={isZh ? '地点' : 'Location'} title={isZh ? '按地区查询请填省 / 市 / 区县' : 'For location filters use Province / City / District'}
-                          placeholder={isZh ? '地点 · 省 / 市 / 区县' : 'Province / City / District'} />
-                        {notesField.visible && <textarea
-                          className="hub-textarea"
-                          style={{ minHeight: 46, fontSize: 12, padding: '6px 8px' }}
-                          {...text.field('notes')}
-                          disabled={readOnly}
-                          aria-label={notesField.label}
-                          placeholder={`${notesField.label}…`}
-                        />}
-                      </div>
-                    </section>
-
-                    {/* 3. 人员卡 */}
-                    {membersField.visible && <section
-                      className={`hub-pcanvas-card hub-pcanvas-card--emerald ${focusedCard === 'members' ? 'hub-pcanvas-card--focused' : ''}`}
-                      onPointerDown={() => setFocusedCard('members')}
-                      onFocusCapture={() => setFocusedCard('members')}
-                    >
-                      <div className="hub-pcanvas-card-head">
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                          <Users size={14} />
-                          <span>{membersField.label}</span>
-                          <span style={{ opacity: 0.75 }}>{peopleCount}</span>
-                        </span>
-                        <button
-                          type="button"
-                          className="hub-btn hub-btn--ghost hub-btn--sm"
-                          style={{ height: 22, padding: '0 6px', fontSize: 11.5 }}
-                          disabled={readOnly}
-                          onClick={() => setShowMemberForm(v => !v)}
-                        >
-                          <UserPlus size={12} />
-                          <span>{isZh ? '+ 成员' : '+ Add'}</span>
-                        </button>
-                      </div>
-                      <div className="hub-pcanvas-card-body">
-                        {projectContacts}
-                        {peopleCount === 0 ? (
-                          <div style={{ color: 'var(--muted)', fontSize: 12 }}>
-                            {isZh ? '还没有负责人、参与人和联系人' : 'No project members yet'}
-                          </div>
-                        ) : (
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                            {project.members.map(m => (
-                              <span key={m.id} data-canvas-node-key={'member:' + m.id} className="hub-pill" style={{ gap: 5 }}>
-                                <strong>{m.name}</strong>
-                                <span style={{ opacity: 0.75 }}>{roleLabel(m.role)}</span>
-                                {!readOnly && (
-                                  <button
-                                    type="button"
-                                    style={{ padding: 0, width: 14, height: 14, fontSize: 11 }}
-                                    aria-label={isZh ? '移除人员' : 'Remove member'}
-                                    onClick={() => void handleRemoveMember(m.id)}
-                                  >
-                                    ×
-                                  </button>
-                                )}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                        {showMemberForm && !readOnly && (
-                          <div style={{ display: 'flex', gap: 5 }}>
-                            <input
-                              className="hub-input"
-                              style={{ flex: 1, height: 28, fontSize: 12, padding: '0 8px' }}
-                              value={memberName}
-                              placeholder={isZh ? '姓名' : 'Name'}
-                              onChange={e => { memberRevision.current ??= state.revision; setMemberName(e.target.value) }}
-                              onKeyDown={e => {
-                                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                                  e.preventDefault()
-                                  void handleAddMember()
-                                }
-                              }}
-                            />
-                            <select
-                              className="hub-select hub-select--sm"
-                              style={{ height: 28, fontSize: 11.5 }}
-                              value={memberRole}
-                              onChange={e => { memberRevision.current ??= state.revision; setMemberRole(e.target.value as HubMemberRole) }}
-                            >
-                              <option value="owner">{isZh ? '负责人' : 'Owner'}</option>
-                              <option value="participant">{isZh ? '参与人' : 'Participant'}</option>
-                              <option value="contact">{isZh ? '联系人' : 'Contact'}</option>
-                            </select>
-                            <button
-                              type="button"
-                              className="hub-btn hub-btn--primary hub-btn--sm"
-                              style={{ height: 28 }}
-                              disabled={!memberName.trim()}
-                              onClick={() => void handleAddMember()}
-                            >
-                              {isZh ? '加' : '+'}
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </section>}
-                  </div>}
-                  {navigation.both && !scope && project.folders.map((folder, index) => index % 2 ? renderBranch(folder, 'left') : null)}
+                    {project.folders.map((folder, index) => index % 2 ? renderBranch(folder, 'left') : null)}
                   </div>
-
-                  {/* 左侧连线 SVG（中心节点 <-> 待办/项目信息/人员） */}
-                  <svg className="hub-pcanvas-wires" viewBox="0 0 68 260" aria-hidden="true">
-                    <path d="M 68 130 C 34 130, 34 38, 0 38" />
-                    <path d="M 68 130 C 34 130, 34 130, 0 130" />
-                    {membersField.visible && <path d="M 68 130 C 34 130, 34 222, 0 222" />}
+                  <svg className="hub-pcanvas-wires hub-pcanvas-wires--left" viewBox="0 0 68 260" aria-hidden="true">
+                    <path vectorEffect="non-scaling-stroke" d="M 68 130 H 0" />
                   </svg>
                 </>
               )}
 
-              {/* 中心项目主节点 */}
+              {/* 项目根节点（位于左根起点，左缘 3px 语义色标 + 原件保护徽章） */}
               <div
                 data-canvas-node-key={'project:' + project.id}
                 onClickCapture={e => {
@@ -4027,31 +4181,31 @@ export function ProjectDetailView({
                   }
                 }}
                 className={`hub-pcanvas-center ${focusedCard === 'center' ? 'hub-pcanvas-card--focused' : ''}`}
+                style={{ '--hub-root-accent': project.color ?? currentStage?.color ?? 'var(--accent)' } as React.CSSProperties}
                 onPointerDown={() => setFocusedCard('center')}
                 onFocusCapture={() => setFocusedCard('center')}
               >
-                <button
-                  type="button"
-                  className="hub-pcanvas-collapse-left"
-                  title={showLeftCards ? (isZh ? '隐藏左侧卡片' : 'Hide left cards') : (isZh ? '展开左侧卡片' : 'Show left cards')}
-                  onClick={() => setShowLeftCards(v => !v)}
-                >
-                  {showLeftCards ? '−' : '+'}
-                </button>
                 {find.hit?.topics?.map(id => <span key={id} className="hub-find-topic" data-canvas-node-key={'topic:' + id}>
                   {canvasMeta.topics.find(topic => topic.id === id)?.name}
                 </span>)}
+                <div className="hub-pcanvas-center-kicker">
+                  <span className="hub-pcanvas-root-tag">
+                    <span className="hub-stage-pip" style={{ background: project.color ?? currentStage?.color ?? 'var(--accent)' }} />
+                    <span>{isZh ? `目录 ${project.folders.length}` : `${project.folders.length} folders`}</span>
+                  </span>
+                  <span className="hub-pcanvas-root-guard">
+                    <ShieldCheck size={11} />
+                    <span>{canManageOriginals ? (isZh ? '可写原件' : 'Writable') : (isZh ? '原件只读' : 'Protected')}</span>
+                  </span>
+                </div>
                 <div className="hub-pcanvas-center-head">
-                  <span
-                    className="hub-stage-ring"
-                    style={{ borderColor: project.color ?? currentStage?.color ?? 'var(--accent)', marginTop: 4 }}
-                  />
                   <div className="hub-pcanvas-center-title">{project.name}</div>
                   <button
                     type="button"
                     className={`hub-icon-btn ${project.pinned ? 'hub-recent-pin-on' : ''}`}
                     style={{ width: 24, height: 24 }}
                     disabled={readOnly}
+                    aria-label={project.pinned ? (isZh ? '取消置顶' : 'Unpin') : (isZh ? '置顶项目' : 'Pin')}
                     title={project.pinned ? (isZh ? '取消置顶' : 'Unpin') : (isZh ? '置顶项目' : 'Pin')}
                     onClick={() => void onUpdateProject(project.id, { pinned: !project.pinned })}
                   >
@@ -4086,12 +4240,13 @@ export function ProjectDetailView({
                 </div>
               </div>
 
-              {/* 右侧连线 SVG（中心节点 <-> 收集箱 & 项目文件夹） */}
+              {/* 右侧正交微圆角连线 SVG（项目根节点 -> 收集箱 & 关联目录枝） */}
               <svg className="hub-pcanvas-wires" viewBox="0 0 68 260" aria-hidden="true">
-                <path d="M 0 130 C 34 130, 34 62, 68 62" />
+                <path vectorEffect="non-scaling-stroke" d="M 0 130 H 28 Q 34 130 34 124 V 68 Q 34 62 40 62 H 68" />
                 <path
+                  vectorEffect="non-scaling-stroke"
                   className={project.folders.length === 0 ? 'hub-wire-dashed' : ''}
-                  d="M 0 130 C 34 130, 34 196, 68 196"
+                  d="M 0 130 H 28 Q 34 130 34 136 V 190 Q 34 196 40 196 H 68"
                 />
               </svg>
 
@@ -4401,34 +4556,29 @@ export function ProjectDetailView({
             {isZh ? '⌘/Ctrl 点击多选 · 右键打开菜单 · Space 预览' : '⌘/Ctrl click to multi-select · Right-click for menu · Space previews'}
           </div>
 
-          {/* 右下角迷你缩略图 */}
+          {/* 右下角迷你缩略图（左根右枝经纬简图） */}
           {navigation.prefs.minimap && !scope && <div className="hub-pcanvas-minimap" aria-hidden="true">
             <svg width="132" height="72" viewBox="0 0 132 72">
-              {showLeftCards && (
-                <>
-                  <rect x="6" y="8" width="28" height="14" rx="2.5" fill="#f59e0b" opacity="0.55" />
-                  <rect x="6" y="29" width="28" height="14" rx="2.5" fill="var(--accent)" opacity="0.55" />
-                  <rect x="6" y="50" width="28" height="14" rx="2.5" fill="#10b981" opacity="0.55" />
-                </>
-              )}
-              <rect x="52" y="26" width="28" height="20" rx="3" fill="var(--accent)" opacity="0.85" />
-              <rect x="96" y="12" width="30" height="18" rx="2.5" fill="#38bdf8" opacity="0.55" />
+              <path d="M 42 36 H 56 V 21 H 70 M 56 36 V 51 H 70" fill="none" stroke="var(--line)" strokeWidth="1.5" />
+              <rect x="8" y="24" width="34" height="24" rx="3" fill="var(--accent)" opacity="0.82" />
+              <rect x="70" y="12" width="52" height="18" rx="3" fill="var(--muted)" opacity="0.45" />
               <rect
-                x="96"
+                x="70"
                 y="42"
-                width="30"
-                height="16"
-                rx="2.5"
-                fill={project.folders.length > 0 ? '#f59e0b' : 'none'}
+                width="52"
+                height="18"
+                rx="3"
+                fill={project.folders.length > 0 ? 'var(--accent)' : 'none'}
                 stroke={project.folders.length > 0 ? 'none' : 'var(--accent)'}
                 strokeDasharray={project.folders.length > 0 ? undefined : '2 2'}
-                opacity="0.7"
+                opacity="0.55"
               />
             </svg>
           </div>}
+          </div>
         </div>
       ) : viewMode === 'thumbnails' || viewMode === 'list' ? (
-        /* ==================== 无边框彩色图标缩略图 / 详细列表视图 ==================== */
+        /* ==================== 标准化档案缩略卡片 / 详细列表视图 ==================== */
         <div className="hub-thumbs-page" inert={exclusive}>
           {!activeThumbFolder ? (
             <div className="hub-thumbs-empty">
@@ -4568,11 +4718,21 @@ export function ProjectDetailView({
                         const metaText = formatTileTimestamp(entry.modifiedAt) || formatBytes(entry.sizeBytes)
                         const thumbUrl = !isFolder ? thumbImages[thumbKey] : undefined
                         const nodeMeta = getNodeMeta(displayMeta, thumbKey)
+                        const extLabel = isFolder
+                          ? (isZh ? '目录' : 'DIR')
+                          : (entry.ext ? entry.ext.toUpperCase() : (isZh ? '文件' : 'FILE'))
+                        const versionLabel = nodeMeta.versionStatus === 'final'
+                          ? (isZh ? '定稿' : 'Final')
+                          : nodeMeta.versionStatus === 'review'
+                            ? (isZh ? '送审' : 'Review')
+                            : nodeMeta.versionStatus === 'draft'
+                              ? (isZh ? '草稿' : 'Draft')
+                              : ''
                         return (
+                          <div key={entry.relPath.join('/')} role="listitem" className="hub-thumb-item">
                           <button
-                            key={entry.relPath.join('/')}
                             type="button"
-                            role="listitem"
+                            aria-pressed={isSelected}
                             data-preview-path={JSON.stringify([activeThumbFolder.id, ...entry.relPath])}
                             draggable={!readOnly && !busy}
                             className={`hub-thumb-tile ${isSelected ? 'hub-thumb-tile--selected' : ''} ${
@@ -4605,22 +4765,39 @@ export function ProjectDetailView({
                               }
                             }}
                           >
-                            <span className="hub-thumb-icon-box">
-                              {thumbUrl ? (
-                                <img src={thumbUrl} alt="" className="hub-thumb-img-preview" />
-                              ) : (
-                                <FileTypeIcon kind={entry.kind} name={entry.name} ext={entry.ext} size={68} />
-                              )}
+                            <span className="hub-thumb-stage">
+                              <span className="hub-thumb-badges">
+                                {nodeMeta.versionStatus ? (
+                                  <span className={`hub-node-ver-badge hub-node-ver-badge--${nodeMeta.versionStatus}`}>
+                                    {versionLabel}
+                                  </span>
+                                ) : <span />}
+                                <span className="hub-thumb-ext" title={extLabel}>{extLabel}</span>
+                              </span>
+                              <span className="hub-thumb-icon-box">
+                                {thumbUrl ? (
+                                  <img src={thumbUrl} alt="" className="hub-thumb-img-preview" />
+                                ) : (
+                                  <FileTypeIcon kind={entry.kind} name={entry.name} ext={entry.ext} size={44} />
+                                )}
+                              </span>
                             </span>
-                            <span className="hub-thumb-name">
-                              {sequenceLabel(canvasMeta, curData?.page, entry, sortMode === 'sequence', idx)}{' '}
-                              <ReasonMark text={entry.reasonBefore} zh={isZh} />
-                              {nodeMeta.pinned ? '📌 ' : ''}
-                              {entry.name}
+                            <span className="hub-thumb-body">
+                              <span className="hub-thumb-name">
+                                {sequenceLabel(canvasMeta, curData?.page, entry, sortMode === 'sequence', idx)}{' '}
+                                <ReasonMark text={entry.reasonBefore} zh={isZh} />
+                                {nodeMeta.pinned ? <Pin size={11} className="hub-thumb-pin-icon" aria-hidden="true" /> : null}
+                                {entry.name}
+                              </span>
+                              <span className="hub-thumb-footer">
+                                <span className="hub-thumb-meta">
+                                  {[extLabel, versionLabel, metaText].filter(Boolean).join(' · ') || (isFolder ? (isZh ? '本地目录' : 'Folder') : '—')}
+                                </span>
+                                {nodeMeta.note && <NoteMarker note={nodeMeta.note} name={entry.name} zh={isZh} />}
+                              </span>
                             </span>
-                            {nodeMeta.note && <NoteMarker note={nodeMeta.note} name={entry.name} zh={isZh} />}
-                            {metaText && <span className="hub-thumb-meta">{metaText}</span>}
                           </button>
+                          </div>
                         )
                       })}
                     </div>

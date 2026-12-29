@@ -35,9 +35,10 @@ function frameView(c: Geometry, anchor?: HTMLElement, fit = false) {
   const view = viewport.getBoundingClientRect()
   if (!area.width || !area.height || !view.width) return
   const outline = stage.querySelector('.hub-pcanvas-outline:not(.hub-pcanvas-outline--collapsed)')?.getBoundingClientRect()
+  const ledger = stage.querySelector('.hub-pcanvas-ledger')?.getBoundingClientRect()
   const left = Math.max(area.left, outline?.right ?? area.left) + 16
   const right = area.right - 16
-  const top = area.top + 16
+  const top = Math.max(area.top, ledger?.height ? ledger.bottom : area.top) + 16
   const bottom = Math.min(area.bottom - 66, ...Array.from(stage.querySelectorAll(
     '.hub-pcanvas-links-bar, .hub-pcanvas-minimap')).flatMap(el => {
       const bounds = el.getBoundingClientRect()
@@ -70,7 +71,7 @@ function frameView(c: Geometry, anchor?: HTMLElement, fit = false) {
 export function revealDrop(stage: HTMLElement, area: DOMRect, card: DOMRect) {
   if (!area.width || !area.height || !card.width || !card.height) return { x: 0, y: 0 }
   const overlays = Array.from(stage.querySelectorAll(
-    '.hub-pcanvas-outline, .hub-pcanvas-zoombar, .hub-pcanvas-links-bar, .hub-pcanvas-minimap, .hub-pcanvas-hint',
+    '.hub-pcanvas-ledger, .hub-pcanvas-outline, .hub-pcanvas-zoombar, .hub-pcanvas-links-bar, .hub-pcanvas-minimap, .hub-pcanvas-hint',
   )).map(el => el.getBoundingClientRect()).filter(rect => rect.width && rect.height)
   const xs = [0, Math.ceil(area.left + 8 - card.left), Math.floor(area.right - 8 - card.right)]
   const ys = [0, Math.ceil(area.top + 8 - card.top), Math.floor(area.bottom - 8 - card.bottom)]
@@ -104,11 +105,18 @@ export function useCanvasNavigation<T>(c: Controls<T>) {
   const current = enabled && !finding ? trail.at(-1) : undefined
   const both = prefs.mode === 'mindMap'
   const buttons = () => Array.from(stage.current?.querySelectorAll<HTMLButtonElement>(navButton) ?? [])
-  const capture = (): Snapshot<T> => ({
-    value: c.snapshot, pan: { ...c.pan.current }, zoom: c.zoom.current,
-    scroll: { x: stage.current?.scrollLeft ?? 0, y: stage.current?.scrollTop ?? 0 },
-    selected: document.activeElement && stage.current?.contains(document.activeElement) ? keyOf(document.activeElement) : undefined,
-  })
+  const scrollTarget = (area: HTMLElement | null) => {
+    const inner = area?.querySelector<HTMLElement>('.hub-pcanvas-canvas-area')
+    return inner && (inner.scrollLeft || inner.scrollTop || (!area?.scrollLeft && !area?.scrollTop)) ? inner : area
+  }
+  const capture = (): Snapshot<T> => {
+    const scroller = scrollTarget(stage.current)
+    return {
+      value: c.snapshot, pan: { ...c.pan.current }, zoom: c.zoom.current,
+      scroll: { x: scroller?.scrollLeft ?? 0, y: scroller?.scrollTop ?? 0 },
+      selected: document.activeElement && stage.current?.contains(document.activeElement) ? keyOf(document.activeElement) : undefined,
+    }
+  }
   const enter = (folder: Folder, back = capture()) => {
     if (!enabled || blocked || finding || !c.allowed(folder.folderId)) return
     if (current && pathKey(current) === pathKey(folder)) return
@@ -149,8 +157,15 @@ export function useCanvasNavigation<T>(c: Controls<T>) {
     const el = all.find(b => next.reset?.selected && keyOf(b) === next.reset.selected) ??
       all.find(b => b.dataset.navPath === next.key)
     if (next.reset) {
-      area.scrollLeft = next.reset.scroll.x
-      area.scrollTop = next.reset.scroll.y
+      const scroller = scrollTarget(area)
+      if (scroller) {
+        scroller.scrollLeft = next.reset.scroll.x
+        scroller.scrollTop = next.reset.scroll.y
+      }
+      if (scroller !== area) {
+        area.scrollLeft = next.reset.scroll.x
+        area.scrollTop = next.reset.scroll.y
+      }
     }
     const target = el ?? area
     target.focus({ preventScroll: true })

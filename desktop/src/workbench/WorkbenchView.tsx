@@ -2,7 +2,7 @@ import { StandardReminders } from './library/StandardReminders'
 import { progressBasis } from './ProjectFields'
 import type { SaveNote } from './NoteDrafts'
 import { TodoEntry, todoRow } from './TodoEntry'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   ArrowRight,
   Calendar as CalendarIcon,
@@ -138,19 +138,6 @@ export function WorkbenchView({
   const [projectTab, setProjectTab] = useState<ProjectTab>('attention')
   const [creatingNote, setCreatingNote] = useState(false)
   const [justCreatedNoteId, setJustCreatedNoteId] = useState<string | null>(null)
-  const awaitingNewNote = useRef(false)
-  const knownNoteIds = useRef<Set<string>>(new Set(state.notes.map(n => n.id)))
-
-  useEffect(() => {
-    if (awaitingNewNote.current) {
-      const added = state.notes.find(n => !knownNoteIds.current.has(n.id))
-      if (added) {
-        setJustCreatedNoteId(added.id)
-        awaitingNewNote.current = false
-      }
-    }
-    knownNoteIds.current = new Set(state.notes.map(n => n.id))
-  }, [state.notes])
 
   const stageMap = useMemo(() => {
     const map = new Map<string, HubStage>()
@@ -293,12 +280,10 @@ export function WorkbenchView({
   const handleQuickNewNote = async () => {
     if (readOnly || creatingNote) return
     setCreatingNote(true)
-    awaitingNewNote.current = true
     try {
-      const created = await onUpsertNote({ content: '', color: 'yellow' })
-      if (created === undefined) awaitingNewNote.current = false
-    } catch {
-      awaitingNewNote.current = false
+      await onUpsertNote({ content: '', color: 'yellow' }, undefined, noteId => {
+        setJustCreatedNoteId(noteId)
+      })
     } finally {
       setCreatingNote(false)
     }
