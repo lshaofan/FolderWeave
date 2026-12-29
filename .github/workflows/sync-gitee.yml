@@ -8,6 +8,11 @@ on:
         type: string
         required: false
         default: ""
+      force_sync:
+        description: "显式开启：强制对齐 Gitee 的 main、develop 分支与全部 v* 标签（仅在历史重写恢复时使用）"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -47,6 +52,7 @@ jobs:
       - name: Push main branch and v* tags to Gitee
         env:
           GITEE_ACCESS_TOKEN: ${{ secrets.GITEE_ACCESS_TOKEN || secrets.GITEE_TOKEN }}
+          FORCE_SYNC: ${{ inputs.force_sync }}
         run: |
           set -euo pipefail
           git fetch origin --tags +refs/heads/main:refs/remotes/origin/main
@@ -67,9 +73,19 @@ jobs:
           export GIT_ASKPASS="$ASKPASS"
           export GIT_TERMINAL_PROMPT=0
 
-          git push "$GITEE_REMOTE_URL" refs/remotes/origin/main:refs/heads/main
-          if [ -n "$(git tag -l 'v*')" ]; then
-            git push "$GITEE_REMOTE_URL" "refs/tags/v*:refs/tags/v*"
+          if [ "${FORCE_SYNC:-false}" = "true" ]; then
+            git push --force "$GITEE_REMOTE_URL" refs/remotes/origin/main:refs/heads/main
+            if git fetch origin +refs/heads/develop:refs/remotes/origin/develop; then
+              git push --force "$GITEE_REMOTE_URL" refs/remotes/origin/develop:refs/heads/develop
+            fi
+            if [ -n "$(git tag -l 'v*')" ]; then
+              git push --force "$GITEE_REMOTE_URL" "refs/tags/v*:refs/tags/v*"
+            fi
+          else
+            git push "$GITEE_REMOTE_URL" refs/remotes/origin/main:refs/heads/main
+            if [ -n "$(git tag -l 'v*')" ]; then
+              git push "$GITEE_REMOTE_URL" "refs/tags/v*:refs/tags/v*"
+            fi
           fi
 
       - name: Sync published release notes to Gitee

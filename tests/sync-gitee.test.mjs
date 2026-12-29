@@ -202,3 +202,46 @@ test("手动恢复在读取来源 main 失败时停止，不推送旧分支或�
   assert.equal(result.status, 42);
   assert.doesNotMatch(result.stdout, /unexpected-push/);
 });
+
+test("手动恢复仅在显式开启 force_sync 时强推 main、develop 与 v* 标签", t => {
+  const yaml = readFileSync(join(root, ".github/workflows/sync-gitee.yml"), "utf8");
+  assert.match(yaml, /force_sync:\n[\s\S]*?type: boolean\n[\s\S]*?default: false/);
+  const block = yaml.split("      - name: Push main branch and v* tags to Gitee")[1]
+    .split("      - name:")[0].split("        run: |\n")[1].replace(/^ {10}/gm, "");
+  const dir = mkdtempSync(join(tmpdir(), "fw-gitee-force-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  const runCase = (forceSync) => spawnSync("bash", ["-c", `
+    git() {
+      if [[ "$1" == rev-parse ]]; then echo "deadbeef"; return 0; fi
+      if [[ "$1" == tag ]]; then echo "v0.2.2"; return 0; fi
+      if [[ "$1" == push ]]; then echo "PUSH:$*"; return 0; fi
+      return 0
+    }
+    ${block}
+  `], {
+    cwd: dir,
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      RUNNER_TEMP: dir,
+      GITHUB_SHA: "deadbeef",
+      GITEE_USERNAME: "lshaofan",
+      GITEE_ACCESS_TOKEN: "dummy-token",
+      GITEE_REMOTE_URL: "fixture",
+      FORCE_SYNC: forceSync,
+    },
+  });
+
+  const normal = runCase("false");
+  assert.equal(normal.status, 0, normal.stderr);
+  assert.doesNotMatch(normal.stdout, /--force/);
+  assert.match(normal.stdout, /PUSH:push fixture refs\/remotes\/origin\/main:refs\/heads\/main/);
+  assert.match(normal.stdout, /PUSH:push fixture refs\/tags\/v\*:refs\/tags\/v\*/);
+
+  const forced = runCase("true");
+  assert.equal(forced.status, 0, forced.stderr);
+  assert.match(forced.stdout, /PUSH:push --force fixture refs\/remotes\/origin\/main:refs\/heads\/main/);
+  assert.match(forced.stdout, /PUSH:push --force fixture refs\/remotes\/origin\/develop:refs\/heads\/develop/);
+  assert.match(forced.stdout, /PUSH:push --force fixture refs\/tags\/v\*:refs\/tags\/v\*/);
+});
