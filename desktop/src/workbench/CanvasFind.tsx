@@ -123,6 +123,14 @@ export function useCanvasFind(source: FindSource, controls: Controls) {
       element.setAttribute('data-find-current', 'true')
       frame = requestAnimationFrame(() => {
         if (!element?.isConnected) return
+        // 顶部项目档案带位于缩放视口之外，高亮并确保可见即可，不平移画布坐标。
+        const viewport = root!.querySelector('.hub-pcanvas-viewport')
+        if (viewport && !viewport.contains(element)) {
+          if (typeof (element as HTMLElement).scrollIntoView === 'function') {
+            ;(element as HTMLElement).scrollIntoView({ block: 'nearest', inline: 'nearest' })
+          }
+          return
+        }
         const scroll = element.closest<HTMLElement>('.hub-reference-entries')
         if (scroll) {
           // 矩形来自缩放后的屏幕，scrollTop 与 clientHeight 使用未缩放的布局像素。
@@ -132,7 +140,8 @@ export function useCanvasFind(source: FindSource, controls: Controls) {
           scroll.scrollTop += (row.top + row.height / 2 - list.top) / scale - scroll.clientTop - scroll.clientHeight / 2
         }
         const box = (element.querySelector(':scope > rect') ?? element).getBoundingClientRect()
-        const area = root!.getBoundingClientRect()
+        const canvasRect = root!.querySelector('.hub-pcanvas-canvas-area')?.getBoundingClientRect()
+        const area = canvasRect && canvasRect.width && canvasRect.height ? canvasRect : root!.getBoundingClientRect()
         const x = livePan.current.x + area.left + area.width / 2 - box.left - box.width / 2
         const y = livePan.current.y + area.top + area.height / 2 - box.top - box.height / 2
         if (area.width && area.height) move({ x: Math.round(x), y: Math.round(y) }, liveZoom.current)

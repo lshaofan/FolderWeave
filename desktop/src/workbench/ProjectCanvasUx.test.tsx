@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { fixture, send } from './canvasFixture'
 
@@ -449,4 +449,57 @@ it.each(['根目录', '进入二级', '返回上级', '面包屑'])('重开恢�
   expect(send.mock.calls.find(([cmd]) => cmd === 'hub_target_resolve')?.[1]).toMatchObject({
     query: { folderId: 'f2', kind: 'folder', selector: { by: 'record', stableId: 'dir-' + depth } },
   })
+})
+
+it('顶部项目档案带位于缩放视口外可收起展开，空白画布拖放创建引用，低缩放隐藏网格且缩略卡保留按钮语义与元信息', async () => {
+  const { mount, writes } = fixture()
+  await mount()
+  const ledger = document.querySelector<HTMLElement>('.hub-pcanvas-ledger')!
+  expect(ledger).toBeTruthy()
+  expect(ledger.closest('.hub-pcanvas-viewport')).toBeNull()
+  expect(document.querySelector('.hub-pcanvas-left')).toBeNull()
+  expect(screen.getByPlaceholderText('+ 添加待办，回车保存')).toBeTruthy()
+
+  // 顶部档案带与目录浮窗双入口同步收起/展开
+  const collapseBtn = within(ledger).getByTitle('收起档案带')
+  expect(collapseBtn.getAttribute('aria-expanded')).toBe('true')
+  fireEvent.click(collapseBtn)
+  expect(screen.queryByPlaceholderText('+ 添加待办，回车保存')).toBeNull()
+  const expandBtn = within(ledger).getByTitle('展开档案带')
+  expect(expandBtn.getAttribute('aria-expanded')).toBe('false')
+  fireEvent.click(expandBtn)
+  expect(screen.getByPlaceholderText('+ 添加待办，回车保存')).toBeTruthy()
+
+  // 收起档案带后按 Shift+T 仍应展开待办区
+  fireEvent.click(within(ledger).getByTitle('收起档案带'))
+  expect(screen.queryByPlaceholderText('+ 添加待办，回车保存')).toBeNull()
+  fireEvent.keyDown(window, { key: 'T', shiftKey: true })
+  expect(screen.getByPlaceholderText('+ 添加待办，回车保存')).toBeTruthy()
+  expect(within(ledger).getByTitle('收起档案带').getAttribute('aria-expanded')).toBe('true')
+  fireEvent.keyDown(window, { key: 'T', shiftKey: true })
+
+  // 空白画布区域（.hub-pcanvas-canvas-area）拖放文件应成功创建画布引用卡片
+  const canvasArea = document.querySelector<HTMLElement>('.hub-pcanvas-canvas-area')!
+  const filePill = document.querySelector<HTMLElement>('[data-canvas-node-key="node:f1::合同.txt"] .hub-pcanvas-node-pill')!
+  const dt = { dropEffect: '', effectAllowed: '', setData: vi.fn(), getData: () => '', types: [] as string[] }
+  fireEvent.dragStart(filePill, { dataTransfer: dt })
+  fireEvent.dragOver(canvasArea, { dataTransfer: dt })
+  expect(dt.dropEffect).toBe('link')
+  await act(async () => { fireEvent.drop(canvasArea, { dataTransfer: dt, clientX: 320, clientY: 220 }) })
+  expect(writes.some(m => m.freeCards.some(c => c.kind === 'reference'))).toBe(true)
+
+  // 低缩放自动隐藏细经纬网格
+  const stage = document.querySelector<HTMLElement>('.hub-pcanvas-stage')!
+  expect(stage.getAttribute('data-low-zoom')).toBeNull()
+  for (let i = 0; i < 6; i++) fireEvent.click(screen.getByTitle('缩小'))
+  expect(stage.getAttribute('data-low-zoom')).toBe('true')
+
+  // 缩略图保留按钮语义、aria-pressed 与扩展名/元信息
+  await act(async () => { fireEvent.click(screen.getByTitle('缩略图')) })
+  const grid = screen.getByRole('list')
+  const buttons = within(grid).getAllByRole('button')
+  expect(buttons.length).toBeGreaterThan(0)
+  expect(buttons[0]!.getAttribute('aria-pressed')).toBe('false')
+  expect(buttons[0]!.querySelector('.hub-thumb-ext')?.textContent).toBe('TXT')
+  expect(buttons[0]!.querySelector('.hub-thumb-footer')?.textContent).toContain('TXT')
 })
